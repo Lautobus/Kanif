@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Info.plist of a tool app (Kanif.app/Contents/Helpers/<Name>.app), filled in by build.sh. -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.lautobus.kanif.__TOOL_ID__</string>
+    <key>CFBundleName</key>
+    <string>__TOOL_NAME__</string>
+    <key>CFBundleDisplayName</key>
+    <string>__TOOL_NAME__</string>
+    <key>CFBundleExecutable</key>
+    <string>Kanif</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>__VERSION__</string>
+    <key>CFBundleVersion</key>
+    <string>__BUILD__</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- Which tool this app runs (read by the shared executable). -->
+    <key>KanifTool</key>
+    <string>__TOOL_ID__</string>
+</dict>
+</plist>

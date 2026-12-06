@@ -1,0 +1,16 @@
+# Build output
+/.build/
+/build/
+/dist/
+.swiftpm/
+xcuserdata/
+
+# Bundled tools, downloaded and compiled by scripts/fetch-tools.sh
+/vendor/
+
+# macOS
+.DS_Store
+
+# Design studies and older prototypes kept next to the project, not part of it
+/*.png
+/archive/

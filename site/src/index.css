@@ -1,0 +1,238 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --color-hover: var(--hover);
+    --color-active: var(--active);
+    --color-selected: var(--selected);
+    --color-destructive-light: var(--destructive-light);
+    --text-display: var(--fs-display);
+    --text-display--line-height: var(--lh-display);
+    --text-title: var(--fs-title);
+    --text-title--line-height: var(--lh-title);
+    --text-subtitle: var(--fs-subtitle);
+    --text-subtitle--line-height: var(--lh-subtitle);
+    --text-body: var(--fs-body);
+    --text-body--line-height: var(--lh-body);
+    --text-caption: var(--fs-caption);
+    --text-caption--line-height: var(--lh-caption);
+    --text-micro: var(--fs-micro);
+    --text-micro--line-height: var(--lh-micro);
+    --lh-micro-compact: var(--lh-micro-compact);
+    --fs-micro-compact: var(--fs-micro-compact);
+    --lh-micro: var(--lh-micro);
+    --fs-micro: var(--fs-micro);
+    --lh-caption-compact: var(--lh-caption-compact);
+    --fs-caption-compact: var(--fs-caption-compact);
+    --lh-caption: var(--lh-caption);
+    --fs-caption: var(--fs-caption);
+    --lh-body-compact: var(--lh-body-compact);
+    --fs-body-compact: var(--fs-body-compact);
+    --lh-body: var(--lh-body);
+    --fs-body: var(--fs-body);
+    --lh-subtitle-compact: var(--lh-subtitle-compact);
+    --fs-subtitle-compact: var(--fs-subtitle-compact);
+    --lh-subtitle: var(--lh-subtitle);
+    --fs-subtitle: var(--fs-subtitle);
+    --lh-title-compact: var(--lh-title-compact);
+    --fs-title-compact: var(--fs-title-compact);
+    --lh-title: var(--lh-title);
+    --fs-title: var(--fs-title);
+    --lh-display-compact: var(--lh-display-compact);
+    --fs-display-compact: var(--fs-display-compact);
+    --lh-display: var(--lh-display);
+    --fs-display: var(--fs-display);
+    --z-tooltip: var(--z-tooltip);
+    --z-popover: var(--z-popover);
+    --z-modal: var(--z-modal);
+    --z-overlay: var(--z-overlay);
+    --z-sticky: var(--z-sticky);
+    --color-tint-hover: var(--tint-hover);
+    --color-tint: var(--tint);
+    --focus-ring: var(--focus-ring);
+    --color-fluid-accent: var(--fluid-accent);
+    --overlay: var(--overlay);
+  @keyframes spinner-turn {
+  to {
+    transform: rotate(360deg);
+        }
+    }
+  @keyframes spinner-breathe {
+  0%, 100% {
+    stroke-dasharray: 0.01 49.99;
+    stroke-dashoffset: -25;
+        }
+  50% {
+    stroke-dasharray: 26 24;
+    stroke-dashoffset: -12;
+        }
+    }
+}
+
+:root {
+    --hover: rgb(0 0 0 / 0.04);
+    --active: rgb(0 0 0 / 0.07);
+    --selected: #D4D4D4;
+    --destructive-light: #FEF2F2;
+    --overlay: 0 0 0;
+    --fluid-accent: #6B97FF;
+    --focus-ring: var(--fluid-accent);
+    --tint: rgb(0 0 0 / 0.08);
+    --tint-hover: rgb(0 0 0 / 0.065);
+    --z-sticky: 30;
+    --z-overlay: 40;
+    --z-modal: 50;
+    --z-popover: 60;
+    --z-tooltip: 70;
+    --fs-display: 28px;
+    --lh-display: 34px;
+    --fs-display-compact: 24px;
+    --lh-display-compact: 30px;
+    --fs-title: 16px;
+    --lh-title: 22px;
+    --fs-title-compact: 15px;
+    --lh-title-compact: 20px;
+    --fs-subtitle: 14px;
+    --lh-subtitle: 20px;
+    --fs-subtitle-compact: 13px;
+    --lh-subtitle-compact: 18px;
+    --fs-body: 13px;
+    --lh-body: 20px;
+    --fs-body-compact: 12px;
+    --lh-body-compact: 18px;
+    --fs-caption: 12px;
+    --lh-caption: 16px;
+    --fs-caption-compact: 11px;
+    --lh-caption-compact: 14px;
+    --fs-micro: 11px;
+    --lh-micro: 14px;
+    --fs-micro-compact: 10px;
+    --lh-micro-compact: 12px;
+}
+
+.dark {
+    --hover: rgb(255 255 255 / 0.06);
+    --active: rgb(255 255 255 / 0.1);
+    --selected: #525252;
+    --destructive-light: #450A0A;
+    --overlay: 255 255 255;
+    --tint: rgb(255 255 255 / 0.25);
+    --tint-hover: rgb(255 255 255 / 0.2);
+}
+
+@layer base {
+  ::selection {
+    background-color: color-mix(in oklab, var(--fluid-accent, #6B97FF) 25%, transparent);
+    }
+  .dark ::selection {
+    background-color: color-mix(in oklab, var(--fluid-accent, #6B97FF) 40%, transparent);
+    }
+  :focus-visible {
+    outline: 1px solid var(--focus-ring, #6B97FF);
+    outline-offset: 2px;
+    border-radius: var(--shape-input-radius, 8px);
+    }
+  a:focus-visible {
+    border-radius: 2px;
+    }
+}
+  html.transitioning *, html.transitioning *::before, html.transitioning *::after {
+    transition: border-radius 180ms ease-in-out, background-color 180ms ease-in-out, color 180ms ease-in-out, border-color 180ms ease-in-out, fill 180ms ease-in-out, stroke 180ms ease-in-out !important;
+}
+/* ── Kanif site ─────────────────────────────────────────────────────────────
+   Tokens and rules are written down in DESIGN.md. Neutral everywhere, like the
+   app; the category colors only mark the categories. */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-ink-2: var(--ink-2);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-ground: var(--ground);
+  --color-cat-capture: var(--cat-capture);
+  --color-cat-pick: var(--cat-pick);
+  --color-cat-media: var(--cat-media);
+  --color-cat-system: var(--cat-system);
+  --font-sans: var(--font-system);
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --font-system: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --background: #ffffff;
+  --foreground: #23272f;      /* Kanif's anthracite, never pure black */
+  --ink-2: #3d424b;           /* lead paragraphs */
+  --muted-foreground: #676b72; /* 5.2:1 on white, 4.9:1 on the ground */
+  --border: rgb(35 39 47 / 0.12);
+  --ground: #f8f8f8;          /* the gray head of every Kanif window */
+  --fluid-accent: #0a6fe0;    /* macOS focus blue: focus rings and selection only */
+  --cat-capture: rgb(247 71 59);
+  --cat-pick: rgb(255 209 41);
+  --cat-media: rgb(33 219 204);
+  --cat-system: rgb(51 235 115);
+  --desk-top: #2d3548;        /* the app icon's tile */
+  --desk-bottom: #161a23;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-size-adjust: 100%;
+    scroll-padding-top: 80px;
+  }
+  body {
+    font-family: var(--font-system);
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 17px;
+    line-height: 1.55;
+  }
+  h1, h2, h3 { text-wrap: balance; }
+  p, li, dd { text-wrap: pretty; }
+  :focus-visible {
+    outline: 2px solid var(--fluid-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* The desktop the panel and the windows sit on: the app icon's tile, lit from above. */
+.desk {
+  background: linear-gradient(180deg, var(--desk-top), var(--desk-bottom));
+}
+
+/* A macOS window or popover above the desk. */
+.mac-surface {
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.35),
+    0 1px 2px rgb(0 0 0 / 0.12),
+    0 18px 40px -8px rgb(0 0 0 / 0.45);
+}
+
+/* Hero entrance, once per visit. CSS, so the page is there even without JavaScript. */
+@keyframes kanif-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes kanif-drop {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes kanif-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.enter {
+  animation: kanif-rise 520ms var(--ease-out) both;
+  animation-delay: calc(80ms + var(--i, 0) * 60ms);
+}
+.drop {
+  animation: kanif-drop 360ms var(--ease-out) 420ms both;
+  transform-origin: 85% 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .enter, .drop { animation-name: kanif-fade; animation-duration: 200ms; }
+}
