@@ -10,8 +10,10 @@ EXECUTABLE="Kanif"
 DEST="/Applications/$APP_NAME.app"
 OLD_DEST="$HOME/Applications/$APP_NAME.app" # earlier install location
 INSTALL="${INSTALL:-1}"
-# Signing with the same certificate every time keeps macOS permissions across updates.
-IDENTITY="${SIGN_IDENTITY:-Lautobus Apps}"
+# Signing with the same certificate every time keeps macOS permissions across updates. By default:
+# the Developer ID certificate if the keychain holds one (needed to notarize, see scripts/make-dmg.sh),
+# else the personal "Lautobus Apps" certificate (scripts/make-signing-cert.sh), else ad hoc.
+# SIGN_IDENTITY="…" picks another one.
 # Tools carried inside the app (see scripts/fetch-tools.sh).
 HELPERS=(yt-dlp ffmpeg ffprobe)
 # Tool apps (own Dock icon) inside Kanif: "id|Name". Keep in sync with ToolApps.names.
@@ -86,25 +88,34 @@ for entry in $TOOL_APPS; do
 done
 
 echo "→ Signature"
-if security find-identity -p codesigning | grep -q "\"$IDENTITY\""; then
-  SIGN="$IDENTITY"
+DEVELOPER_ID="$(security find-identity -v -p codesigning | awk -F'"' '/"Developer ID Application: / {print $2; exit}')"
+if [[ -n "${SIGN_IDENTITY:-}" ]]; then
+  SIGN="$SIGN_IDENTITY"
+elif [[ -n "$DEVELOPER_ID" ]]; then
+  SIGN="$DEVELOPER_ID"
+elif security find-identity -p codesigning | grep -q '"Lautobus Apps"'; then
+  SIGN="Lautobus Apps"
 else
-  echo "   ⚠️  Certificate \"$IDENTITY\" not found: ad hoc signature."
+  echo "   ⚠️  No signing certificate found: ad hoc signature."
   echo "      macOS will ask for its permissions again after every update."
   echo "      To avoid it: ./scripts/make-signing-cert.sh (once)."
   SIGN="-"
 fi
-# Hardened runtime (no injected libraries, no debugger, no DYLD_ variables) on everything except
-# yt-dlp: a packaged Python that loads libraries it unpacks at run time, which the runtime would
-# refuse. Inner parts first, then the app. The keychain asks at most once per call, and never
-# again once Always Allow has been chosen.
-RUNTIME_SIGN=()
-PLAIN_SIGN=()
+[[ "$SIGN" != "-" ]] && echo "   $SIGN"
+SIGN_FLAGS=(--force --sign "$SIGN" --options runtime)
+# A Developer ID signature carries a secure timestamp, which notarization requires.
+[[ "$SIGN" == "Developer ID Application: "* ]] && SIGN_FLAGS+=(--timestamp)
+# Hardened runtime (no injected libraries, no debugger, no DYLD_ variables) on everything:
+# notarization requires it. yt-dlp, a packaged Python that loads the libraries it unpacks at run
+# time, gets one exception (Resources/yt-dlp.entitlements). Inner parts first, then the app. The
+# keychain asks at most once per call, and never again once Always Allow has been chosen.
+YTDLP_SIGN=()
+OTHER_SIGN=()
 for item in "${TO_SIGN[@]}"; do
-  if [[ "$(basename "$item")" == "yt-dlp" ]]; then PLAIN_SIGN+=("$item"); else RUNTIME_SIGN+=("$item"); fi
+  if [[ "$(basename "$item")" == "yt-dlp" ]]; then YTDLP_SIGN+=("$item"); else OTHER_SIGN+=("$item"); fi
 done
-[[ ${#PLAIN_SIGN[@]} -gt 0 ]] && codesign --force --sign "$SIGN" "${PLAIN_SIGN[@]}"
-codesign --force --sign "$SIGN" --options runtime "${RUNTIME_SIGN[@]}" "$STAGE"
+[[ ${#YTDLP_SIGN[@]} -gt 0 ]] && codesign "${SIGN_FLAGS[@]}" --entitlements Resources/yt-dlp.entitlements "${YTDLP_SIGN[@]}"
+codesign "${SIGN_FLAGS[@]}" "${OTHER_SIGN[@]}" "$STAGE"
 
 if [[ "$INSTALL" == "0" ]]; then
   echo "✓ Kanif $VERSION ($BUILD) assembled in $STAGE (not installed)."

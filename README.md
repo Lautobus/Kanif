@@ -52,9 +52,8 @@ One click on the knife in the menu bar opens the panel: a **Recent** tab, then o
 ## Install
 
 1. Download the `.dmg` from the [latest release](https://github.com/Lautobus/Kanif/releases/latest), open it and drag Kanif onto Applications.
-2. Open Kanif. The app is not notarized by Apple, so macOS blocks it the first time: System Settings › Privacy & Security › **Open Anyway**.
-3. Kanif lives in the menu bar (the pocket knife, top right of the screen).
-4. On the first capture, allow Kanif in System Settings › Privacy & Security › Screen & System Audio Recording.
+2. Open Kanif. It lives in the menu bar (the pocket knife, top right of the screen).
+3. On the first capture, allow Kanif in System Settings › Privacy & Security › Screen & System Audio Recording.
 
 Requirements: a Mac with Apple silicon (M1 or later), macOS 14 or later.
 
@@ -64,6 +63,7 @@ Requirements: a Mac with Apple silicon (M1 or later), macOS 14 or later.
 - **Everything inside the app.** yt-dlp and FFmpeg ship inside Kanif, FFmpeg built from source with Apple's frameworks only. No Homebrew, nothing installed elsewhere.
 - **Online only when asked.** Kanif connects to download the videos you ask for and to update yt-dlp. Nothing else leaves the Mac.
 - **Location removed.** Converted photos lose their GPS position and place names, converted videos their filming location.
+- **Notarized.** Signed with a Developer ID and scanned by Apple before each release: macOS opens Kanif without a warning.
 
 ## Build it yourself
 

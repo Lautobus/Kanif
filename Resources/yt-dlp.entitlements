@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- yt-dlp is a packaged Python: at run time it unpacks Python and its libraries, signed by
+     yt-dlp's makers, and loads them. The hardened runtime, required for notarization, refuses
+     libraries signed by someone else unless library validation is turned off for it. Only yt-dlp
+     gets this exception (see build.sh). -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+</dict>
+</plist>

@@ -16,7 +16,25 @@ Compiles, signs, installs in `/Applications/Kanif.app` and relaunches the app. T
 ./scripts/make-dmg.sh
 ```
 
-Creates `dist/Kanif-<version>.dmg`: open it and drag Kanif onto Applications. The .dmg holds a "Read Before Installing" file with the steps. The app is not notarized by Apple, so macOS blocks it the first time: System Settings › Privacy & Security › "Open Anyway". Requires Apple silicon and macOS 14 or later.
+Creates `dist/Kanif-<version>.dmg`: open it and drag Kanif onto Applications. The .dmg holds a "Read Before Installing" file with the steps. Requires Apple silicon and macOS 14 or later.
+
+When the keychain holds a Developer ID Application certificate, `build.sh` signs with it and `make-dmg.sh` has the app and the .dmg notarized by Apple, then staples the tickets to them: macOS opens Kanif without any warning, even offline. Without that certificate the .dmg isn't notarized, and macOS blocks the app the first time (System Settings › Privacy & Security › "Open Anyway").
+
+### Notarize
+
+Once per Mac:
+
+1. The certificate: Xcode › Settings › Accounts, add the Apple ID of the Apple Developer Program, select the team, Manage Certificates…, then + › Developer ID Application. If Xcode refuses, make it at developer.apple.com › Certificates from a request made in Keychain Access (Certificate Assistant › Request a Certificate from a Certificate Authority, saved to disk), then import the downloaded .cer into the login keychain (`security import developerID_application.cer -k ~/Library/Keychains/login.keychain-db`; a double-click may aim at System Roots and fail). If `security find-identity -v -p codesigning` still lists nothing, Apple's intermediate certificate is missing: import "Developer ID - G2" from apple.com/certificateauthority the same way.
+2. A password for the notary service: account.apple.com › Sign-In and Security › App-Specific Passwords.
+3. In Terminal, save both in the keychain under the profile `kanif-notary` (the password is asked for, never typed on the command line):
+
+```bash
+xcrun notarytool store-credentials kanif-notary --apple-id <Apple ID> --team-id <Team ID>
+```
+
+The Team ID is the 10 characters in parentheses in the certificate's name (`security find-identity -v -p codesigning`). Then `./scripts/make-dmg.sh` notarizes on its own: a few minutes per submission, the app first, then the .dmg. `NOTARIZE=0` skips it.
+
+Notarization requires the hardened runtime on every executable. yt-dlp, a packaged Python that loads the libraries it unpacks at run time, needs one exception to it: `Resources/yt-dlp.entitlements`.
 
 ## Tool apps
 
@@ -97,7 +115,7 @@ To check the icons without opening the panel: `.build/release/Kanif --snapshot i
 
 ## Permissions
 
-Only one: **Screen Recording** for "Kanif" (System Settings › Privacy & Security). For macOS to keep it from one update to the next, the app must be signed with the same certificate every time: `./scripts/make-signing-cert.sh` creates it once in the login keychain.
+Only one: **Screen Recording** for "Kanif" (System Settings › Privacy & Security). For macOS to keep it from one update to the next, the app must be signed with the same certificate every time: the Developer ID certificate, or for a personal build the one `./scripts/make-signing-cert.sh` creates once in the login keychain. After a change of certificate (to Developer ID, for instance), macOS asks for the permission once more.
 
 ## Security
 

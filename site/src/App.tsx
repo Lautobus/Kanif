@@ -307,6 +307,7 @@ function PrivacySection() {
     ["Everything inside the app", "yt-dlp and FFmpeg ship inside Kanif, FFmpeg built from source with Apple’s frameworks only. No Homebrew, nothing installed elsewhere."],
     ["Online only when asked", "Kanif connects to download the videos you ask for and to update yt-dlp. Nothing else leaves the Mac."],
     ["Location removed", "Converted photos lose their GPS position and place names, converted videos their filming location."],
+    ["Notarized", "Signed with a Developer ID and scanned by Apple before each release: macOS opens Kanif without a warning."],
     ["Open source", "Read every line, build it yourself, sign it with your own certificate."],
   ];
   return (
@@ -335,8 +336,7 @@ const codeField = "rounded-[10px] bg-ground px-1 shadow-[inset_0_0_0_1px_var(--b
 function InstallSection() {
   const steps = [
     <>Download <span className="font-medium text-foreground">Kanif-{VERSION}.dmg</span>, open it and drag Kanif to Applications.</>,
-    <>Open Kanif. macOS stops it the first time, as it isn’t notarized: in System Settings › Privacy &amp; Security, click Open Anyway.</>,
-    <>Click the knife in the menu bar. The first capture asks for Screen Recording: turn it on, then reopen Kanif.</>,
+    <>Open Kanif, then click the knife in the menu bar. The first capture asks for Screen Recording: turn it on, then reopen Kanif.</>,
   ];
   return (
     <Section id="install">
