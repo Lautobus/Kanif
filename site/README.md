@@ -24,8 +24,6 @@ Checks the types, builds the site, then prerenders the page into `dist/index.htm
 
 `REPO_URL` in `src/content.ts` points to https://github.com/Lautobus/Kanif. The Download and Source buttons and the footer links depend on it; Download leads to `/releases/latest`, so every new version needs a GitHub release with its `.dmg` (`./scripts/make-dmg.sh`).
 
-Still to do: a preview image (`og:image`) for shared links.
-
 ## Update the pictures
 
 The icons and windows are drawn by the app itself. After changing an icon or a window, from the Kanif folder:
@@ -39,43 +37,15 @@ If a Color Picker view changes height, the script prints it: copy the value into
 
 ## Publish on GitHub Pages
 
-In the repository: Settings › Pages › Source: GitHub Actions. Then this workflow, in `.github/workflows/site.yml` at the repository's root (check the actions' versions when adding it):
+The site is online at https://lautobus.github.io/Kanif/. `.github/workflows/site.yml` builds and publishes it on every push to `main` that changes `site/` or `VERSION` (Settings › Pages › Source: GitHub Actions). It can also be run by hand from the repository's Actions tab.
 
-```yaml
-name: Site
-on:
-  push:
-    branches: [main]
-    paths: ["site/**", "VERSION"]
-  workflow_dispatch:
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-concurrency: { group: pages, cancel-in-progress: true }
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: site/package-lock.json
-      - run: npm ci && npm run build
-        working-directory: site
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
-        with: { path: site/dist }
-      - id: deployment
-        uses: actions/deploy-pages@v4
-```
+**Not launched yet.** Until the site is final, `index.html` carries `<meta name="robots" content="noindex">` and nothing links to it. At launch:
 
-The site uses relative paths: it works as is under `https://lautobus.github.io/Kanif/` as well as on a domain of its own.
+1. remove that `noindex` line;
+2. add the preview image (`og:image`);
+3. set the address as the repository's website (`gh repo edit --homepage https://lautobus.github.io/Kanif/`) and link it from the main README.
+
+The site uses relative paths: it works under `/Kanif/` as well as on a domain of its own.
 
 ## Files
 
