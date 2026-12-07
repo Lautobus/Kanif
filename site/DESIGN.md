@@ -4,7 +4,7 @@ The site shows the app as it is: its real icons, its real windows (drawn by the 
 
 ## Tone
 
-- The title names the category ("A menu bar toolbox for the Mac"), not a promise.
+- The h1 counts the tools ("Seventeen tools in your menu bar.", the number in words, generated from `TOOLS`), then "Keep the ones you use." in gray. The category ("A menu bar toolbox for the Mac") stays in `<title>`, the meta description and the link preview.
 - A verifiable fact on the first screen: 17 tools, Apple silicon, macOS 14, free and open source.
 - The tools' descriptions are the app's own (`Sources/Kanif/Tools.swift`), word for word. Nothing made up: no testimonials, usage figures or filler text.
 - Buttons are verb + object ("Download Kanif 2.0.0", "View the source"). One solid button per screen.
@@ -17,10 +17,10 @@ The site shows the app as it is: its real icons, its real windows (drawn by the 
 | Text | `#23272f` (ink), `#3d424b` (ink-2), `#676b72` (secondary) |
 | Background | white; alternating sections `#f8f8f8` (ground, the app's gray head) |
 | Hairlines | `rgb(35 39 47 / .12)` |
-| Desk (scenes) | gradient `#2d3548 → #161a23`, the one of Kanif's icon |
+| Wallpaper (Mac screen) | gradient `#2d3548 → #161a23`, the one of Kanif's icon, with two soft halos |
 | Focus | `#0a6fe0`, 2 px outline offset by 2 px |
 
-The category colors (red, yellow, turquoise, green) live only in the icons and in the ring of a switch that is on. No cream background, no gradient text, no decorative glass.
+The category colors (red, yellow, turquoise, green) live in the icons, in what the app itself tints (the open tab of the panel, the ring of a switch that is on, Download Video's progress line) and in a dot beside a category's name (tray, catalogue). No cream background, no gradient text, no decorative glass.
 
 ## Typography
 
@@ -30,24 +30,30 @@ The system font (SF Pro on a Mac), like the app. Body 17 px / 1.55, never under 
 
 | Piece | Origin | Role |
 |---|---|---|
-| `PanelDemo` | own | The menu bar panel, clickable: tabs (arrow keys), tiles, switches, help on hover |
-| `ColorWindow` | own | The Color Picker's five views, pictures from the app; its tabs work |
-| `ToolDock` | Magic UI Dock (modified: `padding`) | The three tool apps in a Dock that magnifies on hover |
-| Gliding hover | Fluid Functionalism (`use-fluid-hover`, `fluid-hover-highlight`) | The background that glides from one tile to the next, like `GlideList` in the app |
+| `Hero` (tray) | own | Every tool's icon, by category: a click puts it in the panel or takes it out, and the icon flies between the tray and its tile |
+| `MacScreen` | own | A Mac's screen: bezel, wallpaper, menu bar with the knife; `PopoverArrow` points the panel at the knife |
+| `ComposePanel` | own | The menu bar panel in HTML, as in the app: tabs (arrow keys), tiles, the three-step tab change; fed by `useToolbox` |
+| `ScrollStory` | own | A tool's gesture told by scrolling: steps on the left, a sticky 880 × 520 scene on the right (`scene.tsx`: pointer, loupe, keycap, generic windows), a still with Reduce Motion and in the prerendered page; headed by the tool's icon |
+| `ColorWindow` | own | The Color Picker's five views, pictures from the app; its tabs work, or it shows the `view` it is given |
+| `DownloadRow` | own | A download as Download Video lists it (`JobRowView`): looking, downloading, saved |
+| `Catalogue` | own | Every tool by category, as a horizontal gallery of cards (scroll snap, Previous/Next, arrow keys), ending with "More tools to come" |
 | `Button`, `InputCopy` | Fluid Functionalism | Buttons and commands to copy |
 | `KanifGlyph` | own | The menu bar knife, redrawn from `KanifGlyph.swift` |
 
-A scene ("desk") is a piece of dark desktop with a real window on it. At most one per section.
+A scene is a Mac screen with real windows on it; other apps' windows are generic and unbranded. One per section.
 
 ## Motion
 
 Kanif's three springs (`src/lib/springs.ts`): `fast` 0.08 s (hover, press), `moderate` 0.16 s (state change), `slow` 0.24 s with 0.12 bounce (size, color). Changing a panel tab happens in three steps, like `SettingsSwap`: the page fades out, the panel takes the new height, the new page fades in.
 
-On arrival only: the top of the page rises 12 px while fading in (staggered by 60 ms per element), the panel drops down from the menu bar. No reveal on scroll, no parallax, no exaggerated bounce. With Reduce Motion, everything becomes a 200 ms fade and heights change at once.
+On arrival only: the top of the page rises 12 px while fading in (staggered by 60 ms per element), the panel drops down from the menu bar. An icon moving between the tray and the panel flies along an arc (0.62 s); the count word of the h1 changes with a fade, a blur and a slight slide.
+
+The scroll drives only the product's gestures, in the three stories: native scrolling (never hijacked), a sticky scene, forwards and backwards. No fade-in on each section, no decorative parallax, no exaggerated bounce. With Reduce Motion the stories are stills, icons don't fly, everything else becomes a 200 ms fade and heights change at once.
 
 ## Technique
 
 - Vite + React + TypeScript + Tailwind v4; components installed with the shadcn CLI (`components.json`) from the Fluid Functionalism and Magic UI registries.
-- The page is prerendered at build time (`src/entry-server.tsx`, `scripts/prerender.mjs`): the content reads without JavaScript, then React hydrates it.
+- The page is prerendered at build time (`src/entry-server.tsx`, `scripts/prerender.mjs`): the content reads without JavaScript, then React hydrates it. The stories show their still until then; CSS fits the stage to its screen (`.stage`, container query steps) before JavaScript measures it.
+- Tests: Vitest with jsdom (`npm test`), on the components and on the prerendered page.
 - Relative paths (`./img/…`, `base: "./"`): the site works at a domain's root as well as under `/Kanif/` (GitHub Pages).
 - The version is read from `../VERSION` at build time.

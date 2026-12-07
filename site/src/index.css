@@ -199,12 +199,7 @@
   }
 }
 
-/* The desktop the panel and the windows sit on: the app icon's tile, lit from above. */
-.desk {
-  background: linear-gradient(180deg, var(--desk-top), var(--desk-bottom));
-}
-
-/* A macOS window or popover above the desk. */
+/* A macOS window or popover above the desktop. */
 .mac-surface {
   box-shadow:
     0 0 0 0.5px rgb(0 0 0 / 0.35),
@@ -226,7 +221,7 @@
   background:
     radial-gradient(120% 90% at 85% -10%, rgb(120 150 210 / 0.55), transparent 55%),
     radial-gradient(90% 70% at 10% 110%, rgb(40 120 130 / 0.45), transparent 60%),
-    linear-gradient(180deg, #2d3548, #161a23);
+    linear-gradient(180deg, var(--desk-top), var(--desk-bottom));
 }
 
 /* Hero entrance, once per visit. CSS, so the page is there even without JavaScript. */
@@ -264,3 +259,35 @@
 @media (prefers-reduced-motion: reduce) {
   .sweep { animation: none; transform: none; }
 }
+
+/* The scroll stories' stage (880 × 520 points) fitted to its screen before JavaScript runs, and
+   without it: the box is a container, and its size sets the scale by steps of 40 px (never too
+   big, a little small inside a step). Once the page is live the exact scale replaces it. */
+.stage-box { container-type: size; }
+.stage { transform: translate(-50%, -50%) scale(min(var(--sw, 0.3), var(--sh, 0.3))); }
+@container (min-width: 280px) { .stage { --sw: 0.318; } }
+@container (min-width: 320px) { .stage { --sw: 0.364; } }
+@container (min-width: 360px) { .stage { --sw: 0.409; } }
+@container (min-width: 400px) { .stage { --sw: 0.455; } }
+@container (min-width: 440px) { .stage { --sw: 0.500; } }
+@container (min-width: 480px) { .stage { --sw: 0.545; } }
+@container (min-width: 520px) { .stage { --sw: 0.591; } }
+@container (min-width: 560px) { .stage { --sw: 0.636; } }
+@container (min-width: 600px) { .stage { --sw: 0.682; } }
+@container (min-width: 640px) { .stage { --sw: 0.727; } }
+@container (min-width: 680px) { .stage { --sw: 0.773; } }
+@container (min-width: 720px) { .stage { --sw: 0.818; } }
+@container (min-width: 760px) { .stage { --sw: 0.864; } }
+@container (min-width: 800px) { .stage { --sw: 0.909; } }
+@container (min-width: 840px) { .stage { --sw: 0.955; } }
+@container (min-width: 880px) { .stage { --sw: 1.000; } }
+@container (min-height: 160px) { .stage { --sh: 0.308; } }
+@container (min-height: 200px) { .stage { --sh: 0.385; } }
+@container (min-height: 240px) { .stage { --sh: 0.462; } }
+@container (min-height: 280px) { .stage { --sh: 0.538; } }
+@container (min-height: 320px) { .stage { --sh: 0.615; } }
+@container (min-height: 360px) { .stage { --sh: 0.692; } }
+@container (min-height: 400px) { .stage { --sh: 0.769; } }
+@container (min-height: 440px) { .stage { --sh: 0.846; } }
+@container (min-height: 480px) { .stage { --sh: 0.923; } }
+@container (min-height: 520px) { .stage { --sh: 1.000; } }

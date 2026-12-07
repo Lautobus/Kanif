@@ -10,7 +10,7 @@ npm install
 npm run dev
 ```
 
-Opens http://localhost:5173. The texts and the list of tools are in `src/content.ts`, the sections in `src/App.tsx`.
+Opens http://localhost:5173. The texts and the list of tools are in `src/content.ts`, the page in `src/App.tsx`. Tests: `npm test`.
 
 ## Build
 
@@ -49,12 +49,15 @@ The site uses relative paths: it works under `/Kanif/` as well as on a domain of
 
 | File | Role |
 |---|---|
-| `src/content.ts` | Version, links, the 17 tools (texts from `Tools.swift`), the panel's tabs |
-| `src/App.tsx` | The sections: top of page, Capture, Pick, Media, System, Privacy, Install, footer |
-| `src/components/panel-demo.tsx` | The menu bar panel, clickable |
+| `src/content.ts` | Version, links, the 17 tools (texts from `Tools.swift`), the site's details, the panel's tabs |
+| `src/App.tsx` | The page in order: top of page, the three stories, the catalogue, Privacy, Install, footer |
+| `src/components/hero.tsx` | The top of the page: the title, the tray of every tool and the panel on a Mac screen |
+| `src/compose/toolbox.ts` | Which tools the panel shows and which tab is open, as in the app |
+| `src/components/compose-panel.tsx`, `mac-screen.tsx` | The menu bar panel in HTML, and the Mac screen it opens on |
+| `src/components/scroll-story.tsx`, `scene.tsx`, `src/stories/` | The three stories told by scrolling, and the pieces their scenes are drawn with |
+| `src/components/catalogue.tsx` | Every tool, by category, as a gallery |
 | `src/components/color-window.tsx` | The Color Picker and its five views |
-| `src/components/tool-dock.tsx` | The Dock of the three tool apps |
 | `src/components/glyphs.tsx` | Kanif's knife and the gear, in SVG |
-| `src/components/ui/`, `src/hooks/`, `src/lib/` | Fluid Functionalism and Magic UI components (installed with `npx shadcn add`) |
+| `src/components/ui/`, `src/lib/` | Fluid Functionalism components (installed with `npx shadcn add`) |
 | `src/entry-server.tsx`, `scripts/prerender.mjs` | Prerendering at build time |
 | `public/img/` | Icons and screenshots made by `scripts/render-images.sh` |

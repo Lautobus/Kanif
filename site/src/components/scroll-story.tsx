@@ -59,7 +59,7 @@ export function ScrollStory({ id, tool, title, steps, renderStage, still }: {
       ref={ref}
       id={id}
       aria-labelledby={`${id}-title`}
-      className={cn("relative scroll-mt-16 border-t border-border bg-ground", animated && "h-[340vh]")}
+      className={cn("relative border-t border-border bg-ground", animated && "h-[340vh]")}
     >
       <div className={cn("flex items-center", animated ? "sticky top-16 h-[calc(100svh-4rem)] py-6" : "py-20 md:py-24")}>
         <div className="mx-auto grid w-full max-w-[1160px] grid-cols-1 items-center gap-8 px-6 md:px-10 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-14">
@@ -104,7 +104,9 @@ export function ScrollStory({ id, tool, title, steps, renderStage, still }: {
 /** Scales the fixed-size stage to fit the screen under its menu bar. The scene is a picture: inert. */
 function Scaled({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
+  // Until the page is live the scale comes from CSS (.stage, by steps of the box's size); then
+  // it is measured exactly.
+  const [scale, setScale] = useState<number | null>(null);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -115,8 +117,9 @@ function Scaled({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={box} inert aria-hidden className="absolute inset-x-0 bottom-0 top-[26px] overflow-hidden rounded-b-[12px]">
-      <div className="absolute left-1/2 top-1/2" style={{ width: STAGE_W, height: STAGE_H, transform: `translate(-50%, -50%) scale(${scale})` }}>
+    <div ref={box} inert aria-hidden className="stage-box absolute inset-x-0 bottom-0 top-[26px] overflow-hidden rounded-b-[12px]">
+      <div data-stage className="stage absolute left-1/2 top-1/2"
+        style={{ width: STAGE_W, height: STAGE_H, transform: scale === null ? undefined : `translate(-50%, -50%) scale(${scale})` }}>
         {children}
       </div>
     </div>

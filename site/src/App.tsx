@@ -5,9 +5,8 @@ import { Hero } from "@/components/hero";
 import { CopyAreaStory } from "@/stories/copy-area";
 import { ColorPickerStory } from "@/stories/color-picker";
 import { DownloadVideoStory } from "@/stories/download-video";
-import { ColorWindow } from "@/components/color-window";
-import { ToolDock } from "@/components/tool-dock";
-import { CAPTURE_MATRIX, DOWNLOAD_URL, REPO_URL, VERSION, img, tool } from "@/content";
+import { Catalogue } from "@/components/catalogue";
+import { DOWNLOAD_URL, REPO_URL, VERSION, img } from "@/content";
 import { cn } from "@/lib/utils";
 
 export default function App() {
@@ -22,10 +21,7 @@ export default function App() {
         <CopyAreaStory />
         <ColorPickerStory />
         <DownloadVideoStory />
-        <CaptureSection />
-        <PickSection />
-        <MediaSection />
-        <SystemSection />
+        <Catalogue />
         <PrivacySection />
         <InstallSection />
       </main>
@@ -91,154 +87,6 @@ function DownloadButtons() {
         <a href={REPO_URL}>View the source</a>
       </Button>
     </div>
-  );
-}
-
-// MARK: Capture
-
-function CaptureSection() {
-  return (
-    <Section id="tools" ground>
-      <div className="grid grid-cols-1 items-center gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)] lg:gap-20">
-        <div>
-          <Heading
-            title="Capture, copy or record the screen"
-            lead={<>Pick an area in two clicks, with a loupe to aim, or click a window. Then macOS’s own thumbnail
-              takes over: click it to mark up, crop or trim, as after ⇧⌘4.</>}
-          />
-          <div className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-3">
-            <img src={img("shots/recording-hud.png")} alt="The recording capsule: a red dot, the elapsed time and a Stop button"
-              width={164} height={39} className="h-[39px] w-[164px] rounded-full" />
-            <p className="max-w-[24em] text-[16px] leading-[1.5] text-muted-foreground">
-              Recordings stop from this capsule or from the menu bar. Clicks can show in the video.
-            </p>
-          </div>
-        </div>
-
-        <table className="w-full border-collapse text-left">
-          <caption className="sr-only">The nine capture tools</caption>
-          <thead>
-            <tr className="text-[14px] text-muted-foreground">
-              <td className="w-[22%]" />
-              {["To a file", "To the clipboard", "As a video"].map((h) => (
-                <th key={h} scope="col" className="pb-3 text-center font-medium">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {CAPTURE_MATRIX.map(({ row, ids }) => (
-              <tr key={row}>
-                <th scope="row" className="border-t border-border py-4 pr-2 text-[16px] font-semibold">{row}</th>
-                {ids.map((id) => {
-                  const t = tool(id);
-                  return (
-                    <td key={id} className="border-t border-border py-4 text-center">
-                      <img src={img(`icons/${id}.png`)} alt={t.name} title={t.name} width={68} height={68} className="mx-auto size-[68px]" />
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Section>
-  );
-}
-
-// MARK: Pick
-
-function ToolRow({ id, children }: { id: string; children: ReactNode }) {
-  const t = tool(id);
-  return (
-    <div className="flex gap-4 border-t border-border py-6 first:border-t-0 first:pt-0">
-      <img src={img(`icons/${id}.png`)} alt="" width={56} height={56} className="-mt-1 size-14 shrink-0" />
-      <div>
-        <h3 className="text-[19px] font-semibold tracking-[-0.01em]">{t.name}</h3>
-        <p className="mt-1 max-w-[30em] text-[16px] leading-[1.55] text-muted-foreground">{children}</p>
-      </div>
-    </div>
-  );
-}
-
-function PickSection() {
-  return (
-    <Section>
-      <div className="grid grid-cols-1 items-center gap-14 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-20">
-        <div>
-          <Heading title="Pick text and colors off the screen" />
-          <div className="mt-10">
-            <ToolRow id="text-zone">
-              Select an area: its text goes to the clipboard. macOS reads it on the Mac itself, offline.
-            </ToolRow>
-            <ToolRow id="color-picker">
-              Click any pixel. Its code is copied in your format, and the window shows it in HEX, RGB, HSL, HSB,
-              CMYK and OKLCH, with harmonies, tones, WCAG contrast and a history.
-            </ToolRow>
-          </div>
-        </div>
-        <div className="mx-auto w-full max-w-[380px] lg:mx-0">
-          <ColorWindow />
-        </div>
-      </div>
-    </Section>
-  );
-}
-
-// MARK: Media
-
-function MediaSection() {
-  return (
-    <Section ground>
-      <div className="grid grid-cols-1 items-center gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,520px)] lg:gap-20">
-        <div>
-          <Heading
-            title="Download and convert video and images"
-            lead="Each tool is a small app with its own Dock icon. Drop files or links on the icon: it works in the background, shows its progress on the icon, then quits."
-          />
-          <div className="mt-10">
-            <ToolRow id="download-video">
-              Paste, drop or copy a link. Best quality up to 4K, audio only, subtitles and playlists, with yt-dlp inside.
-            </ToolRow>
-            <ToolRow id="convert-video">
-              MP4 in H.264 or HEVC, or MOV ProRes, from 4K down to 480p, on the Mac’s hardware encoders.
-            </ToolRow>
-            <ToolRow id="convert-image">
-              HEIC from the iPhone to JPEG, or between JPEG, PNG, HEIC and TIFF, smaller if you like. The location is removed.
-            </ToolRow>
-          </div>
-        </div>
-        <div className="desk flex flex-col items-center overflow-hidden rounded-[20px] px-6 pb-5 pt-10">
-          <img src={img("shots/download-video.png")} alt="The Download Video window, waiting for a link"
-            width={380} height={350} className="w-[380px] max-w-full rounded-[10px] mac-surface" />
-          <div className="mt-10">
-            <ToolDock />
-          </div>
-        </div>
-      </div>
-    </Section>
-  );
-}
-
-// MARK: System
-
-function SystemSection() {
-  return (
-    <Section>
-      <div className="grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)] lg:gap-20">
-        <div>
-          <Heading
-            title="Three switches for the Mac"
-            lead="One click each, in the panel’s System tab. Stay Awake and Hidden Files show their state under their name."
-          />
-        </div>
-        <div>
-          <ToolRow id="awake">Keeps the Mac and the display awake until you turn it off.</ToolRow>
-          <ToolRow id="hidden">Shows or hides hidden files in the Finder, which restarts with the new setting.</ToolRow>
-          <ToolRow id="sleep">Turns the display off right away.</ToolRow>
-        </div>
-      </div>
-    </Section>
   );
 }
 

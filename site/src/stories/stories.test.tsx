@@ -10,6 +10,15 @@ import { tool } from "@/content";
 const page = () => new DOMParser().parseFromString(prerender(), "text/html");
 
 describe("every story", () => {
+  it("leaves its still's scale to CSS in the prerendered page, read without JavaScript", () => {
+    const doc = page();
+    for (const id of ["copy-area", "color-picker", "download-video"]) {
+      const stage = doc.querySelector(`section#${id} [data-stage]`) as HTMLElement | null;
+      expect(stage, id).not.toBeNull();
+      expect(stage!.style.transform, id).toBe("");
+    }
+  });
+
   it("is headed by its tool's icon, the one in the panel", () => {
     const doc = page();
     for (const [section, icon] of [["copy-area", "clip"], ["color-picker", "color-picker"], ["download-video", "download-video"]]) {

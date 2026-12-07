@@ -51,7 +51,7 @@ export function Catalogue() {
   };
 
   return (
-    <section id="tools" aria-labelledby="tools-title" className="scroll-mt-16 border-t border-border py-20 md:pb-24 md:pt-28">
+    <section id="tools" aria-labelledby="tools-title" className="border-t border-border py-20 md:pb-24 md:pt-28">
       <div className="mx-auto flex w-full max-w-[1160px] items-end justify-between gap-6 px-6 md:px-10">
         <h2 id="tools-title" className="text-[32px] font-bold leading-[1.1] tracking-[-0.02em] md:text-[40px]">
           All {countWord(TOOLS.length).toLowerCase()} tools
