@@ -30,10 +30,10 @@ sips -c 78 328 --cropOffset 45 46 $O/shots/recording-hud.png --out $O/shots/reco
 # The Download Video window, empty.
 $K --tool download-video --snapshot-window $O/shots/download-video.png >/dev/null 2>&1
 
-# The Color Picker's five views, on the same color. If a height changes, copy the new one
-# (in points, half the pixels) into VIEWS, src/components/color-window.tsx.
+# The Color Picker's five views, on the same color: the Pick category's yellow (--cat-pick). If a
+# height changes, copy the new one (in points, half the pixels) into VIEWS, src/components/color-window.tsx.
 for v in codes harmonies tones contrast history; do
-  $K --demo-color "#2F7F86" $v --snapshot-window $O/shots/color-$v.png >/dev/null 2>&1
+  $K --demo-color "#FFD129" $v --snapshot-window $O/shots/color-$v.png >/dev/null 2>&1
   print "color-$v : $(( $(sips -g pixelHeight $O/shots/color-$v.png | awk '/pixelHeight/ {print $2}') / 2 )) pt"
 done
 

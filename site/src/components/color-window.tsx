@@ -4,7 +4,7 @@ import { img } from "@/content";
 import { cn } from "@/lib/utils";
 
 /**
- * The Color Picker window, as the app draws it (`Kanif --demo-color "#2F7F86" <view>
+ * The Color Picker window, as the app draws it (`Kanif --demo-color "#FFD129" <view>
  * --snapshot-window`). Its own tabs work: each one shows the app's picture of that view, and the
  * window takes the new height like the real one. Heights are the snapshots' sizes in points.
  */
@@ -20,8 +20,10 @@ const WIDTH = 380;
 const TAB_TOP = 51;
 const TAB_HEIGHT = 34;
 
-export function ColorWindow() {
-  const [view, setView] = useState(0);
+/** With `view`, the window shows that view and its tabs only display it (a scene drives it). */
+export function ColorWindow({ view: shownView }: { view?: number } = {}) {
+  const [ownView, setView] = useState(0);
+  const view = shownView ?? ownView;
   const reduce = useReducedMotion() ?? false;
   const frame = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -64,7 +66,7 @@ export function ColorWindow() {
             key={v.id}
             role="tab"
             aria-selected={i === view}
-            onClick={() => setView(i)}
+            onClick={() => shownView === undefined && setView(i)}
             className="absolute cursor-pointer rounded-[6px] transition-colors duration-100 hover:bg-black/[0.035]"
             style={{
               left: `${((v.x - v.w / 2) / WIDTH) * 100}%`,

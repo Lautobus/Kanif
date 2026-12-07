@@ -10,6 +10,8 @@ const WIN = { x: 70, y: 70, w: 380, h: 358 };
 const SHOT = { src: img("shots/color-harmonies.png"), ...WIN };
 // The area copied: the harmonies' swatches, in the window's points.
 const SEL = { x: 258, y: 100, w: 114, h: 246 };
+// The Copy Area tile in the panel, where the pointer goes (measured on the stage).
+const TILE = { x: 552, y: 242 };
 // The message the area is pasted into.
 const MSG = { x: 500, y: 150, w: 330 };
 
@@ -37,8 +39,8 @@ function Stage({ p }: { p: MotionValue<number> }) {
 
   // Step 1: the panel is open, the pointer goes to Copy Area.
   const panelOpacity = at([0.16, 0.22], [1, 0]);
-  const pointerX = at([0, 0.14], [430, 700]);
-  const pointerY = at([0, 0.14], [380, 150]);
+  const pointerX = at([0, 0.14], [430, TILE.x]);
+  const pointerY = at([0, 0.14], [380, TILE.y]);
   const pointerOpacity = at([0.18, 0.22], [1, 0]);
   // Step 2: the screen dims, the area is drawn from one corner to the other.
   const dim = at([0.22, 0.26, 0.58, 0.62], [0, 1, 1, 0]);

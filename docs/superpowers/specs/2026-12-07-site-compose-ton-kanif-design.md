@@ -172,7 +172,7 @@ Les sections actuelles Capture (matrice), Pick, Media et System, ainsi que le Do
 
 **Histoire 2 · Color Picker.**
 - Le geste : on choisit Color Picker, la loupe passe sur un pixel d'une scène, on clique, la couleur est copiée.
-- Le pixel visé est de la couleur `#2F7F86`, celle sur laquelle toutes les images `shots/color-*.png` ont été rendues. Rien n'est à refaire.
+- Le pixel visé est le jaune de la catégorie Pick, `#FFD129` (`--cat-pick`), pour que la scène reste dans les couleurs de Kanif (décision de l'utilisateur, le 7 décembre). Les cinq images `shots/color-*.png` ont été rendues de nouveau sur ce jaune par `render-images.sh` ; leurs hauteurs ne changent pas.
 - Ensuite, la fenêtre Color Picker s'ouvre et passe d'une vue à l'autre au fil du scroll : Codes, puis Harmonies, puis Contrast. Ce sont les vraies images `shots/color-*.png`, ou `ColorWindow`.
 - Le texte s'appuie sur l'aide de l'outil : « Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker window shows it in every format, with its shades, harmonies and contrast. »
 

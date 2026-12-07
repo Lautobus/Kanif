@@ -259,7 +259,7 @@
   - `0.56` : « Its color is copied » / « The Color Picker window shows it in every format, with its shades, harmonies and contrast. »
 
 **Scène :**
-- Une `GenericWindow` neutre (un document) dont un bloc plein est en `#2F7F86` : c'est la couleur sur laquelle les `shots/color-*.png` ont été rendus.
+- Une `GenericWindow` neutre (un document) dont un bloc plein est en `#FFD129`, le jaune de Pick : c'est la couleur sur laquelle les `shots/color-*.png` sont rendus (décision de l'utilisateur).
 - 0 → 0,22 : le panneau, avec `highlight="color-picker"`, s'efface.
 - 0,26 → 0,5 : la loupe glisse jusqu'au bloc.
 - 0,5 : clic, la loupe disparaît.

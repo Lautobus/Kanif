@@ -30,9 +30,10 @@ export interface Toolbox {
   tilesFor(t: Tab): Tool[];
 }
 
-export function useToolbox(): Toolbox {
+/** Every tool shown, `startTab` open (Capture, as in the app's first launch). */
+export function useToolbox(startTab: Tab = "capture"): Toolbox {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
-  const [wanted, setTab] = useState<Tab>("capture");
+  const [wanted, setTab] = useState<Tab>(startTab);
 
   const visible = TOOLS.filter((t) => !hidden.has(t.id));
   const categories = CATEGORIES.filter((c) => visible.some((t) => t.category === c.id)).map((c) => c.id);

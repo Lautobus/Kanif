@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
 import { render as prerender } from "@/entry-server";
+import { ColorWindow } from "@/components/color-window";
 import { CopyAreaStory } from "@/stories/copy-area";
 
 const page = () => new DOMParser().parseFromString(prerender(), "text/html");
@@ -35,5 +36,25 @@ describe("Copy Area story", () => {
     const { container } = render(<CopyAreaStory />);
     expect(container.querySelector(".sticky")).not.toBeNull();
     expect(container.querySelector("[data-story-still]")).toBeNull();
+  });
+});
+
+describe("Color Picker story", () => {
+  it("is prerendered word for word", () => {
+    const section = page().querySelector("section#color-picker")!;
+    expect(section).not.toBeNull();
+    expect(section.querySelector("h2")!.textContent).toBe("Pick any color on the screen");
+    const text = section.textContent!;
+    for (const s of [
+      "Choose Color Picker", "In the panel, one click from the menu bar.",
+      "Click any pixel on the screen", "The loupe helps you aim.",
+      "Its color is copied", "The Color Picker window shows it in every format, with its shades, harmonies and contrast.",
+    ]) expect(text).toContain(s);
+  });
+
+  it("shows the view it is given in the Color Picker window", () => {
+    render(<ColorWindow view={3} />);
+    expect(screen.getByRole("tab", { name: "Contrast" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Codes" }).getAttribute("aria-selected")).toBe("false");
   });
 });

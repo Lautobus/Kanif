@@ -20,18 +20,20 @@ export interface StageImage { src: string; x: number; y: number; w: number; h: n
  * The loupe at a point of the stage: the pixels under it, enlarged, with a crosshair. It enlarges
  * `image` where it lies under the point, or shows `color` alone.
  */
-export function Loupe({ x, y, image, color = "#ffffff", zoom = 6 }: {
+export function Loupe({ x, y, image, color = "#ffffff", zoom = 6, className }: {
   x: MotionValue<number>;
   y: MotionValue<number>;
   image?: StageImage;
-  color?: string;
+  color?: string | MotionValue<string>;
   zoom?: number;
+  /** Where the loupe sits from the point: beside it by default. */
+  className?: string;
 }) {
   const bgX = useTransform(x, (v) => `${-(v - (image?.x ?? 0)) * zoom + 44}px`);
   const bgY = useTransform(y, (v) => `${-(v - (image?.y ?? 0)) * zoom + 44}px`);
   return (
     <motion.div
-      className="absolute left-[14px] top-[14px] size-[88px] overflow-hidden rounded-full shadow-[0_0_0_2px_white,0_6px_18px_rgb(0_0_0/0.35)]"
+      className={cn("absolute left-[14px] top-[14px] size-[88px] overflow-hidden rounded-full shadow-[0_0_0_2px_white,0_6px_18px_rgb(0_0_0/0.35)]", className)}
       style={image ? {
         backgroundColor: color,
         backgroundImage: `url(${image.src})`,
