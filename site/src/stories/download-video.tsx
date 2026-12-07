@@ -32,6 +32,7 @@ export function DownloadVideoStory() {
   return (
     <ScrollStory
       id="download-video"
+      tool="download-video"
       title="Download a video from its link"
       steps={STEPS}
       renderStage={(p) => <Stage p={p} />}

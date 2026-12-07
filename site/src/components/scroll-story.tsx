@@ -3,6 +3,7 @@ import {
   motion, useMotionValueEvent, useReducedMotionConfig, useScroll, type MotionValue,
 } from "motion/react";
 import { MacScreen } from "@/components/mac-screen";
+import { img } from "@/content";
 import { cn } from "@/lib/utils";
 
 export interface StoryStep { at: number; title: string; text: string }
@@ -24,8 +25,10 @@ function useLive() {
  * light up as it goes. With Reduce Motion, and in the prerendered page (read without JavaScript),
  * the scene's last frame is shown as a still beside the three steps.
  */
-export function ScrollStory({ id, title, steps, renderStage, still }: {
+export function ScrollStory({ id, tool, title, steps, renderStage, still }: {
   id: string;
+  /** The tool the story is about: its icon, as in the panel, heads the story. */
+  tool: string;
   title: string;
   steps: StoryStep[];
   renderStage: (p: MotionValue<number>) => ReactNode;
@@ -61,6 +64,8 @@ export function ScrollStory({ id, title, steps, renderStage, still }: {
       <div className={cn("flex items-center", animated ? "sticky top-16 h-[calc(100svh-4rem)] py-6" : "py-20 md:py-24")}>
         <div className="mx-auto grid w-full max-w-[1160px] grid-cols-1 items-center gap-8 px-6 md:px-10 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-14">
           <div>
+            <img data-story-icon src={img(`icons/${tool}.png`)} alt="" width={64} height={64} draggable={false}
+              className="mb-3 size-[44px] md:mb-5 md:size-[64px]" />
             <h2 id={`${id}-title`} className="max-w-[16em] text-[28px] font-bold leading-[1.1] tracking-[-0.02em] md:text-[40px]">
               {title}
             </h2>

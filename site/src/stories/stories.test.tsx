@@ -9,6 +9,18 @@ import { tool } from "@/content";
 
 const page = () => new DOMParser().parseFromString(prerender(), "text/html");
 
+describe("every story", () => {
+  it("is headed by its tool's icon, the one in the panel", () => {
+    const doc = page();
+    for (const [section, icon] of [["copy-area", "clip"], ["color-picker", "color-picker"], ["download-video", "download-video"]]) {
+      const head = doc.querySelector(`section#${section} [data-story-icon]`) as HTMLImageElement | null;
+      expect(head, section).not.toBeNull();
+      expect(head!.getAttribute("src")!.endsWith(`icons/${icon}.png`), section).toBe(true);
+      expect(head!.compareDocumentPosition(doc.querySelector(`section#${section} h2`)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+});
+
 describe("Copy Area story", () => {
   it("is prerendered word for word", () => {
     const doc = page();

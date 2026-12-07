@@ -26,6 +26,7 @@ export function ColorPickerStory() {
   return (
     <ScrollStory
       id="color-picker"
+      tool="color-picker"
       title="Pick any color on the screen"
       steps={STEPS}
       renderStage={(p) => <Stage p={p} />}

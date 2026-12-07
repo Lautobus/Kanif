@@ -25,6 +25,7 @@ export function CopyAreaStory() {
   return (
     <ScrollStory
       id="copy-area"
+      tool="clip"
       title="Copy a piece of the screen, paste it anywhere"
       steps={STEPS}
       renderStage={(p) => <Stage p={p} />}
