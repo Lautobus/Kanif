@@ -212,6 +212,23 @@
     0 18px 40px -8px rgb(0 0 0 / 0.45);
 }
 
+/* A Mac's screen bezel, around the wallpaper. */
+.bezel {
+  background: #16181d;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.5),
+    inset 0 0 0 1px rgb(255 255 255 / 0.06),
+    0 30px 60px -20px rgb(20 24 34 / 0.45),
+    0 12px 24px -12px rgb(20 24 34 / 0.3);
+}
+/* The wallpaper: the app icon's blue, lit from the top right where the panel opens. */
+.wallpaper {
+  background:
+    radial-gradient(120% 90% at 85% -10%, rgb(120 150 210 / 0.55), transparent 55%),
+    radial-gradient(90% 70% at 10% 110%, rgb(40 120 130 / 0.45), transparent 60%),
+    linear-gradient(180deg, #2d3548, #161a23);
+}
+
 /* Hero entrance, once per visit. CSS, so the page is there even without JavaScript. */
 @keyframes kanif-rise {
   from { opacity: 0; transform: translateY(12px); }
