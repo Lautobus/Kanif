@@ -14,7 +14,7 @@ The site shows the app as it is: its real icons, its real windows (drawn by the 
 
 | Role | Value |
 |---|---|
-| Text | `#23272f` (ink), `#3d424b` (ink-2), `#676b72` (secondary) |
+| Text | `#23272f` (ink), `#3d424b` (ink-2), `#676b72` (secondary, also the story steps not reached yet: 5:1 on the ground); the h1's second line `#8b8d92` (3.3:1 on white, large text) |
 | Background | white; alternating sections `#f8f8f8` (ground, the app's gray head) |
 | Hairlines | `rgb(35 39 47 / .12)` |
 | Wallpaper (Mac screen) | gradient `#2d3548 → #161a23`, the one of Kanif's icon, with two soft halos |
@@ -44,11 +44,11 @@ A scene is a Mac screen with real windows on it; other apps' windows are generic
 
 ## Motion
 
-Kanif's three springs (`src/lib/springs.ts`): `fast` 0.08 s (hover, press), `moderate` 0.16 s (state change), `slow` 0.24 s with 0.12 bounce (size, color). Changing a panel tab happens in three steps, like `SettingsSwap`: the page fades out, the panel takes the new height, the new page fades in.
+Kanif's three springs (`src/lib/springs.ts`): `fast` 0.08 s (hover, press), `moderate` 0.16 s (state change), `slow` 0.24 s with 0.12 bounce (size, color). Changing a panel tab happens in three steps, like the app's `PageSwap`: the page fades out (0.12 s), the panel takes the new height (0.25 s) if the new page has another number of rows, the new page fades in (0.18 s) — at 90 ms when the height stays, and with Reduce Motion, where the height never animates. Tab titles keep their width when they turn semibold, as the app's `TabTitleButton` does.
 
 On arrival only: the top of the page rises 12 px while fading in (staggered by 60 ms per element), the panel drops down from the menu bar. An icon moving between the tray and the panel flies along an arc (0.62 s); the count word of the h1 changes with a fade, a blur and a slight slide.
 
-The scroll drives only the product's gestures, in the three stories: native scrolling (never hijacked), a sticky scene, forwards and backwards. No fade-in on each section, no decorative parallax, no exaggerated bounce. With Reduce Motion the stories are stills, icons don't fly, everything else becomes a 200 ms fade and heights change at once.
+The scroll drives only the product's gestures, in the three stories: native scrolling (never hijacked), a sticky scene, forwards and backwards. No fade-in on each section, no decorative parallax, no exaggerated bounce. With Reduce Motion the stories are stills, icons don't fly, everything else becomes a 200 ms fade and heights change at once. On phones a story shows one step at a time above its screen, which takes the height left; a window too short for the scene (a phone held sideways, under 540 px stacked, under 580 px side by side) gets the still, and the top of the page's screen stops following the tray under 660 px.
 
 ## Technique
 

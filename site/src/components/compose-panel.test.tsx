@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MotionConfig } from "motion/react";
 import { ComposePanel, usePageSwap } from "@/components/compose-panel";
 import { useToolbox } from "@/compose/toolbox";
 
@@ -60,6 +61,18 @@ describe("ComposePanel", () => {
     expect(document.activeElement).toBe(system);
   });
 
+  it("reserves each tab's semibold width, so tabs keep their place when one opens, as in the app", () => {
+    render(<Harness />);
+    for (const tab of screen.getAllByRole("tab")) {
+      const sizer = tab.querySelector('[aria-hidden="true"]');
+      expect(sizer, tab.textContent!).not.toBeNull();
+      expect(sizer!.className).toContain("font-semibold");
+      expect(sizer!.className).toContain("invisible");
+      expect(tab.className).not.toContain("font-semibold");
+    }
+    expect(screen.getByRole("tab", { name: "Capture" })).toBeTruthy();
+  });
+
   it("renders plain tiles when nothing can be removed", () => {
     const { container } = render(<Harness removable={false} />);
     expect(screen.queryAllByRole("button", { name: /^Remove/ })).toHaveLength(0);
@@ -112,15 +125,75 @@ describe("usePageSwap", () => {
     expect(result.current).toEqual({ shownKey: "capture", visible: true, resizing: false });
   });
 
-  it("starts over when the key changes mid-sequence", () => {
+  it("fades the new page in at the swap when the panel keeps its height, as the app does", () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(({ k }) => usePageSwap(k, undefined, () => false), {
+      initialProps: { k: "pick" },
+    });
+    rerender({ k: "media" });
+    act(() => vi.advanceTimersByTime(89));
+    expect(result.current).toEqual({ shownKey: "pick", visible: false, resizing: false });
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current).toEqual({ shownKey: "media", visible: true, resizing: false });
+  });
+
+  it("asks whether to resize from the page on screen to the next one", () => {
+    vi.useFakeTimers();
+    const asked: string[] = [];
+    const { rerender } = renderHook(({ k }) => usePageSwap(k, undefined, (from, to) => (asked.push(`${from}>${to}`), true)), {
+      initialProps: { k: "capture" },
+    });
+    rerender({ k: "pick" });
+    act(() => vi.advanceTimersByTime(90));
+    expect(asked).toEqual(["capture>pick"]);
+  });
+
+  it("swaps at once when the key changes while the page is already hidden", () => {
     vi.useFakeTimers();
     const { result, rerender } = renderHook(({ k }) => usePageSwap(k), { initialProps: { k: "capture" } });
     rerender({ k: "pick" });
     act(() => vi.advanceTimersByTime(50));
     rerender({ k: "media" });
-    act(() => vi.advanceTimersByTime(89));
-    expect(result.current.shownKey).toBe("capture");
+    expect(result.current).toEqual({ shownKey: "media", visible: false, resizing: true });
+    act(() => vi.advanceTimersByTime(249));
+    expect(result.current.visible).toBe(false);
     act(() => vi.advanceTimersByTime(1));
-    expect(result.current.shownKey).toBe("media");
+    expect(result.current).toEqual({ shownKey: "media", visible: true, resizing: false });
+  });
+});
+
+describe("ComposePanel's tab change", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const busyAt = (ms: number, from: string, to: string) => {
+    vi.useFakeTimers();
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("tab", { name: from }));
+    act(() => vi.advanceTimersByTime(400));
+    fireEvent.click(screen.getByRole("tab", { name: to }));
+    act(() => vi.advanceTimersByTime(ms));
+    return screen.getByRole("tabpanel").getAttribute("aria-busy");
+  };
+
+  it("shows a page of as many rows at 90 ms (Pick to Media, one row each)", () => {
+    expect(busyAt(89, "Pick", "Media")).toBe("true");
+    cleanup();
+    expect(busyAt(90, "Pick", "Media")).toBe("false");
+  });
+
+  it("resizes to a page of another height, shown at 340 ms (Pick to Capture)", () => {
+    expect(busyAt(339, "Pick", "Capture")).toBe("true");
+    cleanup();
+    expect(busyAt(340, "Pick", "Capture")).toBe("false");
+  });
+
+  it("does not resize with Reduce Motion: shown at 90 ms (Pick to Capture)", () => {
+    vi.useFakeTimers();
+    render(<MotionConfig reducedMotion="always"><Harness /></MotionConfig>);
+    fireEvent.click(screen.getByRole("tab", { name: "Pick" }));
+    act(() => vi.advanceTimersByTime(400));
+    fireEvent.click(screen.getByRole("tab", { name: "Capture" }));
+    act(() => vi.advanceTimersByTime(90));
+    expect(screen.getByRole("tabpanel").getAttribute("aria-busy")).toBe("false");
   });
 });

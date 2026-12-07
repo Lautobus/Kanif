@@ -18,29 +18,46 @@ export const PAGE_SWAP_MS = SWAP_AT_MS + RESIZE.duration * 1000;
 const tabTitle = (t: Tab) => (t === "recent" ? "Recent" : CATEGORIES.find((c) => c.id === t)!.title);
 
 /**
- * The app's PageSwap, as state: `visible` drops at once, `shownKey` takes the new key at 90 ms
- * with `resizing` on, and the page shows again at 340 ms. A new key mid-way cancels and starts
- * over. When `isGone` says the page on screen has gone (its tab disappeared), the new one shows
- * at once, without a fade, as in the app.
+ * The app's PageSwap, as state: `visible` drops at once and `shownKey` takes the new key at
+ * 90 ms. If `resizes(from, to)` says the panel changes height there, `resizing` goes on and the
+ * page shows at 340 ms; otherwise it fades in at 90 ms. A new key mid-way cancels: if the page
+ * is already hidden, the swap happens at once. When `isGone` says the page on screen has gone
+ * (its tab disappeared), the new one shows at once, without a fade, as in the app.
  */
-export function usePageSwap<K>(key: K, isGone?: (shown: K) => boolean) {
+export function usePageSwap<K>(
+  key: K,
+  isGone?: (shown: K) => boolean,
+  resizes: (from: K, to: K) => boolean = () => true,
+) {
   const [state, setState] = useState({ shownKey: key, visible: true, resizing: false });
-  const shown = useRef(key);
-  shown.current = state.shownKey;
-  const gone = useRef(isGone);
-  gone.current = isGone;
+  const latest = useRef({ state, isGone, resizes });
+  latest.current = { state, isGone, resizes };
 
   useEffect(() => {
     const settled = { shownKey: key, visible: true, resizing: false };
-    if (Object.is(key, shown.current) || gone.current?.(shown.current)) {
+    const { state: now, isGone: gone } = latest.current;
+    if (Object.is(key, now.shownKey) || gone?.(now.shownKey)) {
       setState((s) => (Object.is(s.shownKey, key) && s.visible && !s.resizing ? s : settled));
       return;
     }
-    setState((s) => (s.visible ? { ...s, visible: false } : s));
-    const swap = setTimeout(() => setState({ shownKey: key, visible: false, resizing: true }), SWAP_AT_MS);
-    const show = setTimeout(() => setState(settled), PAGE_SWAP_MS);
+    let show: ReturnType<typeof setTimeout> | undefined;
+    const swap = () => {
+      if (latest.current.resizes(latest.current.state.shownKey, key)) {
+        setState({ shownKey: key, visible: false, resizing: true });
+        show = setTimeout(() => setState(settled), RESIZE.duration * 1000);
+      } else {
+        setState(settled);
+      }
+    };
+    let pause: ReturnType<typeof setTimeout> | undefined;
+    if (now.visible) {
+      setState((s) => ({ ...s, visible: false }));
+      pause = setTimeout(swap, SWAP_AT_MS);
+    } else {
+      swap();
+    }
     return () => {
-      clearTimeout(swap);
+      clearTimeout(pause);
       clearTimeout(show);
     };
   }, [key]);
@@ -66,7 +83,13 @@ export function ComposePanel({ box, landing, highlight, onRemove, className }: {
 }) {
   const reduce = useReducedMotionConfig() ?? false;
   const tabRefs = useRef(new Map<Tab, HTMLButtonElement>());
-  const swap = usePageSwap(box.tab, (shown) => !box.tabs.includes(shown));
+  // The panel changes height when the next page has another number of rows (an empty page's
+  // message is its own height); with Reduce Motion it never resizes, as in the app.
+  const rows = (t: Tab) => {
+    const n = box.tilesFor(t).length;
+    return n ? Math.ceil(n / 3) : 0;
+  };
+  const swap = usePageSwap(box.tab, (shown) => !box.tabs.includes(shown), (from, to) => !reduce && rows(from) !== rows(to));
   // The page on screen: the one the swap shows, unless its tab is already gone.
   const page = box.tabs.includes(swap.shownKey) ? swap.shownKey : box.tab;
   const tiles = box.tilesFor(page);
@@ -120,12 +143,15 @@ export function ComposePanel({ box, landing, highlight, onRemove, className }: {
                   onKeyDown={(e) => onTabKey(e, i)}
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0, color: active ? "#1d1d1f" : "#8b8b90" }}
-                  whileHover={active ? undefined : { color: "#5f6066" }}
+                  whileHover={active ? undefined : { color: "#1d1d1f" }}
                   exit={{ opacity: 0, transition: spring.moderate.exit }}
                   transition={{ ...spring.moderate, color: spring.fast }}
-                  className={cn("cursor-pointer rounded-[4px] text-[15px]", active && "font-semibold")}
+                  className="relative cursor-pointer rounded-[4px] text-[15px]"
                 >
-                  {tabTitle(t)}
+                  {/* The app's TabTitleButton: a hidden semibold copy sizes the tab, so tabs keep
+                      their place when one opens; the title shows over it. */}
+                  <span aria-hidden="true" className="invisible font-semibold">{tabTitle(t)}</span>
+                  <span className={cn("absolute inset-0 text-center", active && "font-semibold")}>{tabTitle(t)}</span>
                 </motion.button>
               );
             })}
@@ -138,6 +164,7 @@ export function ComposePanel({ box, landing, highlight, onRemove, className }: {
         id="compose-page"
         role="tabpanel"
         aria-labelledby={box.tabs.length ? `compose-tab-${page}` : undefined}
+        aria-busy={!swap.visible}
         className="overflow-hidden"
         initial={false}
         animate={{ height }}
@@ -153,7 +180,7 @@ export function ComposePanel({ box, landing, highlight, onRemove, className }: {
             <p className="px-6 py-7 text-center text-[13px] text-[#8b8b90]">No tools in the panel.</p>
           ) : tiles.length ? (
             // Keyed by page, so a swap replaces the grid instead of popping every tile out.
-            <div key={page} className="relative grid grid-cols-3 items-start gap-1 px-3 py-3">
+            <div key={page} data-page={page} className="relative grid grid-cols-3 items-start gap-1 px-3 py-3">
               <AnimatePresence initial={false} mode="popLayout">
                 {tiles.map((t) => (
                   <ComposeTile key={t.id} tool={t} landing={landing} lit={highlight === t.id} onRemove={onRemove} />

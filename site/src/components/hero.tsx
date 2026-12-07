@@ -65,7 +65,7 @@ function Headline({ count }: { count: number }) {
           {" "}in your menu bar.
         </span>
         <br />
-        <span className="text-[#9a9ca1]">Keep the ones you use.</span>
+        <span className="text-[#8b8d92]">Keep the ones you use.</span>
       </h1>
     </div>
   );
@@ -103,11 +103,16 @@ function TrayStage({ box }: { box: Toolbox }) {
   const reduce = useReducedMotionConfig() ?? false;
   const [flights, setFlights] = useState<Flight[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [deferred, setDeferred] = useState<string | null>(null);
+  // Tools to take out once their tab shows, each with its own timer.
+  const deferred = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const panelRef = useRef<HTMLDivElement>(null);
   const trayRef = useRef<HTMLDivElement>(null);
 
   const tileIcon = (id: string) => panelRef.current?.querySelector(`[data-tile="${id}"] [data-tile-icon]`);
+  // Where an icon put back lands: its tile on the tab that opens, not on the page fading out
+  // (Recent can show the same tool).
+  const landingIcon = (id: string) =>
+    panelRef.current?.querySelector(`[data-page="${box.tab}"] [data-tile="${id}"] [data-tile-icon]`);
   const slotIcon = (id: string) => trayRef.current?.querySelector(`[data-slot="${id}"] [data-slot-icon]`);
 
   // Derived from the real state, so a quick second click can never leave a tile or slot blank:
@@ -124,7 +129,7 @@ function TrayStage({ box }: { box: Toolbox }) {
     if (!pending) return;
     let raf = 0;
     const look = () => {
-      const target = pending.dir === "in" ? tileIcon(pending.id) : slotIcon(pending.id);
+      const target = pending.dir === "in" ? landingIcon(pending.id) : slotIcon(pending.id);
       if (target) {
         const to = target.getBoundingClientRect();
         setFlights((all) => [...all, { key: ++flightKey, id: pending.id, dir: pending.dir, from: pending.from, to }]);
@@ -145,8 +150,10 @@ function TrayStage({ box }: { box: Toolbox }) {
    * whose tab is closed waits for its tab to show, then leaves with its flight.
    */
   const toggle = (id: string, follow = true, waited = false) => {
-    if (deferred === id && !waited) {
-      setDeferred(null); // clicked again before it left: it stays
+    const waiting = deferred.current.get(id);
+    if (waiting !== undefined && !waited) {
+      clearTimeout(waiting); // clicked again before it left: it stays
+      deferred.current.delete(id);
       return;
     }
     const shown = box.isShown(id);
@@ -164,7 +171,10 @@ function TrayStage({ box }: { box: Toolbox }) {
         box.setShown(id, false, false); // its tab was closed again meanwhile: no flight
       } else {
         box.setTab(tool(id).category);
-        setDeferred(id);
+        deferred.current.set(id, setTimeout(() => {
+          deferred.current.delete(id);
+          latestToggle.current(id, true, true);
+        }, PAGE_SWAP_MS));
       }
     } else {
       const from = slotIcon(id);
@@ -176,13 +186,9 @@ function TrayStage({ box }: { box: Toolbox }) {
   const latestToggle = useRef(toggle);
   latestToggle.current = toggle;
   useEffect(() => {
-    if (!deferred) return;
-    const timer = setTimeout(() => {
-      setDeferred(null);
-      latestToggle.current(deferred, true, true);
-    }, PAGE_SWAP_MS);
-    return () => clearTimeout(timer);
-  }, [deferred]);
+    const timers = deferred.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
 
   const removeFromPanel = (id: string) => {
     toggle(id, false);
@@ -194,9 +200,11 @@ function TrayStage({ box }: { box: Toolbox }) {
 
   return (
     <div className="grid grid-cols-1 gap-8 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:items-start lg:gap-12">
-      {/* On phones the screen comes first and stays in view while the tray scrolls under it. */}
+      {/* On phones the screen comes first and stays in view while the tray scrolls under it — if
+          the window is tall enough to leave the tray some room (72 + 429 px of screen + 160);
+          otherwise (a phone held sideways, a short browser) it scrolls away with the page. */}
       <MacScreen
-        className="sticky top-[72px] z-10 h-[var(--screen-h)] self-start md:relative md:order-2 md:h-[var(--screen-h-md)]"
+        className="sticky top-[72px] z-10 h-[var(--screen-h)] self-start max-md:[@media(max-height:659.98px)]:static md:relative md:order-2 md:h-[var(--screen-h-md)]"
         style={screenStyle}
       >
         <div

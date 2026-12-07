@@ -19,11 +19,37 @@ function useLive() {
   return live;
 }
 
+// False on the server and in the first client render, then whether the query matches.
+function useMediaMatch(query: string) {
+  const [matches, setMatches] = useState(false);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const update = () => setMatches(list.matches);
+    update();
+    list.addEventListener("change", update);
+    return () => list.removeEventListener("change", update);
+  }, [query]);
+  return matches;
+}
+
+/**
+ * Windows too short for the scene with its text, where the story shows its still instead.
+ * Stacked (below lg): wider than 4:5 (a phone held sideways, a short tablet) or under 540 px tall
+ * — the screen would shrink under the text. Side by side: under 580 px, the steps' column needs
+ * about 508 px under the 64 px bar (measured at 1024 px).
+ */
+const TOO_SHORT = [
+  "(max-width: 1023.98px) and (min-aspect-ratio: 4/5)",
+  "(max-width: 1023.98px) and (max-height: 539.98px)",
+  "(min-width: 1024px) and (max-height: 579.98px)",
+].join(", ");
+
 /**
  * A tool's gesture, told by scrolling: the section is about 3.4 screens tall, the scene stays put
  * under the navigation bar, and the scroll alone plays it, backwards too. The steps on the left
  * light up as it goes. With Reduce Motion, and in the prerendered page (read without JavaScript),
- * the scene's last frame is shown as a still beside the three steps.
+ * the scene's last frame is shown as a still beside the three steps; so it is in a window too
+ * short for the scene (a phone held sideways). On phones the scene shows one step at a time.
  */
 export function ScrollStory({ id, tool, title, steps, renderStage, still }: {
   id: string;
@@ -37,7 +63,8 @@ export function ScrollStory({ id, tool, title, steps, renderStage, still }: {
   const ref = useRef<HTMLElement>(null);
   const reduce = useReducedMotionConfig() ?? false;
   const live = useLive();
-  const animated = live && !reduce;
+  const short = useMediaMatch(TOO_SHORT);
+  const animated = live && !reduce && !short;
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end end"] });
 
   const stepAt = (p: number) => steps.reduce((s, x, i) => (p >= x.at ? i : s), 0);
@@ -61,15 +88,22 @@ export function ScrollStory({ id, tool, title, steps, renderStage, still }: {
       aria-labelledby={`${id}-title`}
       className={cn("relative border-t border-border bg-ground", animated && "h-[340vh]")}
     >
-      <div className={cn("flex items-center", animated ? "sticky top-16 h-[calc(100svh-4rem)] py-6" : "py-20 md:py-24")}>
-        <div className="mx-auto grid w-full max-w-[1160px] grid-cols-1 items-center gap-8 px-6 md:px-10 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-14">
-          <div>
+      {/* Below lg the scene stacks under the text: the screen takes the height left, at most its
+          full width's, so the text and the screen fit the window together. */}
+      <div className={cn("flex items-center", animated
+        ? "sticky top-16 h-[calc(100svh-4rem)] py-4 max-lg:[container-type:size] lg:py-6"
+        : "py-20 md:py-24")}>
+        <div className={cn("mx-auto grid w-full max-w-[1160px] grid-cols-1 items-center gap-6 px-6 md:gap-8 md:px-10 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-14",
+          animated && "max-lg:flex max-lg:h-full max-lg:flex-col max-lg:items-stretch max-lg:justify-center")}>
+          <div className="shrink-0">
             <img data-story-icon src={img(`icons/${tool}.png`)} alt="" width={64} height={64} draggable={false}
-              className="mb-3 size-[44px] md:mb-5 md:size-[64px]" />
+              className="mb-2 size-[36px] md:mb-5 md:size-[64px]" />
             <h2 id={`${id}-title`} className="max-w-[16em] text-[28px] font-bold leading-[1.1] tracking-[-0.02em] md:text-[40px]">
               {title}
             </h2>
-            <ol className="relative mt-6 space-y-5 border-l border-border pl-6 md:mt-10 md:space-y-6">
+            {/* On phones the steps share one place, the current one shown, so the screen below stays put. */}
+            <ol className={cn("relative mt-5 border-l border-border pl-6 md:mt-10 lg:space-y-6",
+              animated ? "max-lg:grid" : "space-y-5 md:space-y-6")}>
               {animated && (
                 <motion.span
                   aria-hidden
@@ -81,7 +115,8 @@ export function ScrollStory({ id, tool, title, steps, renderStage, still }: {
                 const current = !animated || step === i;
                 return (
                   <li key={s.title} aria-current={animated && step === i ? "step" : undefined}
-                    className={cn("transition-colors duration-200", current ? "" : "text-[#9a9ca1]")}>
+                    className={cn("transition-[color,opacity] duration-200", animated && "max-lg:[grid-area:1/1]",
+                      !current && "text-muted-foreground max-lg:opacity-0")}>
                     <p className={cn("text-[17px] font-semibold", current && "text-foreground")}>{s.title}</p>
                     <p className={cn("mt-1 text-[15px] leading-[1.5]", current && "text-ink-2")}>{s.text}</p>
                   </li>
@@ -89,12 +124,15 @@ export function ScrollStory({ id, tool, title, steps, renderStage, still }: {
               })}
             </ol>
           </div>
-          <MacScreen
-            className="aspect-[880/560] max-h-[min(560px,calc(100svh-8rem))] w-full"
-            knifeLit={animated && step === 0}
-          >
-            <Scaled>{animated ? renderStage(scrollYProgress) : <div data-story-still className="size-full">{still}</div>}</Scaled>
-          </MacScreen>
+          <div className={cn(animated && "max-lg:flex max-lg:min-h-0 max-lg:flex-[1_1_0] max-lg:items-center max-lg:justify-center max-lg:[container-type:size] max-lg:max-h-[calc((100cqw-48px)*560/880)] md:max-lg:max-h-[calc((100cqw-80px)*560/880)]")}>
+            <MacScreen
+              className={cn("aspect-[880/560] max-h-[min(560px,calc(100svh-8rem))] w-full",
+                animated && "max-lg:w-[min(100cqw,calc(100cqh*880/560))]")}
+              knifeLit={animated && step === 0}
+            >
+              <Scaled>{animated ? renderStage(scrollYProgress) : <div data-story-still className="size-full">{still}</div>}</Scaled>
+            </MacScreen>
+          </div>
         </div>
       </div>
     </section>

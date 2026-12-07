@@ -6,6 +6,7 @@ import { ColorWindow } from "@/components/color-window";
 import { CopyAreaStory } from "@/stories/copy-area";
 import { DownloadRow } from "@/stories/download-video";
 import { tool } from "@/content";
+import { contrast, textColor, token } from "@/test/contrast";
 
 const page = () => new DOMParser().parseFromString(prerender(), "text/html");
 
@@ -16,6 +17,17 @@ describe("every story", () => {
       const stage = doc.querySelector(`section#${id} [data-stage]`) as HTMLElement | null;
       expect(stage, id).not.toBeNull();
       expect(stage!.style.transform, id).toBe("");
+    }
+  });
+
+  it("dims the steps not reached yet to a gray that stays readable (4.5:1 on the ground)", () => {
+    const { container } = render(<CopyAreaStory />);
+    const waiting = [...container.querySelectorAll("li")].filter((li) => !li.hasAttribute("aria-current"));
+    expect(waiting.length).toBeGreaterThan(0);
+    for (const li of waiting) {
+      for (const p of li.querySelectorAll("p")) {
+        expect(contrast(textColor(p), token("ground")), p.textContent!).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 
@@ -59,6 +71,18 @@ describe("Copy Area story", () => {
     const { container } = render(<CopyAreaStory />);
     expect(container.querySelector(".sticky")).not.toBeNull();
     expect(container.querySelector("[data-story-still]")).toBeNull();
+  });
+
+  it("shows its still when the window is too short for the scene (a phone held sideways)", () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...real(query), matches: query.includes("max-height") })) as typeof window.matchMedia;
+    try {
+      const { container } = render(<CopyAreaStory />);
+      expect(container.querySelector("[data-story-still]")).not.toBeNull();
+      expect(container.querySelector(".sticky")).toBeNull();
+    } finally {
+      window.matchMedia = real;
+    }
   });
 });
 
