@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { render } from "@testing-library/react";
+import { MotionConfig } from "motion/react";
+import { render as prerender } from "@/entry-server";
+import { CopyAreaStory } from "@/stories/copy-area";
+
+const page = () => new DOMParser().parseFromString(prerender(), "text/html");
+
+describe("Copy Area story", () => {
+  it("is prerendered word for word", () => {
+    const doc = page();
+    const section = doc.querySelector("section#copy-area")!;
+    expect(section).not.toBeNull();
+    expect(section.querySelector("h2")!.textContent).toBe("Copy a piece of the screen, paste it anywhere");
+    const text = section.textContent!;
+    for (const s of [
+      "Choose Copy Area", "In the panel, one click from the menu bar.",
+      "Click one corner, then the other", "The screen holds still and the loupe helps you aim, down to the pixel.",
+      "Paste it anywhere with ⌘V", "In a message, a document, a chat with an assistant. No file left on the desktop.",
+    ]) expect(text).toContain(s);
+  });
+
+  it("never promises a shortcut", () => {
+    expect(page().body.textContent!.toLowerCase()).not.toContain("shortcut");
+  });
+
+  it("shows its still, not a scroll scene, with Reduce Motion", () => {
+    const { container } = render(<MotionConfig reducedMotion="always"><CopyAreaStory /></MotionConfig>);
+    expect(container.querySelector("section#copy-area")).not.toBeNull();
+    expect(container.querySelector("[data-story-still]")).not.toBeNull();
+    expect(container.querySelector(".sticky")).toBeNull();
+  });
+
+  it("plays its scene from the scroll once the page is live", () => {
+    const { container } = render(<CopyAreaStory />);
+    expect(container.querySelector(".sticky")).not.toBeNull();
+    expect(container.querySelector("[data-story-still]")).toBeNull();
+  });
+});
