@@ -43,7 +43,7 @@ The site uses relative paths: it works under `/Kanif/` as well as on a domain of
 
 ## Preview image
 
-`public/img/og.png` (1200 × 630) is what a shared link shows. It is the top of the page without the menu, the buttons and the note under the panel, with Kanif's name above the title: a screenshot of the page at 1200 × 630 after those changes. Remake it when the panel or the title changes.
+`public/img/og.png` (1200 × 630) is what a shared link shows. It is the top of the page without the menu, the paragraph, the buttons and the facts line, with Kanif's name above the title: a screenshot of the page at 1200 × 630 after those changes (headless Chrome, `--window-size=1200,630`). Remake it when the panel or the title changes.
 
 ## Files
 
