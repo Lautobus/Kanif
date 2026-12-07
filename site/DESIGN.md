@@ -36,7 +36,7 @@ The system font (SF Pro on a Mac), like the app. Body 17 px / 1.55, never under 
 | `ScrollStory` | own | A tool's gesture told by scrolling: steps on the left, a sticky 880 × 520 scene on the right (`scene.tsx`: pointer, loupe, keycap, generic windows), a still with Reduce Motion and in the prerendered page; headed by the tool's icon |
 | `ColorWindow` | own | The Color Picker's five views, pictures from the app; its tabs work, or it shows the `view` it is given |
 | `DownloadRow` | own | A download as Download Video lists it (`JobRowView`): looking, downloading, saved |
-| `Catalogue` | own | Every tool by category, as a horizontal gallery of cards (scroll snap, Previous/Next, arrow keys), ending with "More tools to come" |
+| `Catalogue` | own | Every tool by category, as a horizontal gallery of cards of one height (scroll snap, Previous/Next, arrow keys), ending with "More tools to come". The nine capture tools appear once, as a table (what they take, what they make), each icon giving its help on hover |
 | `Button`, `InputCopy` | Fluid Functionalism | Buttons and commands to copy |
 | `KanifGlyph` | own | The menu bar knife, redrawn from `KanifGlyph.swift` |
 
@@ -48,7 +48,7 @@ Kanif's three springs (`src/lib/springs.ts`): `fast` 0.08 s (hover, press), `mod
 
 On arrival only: the top of the page rises 12 px while fading in (staggered by 60 ms per element), the panel drops down from the menu bar. An icon moving between the tray and the panel flies along an arc (0.62 s); the count word of the h1 changes with a fade, a blur and a slight slide.
 
-The scroll drives only the product's gestures, in the three stories: native scrolling (never hijacked), a sticky scene, forwards and backwards. No fade-in on each section, no decorative parallax, no exaggerated bounce. With Reduce Motion the stories are stills, icons don't fly, everything else becomes a 200 ms fade and heights change at once. On phones a story shows one step at a time above its screen, which takes the height left; a window too short for the scene (a phone held sideways, under 540 px stacked, under 580 px side by side) gets the still, and the top of the page's screen stops following the tray under 660 px.
+The scroll drives only the product's gestures, in the three stories: native scrolling (never hijacked), a sticky scene, forwards and backwards. On wide windows a story comes in after the same margin as any section (112 px), then its scene stops in the middle of the window, whatever the window's height. No fade-in on each section, no decorative parallax, no exaggerated bounce. With Reduce Motion the stories are stills, icons don't fly, everything else becomes a 200 ms fade and heights change at once. On phones a story shows one step at a time above its screen, which takes the height left; a window too short for the scene (a phone held sideways, under 540 px stacked, under 580 px side by side) gets the still, and the top of the page's screen stops following the tray under 660 px.
 
 ## Technique
 

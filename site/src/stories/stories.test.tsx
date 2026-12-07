@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
 import { render as prerender } from "@/entry-server";
@@ -71,6 +71,17 @@ describe("Copy Area story", () => {
     const { container } = render(<CopyAreaStory />);
     expect(container.querySelector(".sticky")).not.toBeNull();
     expect(container.querySelector("[data-story-still]")).toBeNull();
+  });
+
+  it("gives its scene's height to the CSS that pins it in the middle of the window", () => {
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(480);
+    try {
+      const { container } = render(<CopyAreaStory />);
+      const pinned = container.querySelector<HTMLElement>(".sticky")!;
+      expect(pinned.style.getPropertyValue("--story-h")).toBe("480px");
+    } finally {
+      height.mockRestore();
+    }
   });
 
   it("shows its still when the window is too short for the scene (a phone held sideways)", () => {

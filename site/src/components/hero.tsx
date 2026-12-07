@@ -204,7 +204,7 @@ function TrayStage({ box }: { box: Toolbox }) {
           the window is tall enough to leave the tray some room (72 + 429 px of screen + 160);
           otherwise (a phone held sideways, a short browser) it scrolls away with the page. */}
       <MacScreen
-        className="sticky top-[72px] z-10 h-[var(--screen-h)] self-start max-md:[@media(max-height:659.98px)]:static md:relative md:order-2 md:h-[var(--screen-h-md)]"
+        className="sticky top-[72px] z-10 h-[var(--screen-h)] self-start max-md:[@media(max-height:659.98px)]:static md:relative md:top-0 md:order-2 md:h-[var(--screen-h-md)]"
         style={screenStyle}
       >
         <div

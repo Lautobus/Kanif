@@ -1,5 +1,6 @@
 // Every tool, by category, as a gallery of cards: one swipe, one click or one arrow key a card.
-// Each tool says what it does in the app's own words (its help), then what the site adds.
+// Each tool says what it does in the app's own words (its help), then what the site adds; the
+// capture tools, as a table. The cards share one height.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useReducedMotionConfig } from "motion/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -76,7 +77,7 @@ export function Catalogue() {
         onKeyDown={onKeyDown}
         onScroll={measure}
         className={cn(
-          "mt-10 flex snap-x snap-mandatory items-start gap-5 overflow-x-auto pb-4 [scrollbar-width:none]",
+          "mt-10 flex snap-x snap-mandatory items-stretch gap-5 overflow-x-auto pb-4 [scrollbar-width:none]",
           "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6B97FF]",
           EDGE,
         )}
@@ -114,7 +115,7 @@ function CategoryCard({ category, title, color, children }: {
       </div>
       {note && <p className="mt-2 text-[16px] leading-[1.5] text-ink-2">{note}</p>}
       {children}
-      <ul className="mt-5">
+      {category !== "capture" && <ul className="mt-5">
         {TOOLS.filter((t) => t.category === category).map((t) => {
           const detail = TOOL_DETAILS[t.id];
           return (
@@ -128,15 +129,19 @@ function CategoryCard({ category, title, color, children }: {
             </li>
           );
         })}
-      </ul>
+      </ul>}
     </article>
   );
 }
 
-/** The nine capture tools read as a table: what they take, what they make. Then the capsule. */
+/**
+ * The nine capture tools read as a table: what they take, what they make; each icon gives its
+ * help on hover. Then the capsule. The card lists them no further: the table and the card's note
+ * already say it, and the card stays as tall as the others.
+ */
 function CaptureMatrix() {
   return (
-    <div className="mt-5 border-b border-border pb-5">
+    <div className="mt-5">
       <table className="w-full border-collapse text-left">
         <caption className="sr-only">The nine capture tools</caption>
         <thead>
@@ -155,7 +160,7 @@ function CaptureMatrix() {
                 const t = tool(id);
                 return (
                   <td key={id} className="border-t border-border py-2.5 text-center">
-                    <img src={img(`icons/${id}.png`)} alt={t.name} title={t.name} width={56} height={56} draggable={false} className="mx-auto size-14" />
+                    <img src={img(`icons/${id}.png`)} alt={t.name} title={`${t.name}. ${t.help}`} width={56} height={56} draggable={false} className="mx-auto size-14" />
                   </td>
                 );
               })}

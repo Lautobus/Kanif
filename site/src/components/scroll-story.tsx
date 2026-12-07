@@ -71,6 +71,19 @@ export function ScrollStory({ id, tool, title, steps, renderStage, still }: {
   const [step, setStep] = useState(0);
   useMotionValueEvent(scrollYProgress, "change", (p) => setStep(stepAt(p)));
 
+  // From lg the scene keeps its own height and stops in the middle of the window, under the
+  // navigation bar: the CSS needs that height.
+  const pin = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = pin.current;
+    if (!animated || !el) return;
+    const fit = () => el.style.setProperty("--story-h", `${el.offsetHeight}px`);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [animated]);
+
   // The section grows once the page is live: keep a link to an anchor below it on its target.
   useLayoutEffect(() => {
     if (!animated) return;
@@ -86,13 +99,15 @@ export function ScrollStory({ id, tool, title, steps, renderStage, still }: {
       ref={ref}
       id={id}
       aria-labelledby={`${id}-title`}
-      className={cn("relative border-t border-border bg-ground", animated && "h-[340vh]")}
+      className={cn("relative border-t border-border bg-ground", animated && "h-[340vh] lg:pb-24 lg:pt-28")}
     >
       {/* Below lg the scene stacks under the text: the screen takes the height left, at most its
-          full width's, so the text and the screen fit the window together. */}
-      <div className={cn("flex items-center", animated
-        ? "sticky top-16 h-[calc(100svh-4rem)] py-4 max-lg:[container-type:size] lg:py-6"
-        : "py-20 md:py-24")}>
+          full width's, so the text and the screen fit the window together. From lg the scene keeps
+          its height (--story-h): it comes in after the same margin as any section, then stops in
+          the middle of the window under the 64 px bar (never closer than 24 px to it). */}
+      <div ref={pin} className={cn("flex items-center", animated
+        ? "sticky top-16 h-[calc(100svh-4rem)] py-4 max-lg:[container-type:size] lg:top-[max(5.5rem,calc(50svh_+_2rem_-_var(--story-h)_/_2))] lg:h-auto lg:py-0"
+        : "py-20 md:pb-24 md:pt-28")}>
         <div className={cn("mx-auto grid w-full max-w-[1160px] grid-cols-1 items-center gap-6 px-6 md:gap-8 md:px-10 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-14",
           animated && "max-lg:flex max-lg:h-full max-lg:flex-col max-lg:items-stretch max-lg:justify-center")}>
           <div className="shrink-0">
