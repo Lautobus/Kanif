@@ -1,16 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { render, screen, within } from "@testing-library/react";
 import { Catalogue } from "@/components/catalogue";
 import { TOOLS, TOOL_DETAILS } from "@/content";
-
-// jsdom lays nothing out: give the strip more cards than it shows, as on a real screen.
-function withOverflow() {
-  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(2200);
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
-}
-
-afterEach(() => vi.restoreAllMocks());
 
 describe("Catalogue", () => {
   it("is titled with the number of tools, in words", () => {
@@ -48,30 +39,10 @@ describe("Catalogue", () => {
       .toBe("https://github.com/Lautobus/Kanif/issues/new");
   });
 
-  it("scrolls one card on with « Next »", async () => {
-    withOverflow();
-    const scrollBy = vi.spyOn(Element.prototype, "scrollBy");
+  it("shows every card at once, with nothing to scroll sideways", () => {
     render(<Catalogue />);
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(scrollBy).toHaveBeenCalled();
-    const [arg] = scrollBy.mock.calls.at(-1)! as unknown as [ScrollToOptions];
-    expect(arg.left).toBeGreaterThan(0);
-  });
-
-  it("does the same with the right arrow on the strip", () => {
-    withOverflow();
-    const scrollBy = vi.spyOn(Element.prototype, "scrollBy");
-    render(<Catalogue />);
-    fireEvent.keyDown(screen.getByRole("region", { name: "All tools, by category" }), { key: "ArrowRight" });
-    expect(scrollBy).toHaveBeenCalled();
-    const [arg] = scrollBy.mock.calls.at(-1)! as unknown as [ScrollToOptions];
-    expect(arg.left).toBeGreaterThan(0);
-  });
-
-  it("cannot go back from the first card", () => {
-    withOverflow();
-    render(<Catalogue />);
-    expect((screen.getByRole("button", { name: "Previous" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "All tools, by category" })).toBeNull();
   });
 });

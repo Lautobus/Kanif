@@ -57,7 +57,7 @@ The site uses relative paths: it works on its domain as well as under `/Kanif/`.
 | `src/compose/toolbox.ts` | Which tools the panel shows and which tab is open, as in the app |
 | `src/components/compose-panel.tsx`, `mac-screen.tsx` | The menu bar panel in HTML, and the Mac screen it opens on |
 | `src/components/scroll-story.tsx`, `scene.tsx`, `src/stories/` | The three stories told by scrolling, and the pieces their scenes are drawn with |
-| `src/components/catalogue.tsx` | Every tool, by category, as a gallery |
+| `src/components/catalogue.tsx` | Every tool, by category, as a grid of cards |
 | `src/components/color-window.tsx` | The Color Picker and its five views |
 | `src/components/glyphs.tsx` | Kanif's knife and the gear, in SVG |
 | `src/components/ui/`, `src/lib/` | Fluid Functionalism components (installed with `npx shadcn add`) |

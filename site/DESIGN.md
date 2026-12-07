@@ -36,7 +36,7 @@ The system font (SF Pro on a Mac), like the app. Body 17 px / 1.55, never under 
 | `ScrollStory` | own | A tool's gesture told by scrolling: steps on the left, a sticky 880 × 520 scene on the right (`scene.tsx`: pointer, loupe, keycap, generic windows), a still with Reduce Motion and in the prerendered page; headed by the tool's icon |
 | `ColorWindow` | own | The Color Picker's five views, pictures from the app; its tabs work, or it shows the `view` it is given |
 | `DownloadRow` | own | A download as Download Video lists it (`JobRowView`): looking, downloading, saved |
-| `Catalogue` | own | Every tool by category, as a horizontal gallery of cards of one height (scroll snap, Previous/Next, arrow keys), ending with "More tools to come". The nine capture tools appear once, as a table (what they take, what they make), each icon giving its help on hover |
+| `Catalogue` | own | Every tool by category, all seen at once in a grid of cards (no slider): Capture, twice as wide, beside Pick; then Media, System and a dashed card for the tools to come. The cards of a row share its height. The nine capture tools appear once, as a table (what they take, what they make), each icon giving its help on hover |
 | `Button`, `InputCopy` | Fluid Functionalism | Buttons and commands to copy |
 | `KanifGlyph` | own | The menu bar knife, redrawn from `KanifGlyph.swift` |
 
