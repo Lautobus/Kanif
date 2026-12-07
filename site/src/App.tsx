@@ -7,7 +7,7 @@ import { ColorPickerStory } from "@/stories/color-picker";
 import { DownloadVideoStory } from "@/stories/download-video";
 import { ColorWindow } from "@/components/color-window";
 import { ToolDock } from "@/components/tool-dock";
-import { DOWNLOAD_URL, REPO_URL, VERSION, img, tool } from "@/content";
+import { CAPTURE_MATRIX, DOWNLOAD_URL, REPO_URL, VERSION, img, tool } from "@/content";
 import { cn } from "@/lib/utils";
 
 export default function App() {
@@ -96,12 +96,6 @@ function DownloadButtons() {
 
 // MARK: Capture
 
-const MATRIX = [
-  { row: "Area", ids: ["zone", "clip", "video-zone"] },
-  { row: "Window", ids: ["window", "clip-window", "video-window"] },
-  { row: "Screen", ids: ["screen", "clip-screen", "video-screen"] },
-];
-
 function CaptureSection() {
   return (
     <Section id="tools" ground>
@@ -132,7 +126,7 @@ function CaptureSection() {
             </tr>
           </thead>
           <tbody>
-            {MATRIX.map(({ row, ids }) => (
+            {CAPTURE_MATRIX.map(({ row, ids }) => (
               <tr key={row}>
                 <th scope="row" className="border-t border-border py-4 pr-2 text-[16px] font-semibold">{row}</th>
                 {ids.map((id) => {

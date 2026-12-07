@@ -66,6 +66,32 @@ export const tool = (id: string) => {
   return found;
 };
 
+/** What the site adds under a tool's help in the catalogue: only what the help doesn't already say. */
+export const TOOL_DETAILS: Partial<Record<string, string>> = {
+  "color-picker": "HEX, RGB, HSL, HSB, CMYK and OKLCH, with harmonies, tones, WCAG contrast and a history.",
+  "download-video": "Best quality up to 4K, audio only, subtitles and playlists, with yt-dlp inside.",
+  "convert-video": "From 4K down to 480p, on the Mac’s hardware encoders.",
+  "convert-image": "The location is removed.",
+  hidden: "The Finder restarts with the new setting.",
+};
+
+/** The line heading a category's card in the catalogue. */
+export const CATEGORY_NOTES: Partial<Record<Category, string>> = {
+  capture: "Pick an area in two clicks, with a loupe to aim, or click a window. Then macOS’s own thumbnail takes over: click it to mark up, crop or trim, as after ⇧⌘4.",
+  media: "Each tool is a small app with its own Dock icon. Drop files or links on the icon: it works in the background, shows its progress on the icon, then quits.",
+  system: "One click each, in the panel’s System tab. Stay Awake and Hidden Files show their state under their name.",
+};
+
+/** The nine capture tools, by what they take (rows) and what they make (columns). */
+export const CAPTURE_MATRIX: { row: string; ids: string[] }[] = [
+  { row: "Area", ids: ["zone", "clip", "video-zone"] },
+  { row: "Window", ids: ["window", "clip-window", "video-window"] },
+  { row: "Screen", ids: ["screen", "clip-screen", "video-screen"] },
+];
+
+/** Where to ask for a tool. */
+export const SUGGEST_URL = `${REPO_URL}/issues/new`;
+
 /** The panel's tabs, in the app's order. "Recent" shows the last tools used. */
 export const PANEL_TABS = [
   { id: "recent", title: "Recent" },
