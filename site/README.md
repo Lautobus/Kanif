@@ -37,9 +37,11 @@ If a Color Picker view changes height, the script prints it: copy the value into
 
 ## Publish on GitHub Pages
 
-The site is online at https://lautobus.github.io/Kanif/. `.github/workflows/site.yml` builds and publishes it on every push to `main` that changes `site/` or `VERSION` (Settings › Pages › Source: GitHub Actions). It can also be run by hand from the repository's Actions tab.
+The site is online at https://kanif.tools/. `.github/workflows/site.yml` builds and publishes it on every push to `main` that changes `site/` or `VERSION` (Settings › Pages › Source: GitHub Actions). It can also be run by hand from the repository's Actions tab. https://lautobus.github.io/Kanif/ redirects there.
 
-The site uses relative paths: it works under `/Kanif/` as well as on a domain of its own. Only the head of `index.html` holds the full address (`canonical`, `og:url`, `og:image`), because link previews need it: change those three, and the repository's website (`gh repo edit --homepage …`), if the site moves.
+The domain is set in the repository's Settings › Pages (Custom domain, HTTPS enforced), not by a `CNAME` file, which a site published by Actions ignores; it is verified on the Lautobus account (Settings › Pages, a `_github-pages-challenge-Lautobus` TXT record). Its DNS zone is at OVH: the four GitHub Pages A and AAAA records, `www` as a CNAME to `lautobus.github.io.`, and the mail records (MX, SPF) of the Zimbra mailbox. OVH's record list can lag behind its DNS servers after a text import: check with `dig @dns17.ovh.net kanif.tools` before editing a single record there.
+
+The site uses relative paths: it works on its domain as well as under `/Kanif/`. Only the head of `index.html` holds the full address (`canonical`, `og:url`, `og:image`), because link previews need it: change those three, and the repository's website (`gh repo edit --homepage …`), if the site moves.
 
 ## Preview image
 
