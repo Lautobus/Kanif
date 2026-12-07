@@ -6,6 +6,8 @@
 
 <p align="center">A menu bar toolbox for the Mac.</p>
 
+<p align="center"><a href="https://lautobus.github.io/Kanif/">Website</a> · <a href="https://github.com/Lautobus/Kanif/releases/latest">Download</a></p>
+
 Capture and record the screen, pick text and colors, download and convert video and images, keep the Mac awake. Seventeen tools in one panel under the menu bar, built on what macOS already does. Free and open source, for Macs with Apple silicon on macOS 14 or later.
 
 ## Tools

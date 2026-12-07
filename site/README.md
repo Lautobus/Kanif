@@ -39,13 +39,11 @@ If a Color Picker view changes height, the script prints it: copy the value into
 
 The site is online at https://lautobus.github.io/Kanif/. `.github/workflows/site.yml` builds and publishes it on every push to `main` that changes `site/` or `VERSION` (Settings › Pages › Source: GitHub Actions). It can also be run by hand from the repository's Actions tab.
 
-**Not launched yet.** Until the site is final, `index.html` carries `<meta name="robots" content="noindex">` and nothing links to it. At launch:
+The site uses relative paths: it works under `/Kanif/` as well as on a domain of its own. Only the head of `index.html` holds the full address (`canonical`, `og:url`, `og:image`), because link previews need it: change those three, and the repository's website (`gh repo edit --homepage …`), if the site moves.
 
-1. remove that `noindex` line;
-2. add the preview image (`og:image`);
-3. set the address as the repository's website (`gh repo edit --homepage https://lautobus.github.io/Kanif/`) and link it from the main README.
+## Preview image
 
-The site uses relative paths: it works under `/Kanif/` as well as on a domain of its own.
+`public/img/og.png` (1200 × 630) is what a shared link shows. It is the top of the page without the menu, the buttons and the note under the panel, with Kanif's name above the title: a screenshot of the page at 1200 × 630 after those changes. Remake it when the panel or the title changes.
 
 ## Files
 
