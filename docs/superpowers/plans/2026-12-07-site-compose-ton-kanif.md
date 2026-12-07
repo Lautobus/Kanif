@@ -40,7 +40,7 @@
 
 ---
 
-### Tâche 1 : outillage de test et modèle de la boîte à outils
+### Task 1: outillage de test et modèle de la boîte à outils
 
 **Fichiers :**
 - Modifier : `site/package.json` (dev deps et script `"test": "vitest run"`), `site/vite.config.ts` (bloc `test`)
@@ -81,7 +81,7 @@
 
 - [ ] **Étape 6 : commit.** `git add site/package.json site/package-lock.json site/vite.config.ts site/src/test site/src/compose`, puis `git commit -m "Site: test setup and the toolbox model behind the composable panel"`.
 
-### Tâche 2 : l'écran Mac et le panneau composable
+### Task 2: l'écran Mac et le panneau composable
 
 **Fichiers :**
 - Créer : `site/src/components/mac-screen.tsx`, `site/src/components/compose-panel.tsx`, `site/src/components/compose-panel.test.tsx`
@@ -134,7 +134,7 @@
 
 - [ ] **Étape 5 : commit.** `git commit -m "Site: Mac screen and composable panel"`, avec les fichiers de la tâche.
 
-### Tâche 3 : le haut de page A3
+### Task 3: le haut de page A3
 
 **Fichiers :**
 - Créer : `site/src/components/hero.tsx`, `site/src/components/hero.test.tsx`
@@ -192,7 +192,7 @@
 
 - [ ] **Étape 6 : commit.** `git commit -m "Site: composable hero, a tray of every tool beside the panel"`
 
-### Tâche 4 : la mécanique des histoires, et Copy Area
+### Task 4: la mécanique des histoires, et Copy Area
 
 **Fichiers :**
 - Créer : `site/src/components/scroll-story.tsx`, `site/src/components/scene.tsx`, `site/src/stories/copy-area.tsx`, `site/src/stories/stories.test.tsx`
@@ -240,7 +240,7 @@
 
 - [ ] **Étape 6 : commit.** `git commit -m "Site: scroll-told stories, starting with Copy Area"`
 
-### Tâche 5 : l'histoire Color Picker
+### Task 5: l'histoire Color Picker
 
 **Fichiers :**
 - Modifier : `site/src/components/color-window.tsx`, `site/src/stories/stories.test.tsx`, `site/src/App.tsx`
@@ -279,7 +279,7 @@
 
 - [ ] **Étape 5 : commit.** `git commit -m "Site: the Color Picker story"`
 
-### Tâche 6 : l'histoire Download Video
+### Task 6: l'histoire Download Video
 
 **Fichiers :**
 - Créer : `site/src/stories/download-video.tsx`
@@ -328,7 +328,7 @@ La vignette est un rectangle neutre. Aucune image de vidéo réelle.
 
 - [ ] **Étape 5 : commit.** `git commit -m "Site: the Download Video story"`
 
-### Tâche 7 : le catalogue en galerie
+### Task 7: le catalogue en galerie
 
 **Fichiers :**
 - Modifier : `site/src/content.ts`
@@ -381,7 +381,7 @@ La vignette est un rectangle neutre. Aucune image de vidéo réelle.
 
 - [ ] **Étape 5 : commit.** `git commit -m "Site: the catalogue of every tool, as a gallery"`
 
-### Tâche 8 : assemblage, nettoyage, DESIGN.md et vérification complète
+### Task 8: assemblage, nettoyage, DESIGN.md et vérification complète
 
 **Fichiers :**
 - Modifier : `site/src/App.tsx`, `site/DESIGN.md`, `site/public/img/og.png`

@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vite";
@@ -12,4 +13,5 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
   define: { __KANIF_VERSION__: JSON.stringify(version) },
+  test: { environment: "jsdom", setupFiles: ["./src/test/setup.ts"] },
 });
