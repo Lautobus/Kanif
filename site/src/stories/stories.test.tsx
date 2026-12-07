@@ -4,6 +4,8 @@ import { MotionConfig } from "motion/react";
 import { render as prerender } from "@/entry-server";
 import { ColorWindow } from "@/components/color-window";
 import { CopyAreaStory } from "@/stories/copy-area";
+import { DownloadRow } from "@/stories/download-video";
+import { tool } from "@/content";
 
 const page = () => new DOMParser().parseFromString(prerender(), "text/html");
 
@@ -56,5 +58,30 @@ describe("Color Picker story", () => {
     render(<ColorWindow view={3} />);
     expect(screen.getByRole("tab", { name: "Contrast" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("tab", { name: "Codes" }).getAttribute("aria-selected")).toBe("false");
+  });
+});
+
+describe("Download Video story", () => {
+  it("is prerendered word for word, with the tool's own help", () => {
+    const section = page().querySelector("section#download-video")!;
+    expect(section).not.toBeNull();
+    expect(section.querySelector("h2")!.textContent).toBe("Download a video from its link");
+    const text = section.textContent!;
+    for (const s of [
+      "Copy the link of a page", "From the browser’s address bar.",
+      "Paste it in Download Video", tool("download-video").help,
+      "Find it in the Finder", "Show in Finder selects the file.",
+    ]) expect(text).toContain(s);
+  });
+
+  it("names no video site or player", () => {
+    const html = page().querySelector("section#download-video")!.outerHTML.toLowerCase();
+    for (const brand of ["youtube", "vlc", "vimeo"]) expect(html).not.toContain(brand);
+  });
+
+  it("draws a finished download like the app", () => {
+    render(<DownloadRow state="done" />);
+    expect(screen.getByText("Saved to Downloads")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show in Finder" })).toBeTruthy();
   });
 });

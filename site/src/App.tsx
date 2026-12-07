@@ -4,6 +4,7 @@ import { InputCopy } from "@/components/ui/input-copy";
 import { Hero } from "@/components/hero";
 import { CopyAreaStory } from "@/stories/copy-area";
 import { ColorPickerStory } from "@/stories/color-picker";
+import { DownloadVideoStory } from "@/stories/download-video";
 import { ColorWindow } from "@/components/color-window";
 import { ToolDock } from "@/components/tool-dock";
 import { DOWNLOAD_URL, REPO_URL, VERSION, img, tool } from "@/content";
@@ -20,6 +21,7 @@ export default function App() {
         <Hero />
         <CopyAreaStory />
         <ColorPickerStory />
+        <DownloadVideoStory />
         <CaptureSection />
         <PickSection />
         <MediaSection />

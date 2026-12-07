@@ -253,3 +253,14 @@
 @media (prefers-reduced-motion: reduce) {
   .enter, .drop { animation-name: kanif-fade; animation-duration: 200ms; }
 }
+
+/* Download Video's indeterminate line: a segment, 30 % of the line, sweeping across in 1.4 s
+   (IndeterminateLine in KanifUI.swift). Still with Reduce Motion, like the app. */
+@keyframes kanif-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(333%); }
+}
+.sweep { animation: kanif-sweep 1.4s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .sweep { animation: none; transform: none; }
+}
