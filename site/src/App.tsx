@@ -1,15 +1,11 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { InputCopy } from "@/components/ui/input-copy";
-import { PanelDemo, MenuBarStrip } from "@/components/panel-demo";
+import { Hero } from "@/components/hero";
 import { ColorWindow } from "@/components/color-window";
 import { ToolDock } from "@/components/tool-dock";
-import { spring } from "@/lib/springs";
-import { DOWNLOAD_URL, REPO_URL, VERSION, img, tool, type Tool } from "@/content";
+import { DOWNLOAD_URL, REPO_URL, VERSION, img, tool } from "@/content";
 import { cn } from "@/lib/utils";
-
-const enter = (i: number) => ({ "--i": i }) as CSSProperties;
 
 export default function App() {
   return (
@@ -89,59 +85,6 @@ function DownloadButtons() {
         <a href={REPO_URL}>View the source</a>
       </Button>
     </div>
-  );
-}
-
-// MARK: Hero
-
-function Hero() {
-  const [shown, setShown] = useState<Tool | null>(null);
-  return (
-    <Container className="grid grid-cols-1 items-center gap-12 py-14 md:py-20 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[minmax(0,1fr)_560px] lg:gap-16">
-      <div>
-        <h1 className="enter text-[42px] font-bold leading-[1.04] tracking-[-0.022em] md:text-[60px]" style={enter(0)}>
-          A menu bar toolbox for the Mac
-        </h1>
-        <p className="enter mt-6 max-w-[30em] text-[19px] leading-[1.5] text-ink-2 md:text-[21px]" style={enter(1)}>
-          Capture and record the screen, pick text and colors, download and convert video and images,
-          keep the Mac awake. Seventeen tools in one panel, built on what macOS already does.
-        </p>
-        <div className="enter mt-8" style={enter(2)}>
-          <DownloadButtons />
-        </div>
-        <p className="enter mt-5 text-[14px] text-muted-foreground" style={enter(3)}>
-          Free and open source · Mac with Apple silicon · macOS 14 or later
-        </p>
-      </div>
-
-      <div className="enter desk relative overflow-hidden rounded-[20px] pb-2" style={enter(2)}>
-        <MenuBarStrip />
-        <div className="drop relative ml-auto mr-4 mt-3 w-[380px] max-w-[calc(100%-32px)] sm:mr-6">
-          {/* The popover's arrow, pointing at the knife in the menu bar. */}
-          <svg aria-hidden viewBox="0 0 20 10" className="absolute -top-[9px] right-[24px] z-10 h-[10px] w-5 text-[#f8f8f8]">
-            <path d="M0 10 L8.6 1.2 Q10 0 11.4 1.2 L20 10 Z" fill="currentColor" />
-          </svg>
-          <PanelDemo onTool={setShown} />
-          <div className="mt-4 min-h-[4.4em] px-1 text-[14px] leading-[1.45] text-white/75" aria-live="polite">
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.p
-                key={shown?.id ?? "none"}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0, transition: spring.fast.exit }}
-                transition={spring.fast}
-              >
-                {shown ? (
-                  <><span className="font-semibold text-white">{shown.name}.</span> {shown.help}</>
-                ) : (
-                  "The real panel’s layout and icons. Switch tabs, point at a tool to read what it does."
-                )}
-              </motion.p>
-            </AnimatePresence>
-          </div>
-        </div>
-      </div>
-    </Container>
   );
 }
 

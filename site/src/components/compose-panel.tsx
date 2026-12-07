@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { GearGlyph } from "@/components/glyphs";
 import { img, type Tool } from "@/content";
 import { CATEGORIES, type Tab, type Toolbox } from "@/compose/toolbox";
@@ -12,7 +12,8 @@ const FADE_OUT = { duration: 0.12, ease: "easeOut" } as const;
 const FADE_IN = { duration: 0.18, ease: "easeOut" } as const;
 const RESIZE = { duration: 0.25, ease: "easeInOut" } as const;
 const SWAP_AT_MS = 90; // fadeOut 0.12 − resizeLead 0.03
-const SHOW_AT_MS = SWAP_AT_MS + RESIZE.duration * 1000;
+/** How long a tab switch takes until the new page shows (340 ms). */
+export const PAGE_SWAP_MS = SWAP_AT_MS + RESIZE.duration * 1000;
 
 const tabTitle = (t: Tab) => (t === "recent" ? "Recent" : CATEGORIES.find((c) => c.id === t)!.title);
 
@@ -37,7 +38,7 @@ export function usePageSwap<K>(key: K, isGone?: (shown: K) => boolean) {
     }
     setState((s) => (s.visible ? { ...s, visible: false } : s));
     const swap = setTimeout(() => setState({ shownKey: key, visible: false, resizing: true }), SWAP_AT_MS);
-    const show = setTimeout(() => setState(settled), SHOW_AT_MS);
+    const show = setTimeout(() => setState(settled), PAGE_SWAP_MS);
     return () => {
       clearTimeout(swap);
       clearTimeout(show);
@@ -63,7 +64,7 @@ export function ComposePanel({ box, landing, highlight, onRemove, className }: {
   onRemove?: (id: string) => void;
   className?: string;
 }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotionConfig() ?? false;
   const tabRefs = useRef(new Map<Tab, HTMLButtonElement>());
   const swap = usePageSwap(box.tab, (shown) => !box.tabs.includes(shown));
   // The page on screen: the one the swap shows, unless its tab is already gone.
@@ -195,7 +196,8 @@ function ComposeTile({ tool, landing, lit, onRemove }: {
         "aria-label": `Remove ${tool.name} from the panel`,
         title: `Remove ${tool.name}`,
       })}
-      initial={{ opacity: 0, scale: 0.6 }}
+      // A tile whose icon is flying in starts at full size, so the icon is measured where it lands.
+      initial={{ opacity: 0, scale: inFlight ? 1 : 0.6 }}
       animate={{ opacity: inFlight ? 0 : 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.6 }}
       // The icon lands on its spot: the tile shows at once under it.
