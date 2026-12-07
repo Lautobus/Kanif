@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
 import { render as prerender } from "@/entry-server";
 import { ColorWindow } from "@/components/color-window";
+import { CLICK_LENGTH, clickPhase } from "@/components/scene";
+import { FADE_SECONDS, HOLD_SECONDS, PLAY_SECONDS, storyFrame } from "@/components/story";
 import { CopyAreaStory } from "@/stories/copy-area";
 import { DownloadRow } from "@/stories/download-video";
 import { tool } from "@/content";
@@ -60,40 +62,45 @@ describe("Copy Area story", () => {
     expect(page().body.textContent!.toLowerCase()).not.toContain("shortcut");
   });
 
-  it("shows its still, not a scroll scene, with Reduce Motion", () => {
+  it("shows its still with Reduce Motion", () => {
     const { container } = render(<MotionConfig reducedMotion="always"><CopyAreaStory /></MotionConfig>);
     expect(container.querySelector("section#copy-area")).not.toBeNull();
     expect(container.querySelector("[data-story-still]")).not.toBeNull();
-    expect(container.querySelector(".sticky")).toBeNull();
   });
 
-  it("plays its scene from the scroll once the page is live", () => {
+  it("plays its scene by itself once the page is live, as a video: the scroll drives nothing", () => {
     const { container } = render(<CopyAreaStory />);
-    expect(container.querySelector(".sticky")).not.toBeNull();
     expect(container.querySelector("[data-story-still]")).toBeNull();
+    expect(container.querySelector(".sticky")).toBeNull();
+    expect(container.querySelector("section#copy-area")!.className).not.toMatch(/\bh-\[/);
+  });
+});
+
+describe("a story's playback", () => {
+  it("plays slowly, in about a quarter of a minute", () => {
+    expect(PLAY_SECONDS).toBeGreaterThanOrEqual(12);
+    expect(storyFrame(0)).toEqual({ progress: 0, opacity: 1 });
+    expect(storyFrame(PLAY_SECONDS / 2).progress).toBeCloseTo(0.5);
   });
 
-  it("gives its scene's height to the CSS that pins it in the middle of the window", () => {
-    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(480);
-    try {
-      const { container } = render(<CopyAreaStory />);
-      const pinned = container.querySelector<HTMLElement>(".sticky")!;
-      expect(pinned.style.getPropertyValue("--story-h")).toBe("480px");
-    } finally {
-      height.mockRestore();
-    }
+  it("holds its last frame, fades, then starts over", () => {
+    expect(storyFrame(PLAY_SECONDS + 1)).toEqual({ progress: 1, opacity: 1 });
+    const end = PLAY_SECONDS + HOLD_SECONDS;
+    expect(storyFrame(end + FADE_SECONDS / 2).opacity).toBeCloseTo(0.5);
+    expect(storyFrame(end + FADE_SECONDS * 1.5).progress).toBe(0);
+    const cycle = end + FADE_SECONDS * 2;
+    expect(storyFrame(cycle + 3).progress).toBeCloseTo(storyFrame(3).progress);
   });
+});
 
-  it("shows its still when the window is too short for the scene (a phone held sideways)", () => {
-    const real = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ ...real(query), matches: query.includes("max-height") })) as typeof window.matchMedia;
-    try {
-      const { container } = render(<CopyAreaStory />);
-      expect(container.querySelector("[data-story-still]")).not.toBeNull();
-      expect(container.querySelector(".sticky")).toBeNull();
-    } finally {
-      window.matchMedia = real;
-    }
+describe("a click on the stage", () => {
+  it("shows as a dark circle that fades out just after the click, as macOS draws it", () => {
+    const clicks = [0.2, 0.6];
+    expect(clickPhase(0.1, clicks)).toBe(0);
+    expect(clickPhase(0.2, clicks)).toBe(0);
+    expect(clickPhase(0.2 + CLICK_LENGTH / 2, clicks)).toBeCloseTo(0.5);
+    expect(clickPhase(0.4, clicks)).toBe(0);
+    expect(clickPhase(0.6 + CLICK_LENGTH / 4, clicks)).toBeCloseTo(0.25);
   });
 });
 

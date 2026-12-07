@@ -260,7 +260,7 @@
   .sweep { animation: none; transform: none; }
 }
 
-/* The scroll stories' stage (880 × 520 points) fitted to its screen before JavaScript runs, and
+/* The stories' stage (880 × 520 points) fitted to its screen before JavaScript runs, and
    without it: the box is a container, and its size sets the scale by steps of 40 px (never too
    big, a little small inside a step). Once the page is live the exact scale replaces it. */
 .stage-box { container-type: size; }

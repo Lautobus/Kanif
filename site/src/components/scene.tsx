@@ -1,4 +1,4 @@
-// Pieces the scroll-told stories draw their scenes with, on a fixed 880 × 520 stage. Windows of
+// Pieces the stories draw their scenes with, on a fixed 880 × 520 stage. Windows of
 // other apps are drawn here, generic and unbranded; what belongs to Kanif comes from its images.
 import type { ReactNode } from "react";
 import { motion, useTransform, type MotionStyle, type MotionValue } from "motion/react";
@@ -10,6 +10,31 @@ export function Pointer() {
     <svg width="22" height="26" viewBox="0 0 22 26" aria-hidden className="-ml-[2px] -mt-[2px] drop-shadow-[0_2px_3px_rgb(0_0_0/0.35)]">
       <path d="M2 2 L2 21 L7 16.5 L10.5 24 L13.5 22.6 L10 15.2 L17 15.2 Z" fill="black" stroke="white" strokeWidth="1.6" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+/** How long a click shows, as a share of the story (about 0.6 s of its 14). */
+export const CLICK_LENGTH = 0.045;
+
+/** How far into its circle a click is at point `p` of the story (0: no click showing). */
+export function clickPhase(p: number, clicks: number[]): number {
+  for (const c of clicks) if (p > c && p < c + CLICK_LENGTH) return (p - c) / CLICK_LENGTH;
+  return 0;
+}
+
+/**
+ * The clicks at a point of the stage, after the dark circle macOS draws in a recording when Kanif's
+ * "Show clicks in recordings" is on, with a white rim so it shows on dark icons too: it widens a
+ * little as it fades out. Place it like `Pointer`.
+ */
+export function Click({ p, clicks }: { p: MotionValue<number>; clicks: number[] }) {
+  const phase = useTransform(p, (v) => clickPhase(v, clicks));
+  const opacity = useTransform(phase, (v) => (v > 0 ? 1 - v : 0));
+  const scale = useTransform(phase, (v) => 0.6 + 0.5 * v);
+  return (
+    <motion.span aria-hidden
+      className="pointer-events-none absolute -left-[22px] -top-[22px] size-[44px] rounded-full border-2 border-white bg-black/40 shadow-[0_0_0_1px_rgb(0_0_0/0.3)]"
+      style={{ opacity, scale }} />
   );
 }
 

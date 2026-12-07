@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { motion, useMotionValueEvent, useTransform, type MotionValue } from "motion/react";
+import { easeInOut, motion, useMotionValueEvent, useTransform, type MotionValue } from "motion/react";
 import { ColorWindow } from "@/components/color-window";
 import { ComposePanel } from "@/components/compose-panel";
-import { GenericWindow, Loupe, Pointer } from "@/components/scene";
-import { ScrollStory, type StoryStep } from "@/components/scroll-story";
+import { Click, GenericWindow, Loupe, Pointer } from "@/components/scene";
+import { Story, type StoryStep } from "@/components/story";
 import { useToolbox } from "@/compose/toolbox";
 
 // The color every shots/color-*.png was rendered on, the Pick category's yellow: the pixel the loupe picks.
@@ -24,7 +24,7 @@ const STEPS: StoryStep[] = [
 
 export function ColorPickerStory() {
   return (
-    <ScrollStory
+    <Story
       id="color-picker"
       tool="color-picker"
       title="Pick any color on the screen"
@@ -43,17 +43,17 @@ const viewAt = (p: number) => (p >= 0.84 ? 3 : p >= 0.7 ? 1 : 0);
 
 function Stage({ p }: { p: MotionValue<number> }) {
   const box = useToolbox("pick");
-  const at = (input: number[], output: number[]) => useTransform(p, input, output, { clamp: true });
+  const at = (input: number[], output: number[]) => useTransform(p, input, output, { clamp: true, ease: easeInOut });
 
-  // Step 1: the panel is open on Pick, the pointer goes to Color Picker.
-  const panelOpacity = at([0.16, 0.22], [1, 0]);
-  const pointerX = at([0, 0.14], [430, TILE.x]);
-  const pointerY = at([0, 0.14], [380, TILE.y]);
-  const pointerOpacity = at([0.18, 0.22], [1, 0]);
+  // Step 1: the panel is open on Pick, the pointer goes to Color Picker and clicks it.
+  const panelOpacity = at([0.19, 0.23], [1, 0]);
+  const pointerX = at([0.03, 0.13], [430, TILE.x]);
+  const pointerY = at([0.03, 0.13], [380, TILE.y]);
+  const pointerOpacity = at([0.19, 0.23], [1, 0]);
   // Step 2: the loupe glides over the page to the block of color, and clicks.
-  const loupeX = at([0.27, 0.48], [330, 236]);
-  const loupeY = at([0.27, 0.48], [150, 300]);
-  const loupeOpacity = at([0.24, 0.27, 0.5, 0.52], [0, 1, 1, 0]);
+  const loupeX = at([0.27, 0.46], [330, 236]);
+  const loupeY = at([0.27, 0.46], [150, 300]);
+  const loupeOpacity = at([0.24, 0.27, 0.53, 0.56], [0, 1, 1, 0]);
   const loupeScale = at([0.48, 0.49, 0.5], [1, 0.9, 1]);
   const loupeColor = useTransform([loupeX, loupeY], ([x, y]: number[]): string => (inBlock(x, y) ? PICKED : "#ffffff"));
   // Step 3: the Color Picker window opens and goes through its views.
@@ -71,10 +71,12 @@ function Stage({ p }: { p: MotionValue<number> }) {
       </motion.div>
 
       <motion.div className="pointer-events-none absolute" style={{ left: loupeX, top: loupeY, opacity: loupeOpacity, scale: loupeScale }}>
+        <Click p={p} clicks={[0.48]} />
         <Loupe x={loupeX} y={loupeY} color={loupeColor} className="-left-[44px] -top-[44px]" />
       </motion.div>
 
       <motion.div className="pointer-events-none absolute" style={{ left: pointerX, top: pointerY, opacity: pointerOpacity }}>
+        <Click p={p} clicks={[0.14]} />
         <Pointer />
       </motion.div>
 

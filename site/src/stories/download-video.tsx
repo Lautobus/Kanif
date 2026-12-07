@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { motion, useMotionValue, useMotionValueEvent, useTransform, type MotionStyle, type MotionValue } from "motion/react";
+import { easeInOut, motion, useMotionValue, useMotionValueEvent, useTransform, type MotionStyle, type MotionValue } from "motion/react";
 import { ComposePanel } from "@/components/compose-panel";
-import { GenericWindow, Keycap, Pointer } from "@/components/scene";
-import { ScrollStory, type StoryStep } from "@/components/scroll-story";
+import { Click, GenericWindow, Keycap, Pointer } from "@/components/scene";
+import { Story, type StoryStep } from "@/components/story";
 import { useToolbox } from "@/compose/toolbox";
 import { img, tool } from "@/content";
 import { cn } from "@/lib/utils";
@@ -30,7 +30,7 @@ const STEPS: StoryStep[] = [
 
 export function DownloadVideoStory() {
   return (
-    <ScrollStory
+    <Story
       id="download-video"
       tool="download-video"
       title="Download a video from its link"
@@ -52,7 +52,7 @@ function rowAt(p: number): { state: RowState; progress: number } {
 
 function Stage({ p }: { p: MotionValue<number> }) {
   const box = useToolbox("media");
-  const at = (input: number[], output: number[]) => useTransform(p, input, output, { clamp: true });
+  const at = (input: number[], output: number[]) => useTransform(p, input, output, { clamp: true, ease: easeInOut });
 
   // Step 1: the address is selected and copied; the panel opens, the pointer goes to Download Video.
   const selected = at([0.05, 0.06], [0, 1]);
@@ -74,8 +74,8 @@ function Stage({ p }: { p: MotionValue<number> }) {
   const finderOpacity = at([0.74, 0.78], [0, 1]);
   const finderY = at([0.74, 0.79], [16, 0]);
 
-  const pointerX = at([0, 0.04, 0.2, 0.27, 0.32, 0.37, 0.66, 0.71], [300, ADDRESS.x, ADDRESS.x, TILE.x, TILE.x, PASTE.x, PASTE.x, LOUPE.x]);
-  const pointerY = at([0, 0.04, 0.2, 0.27, 0.32, 0.37, 0.66, 0.71], [330, ADDRESS.y, ADDRESS.y, TILE.y, TILE.y, PASTE.y, PASTE.y, LOUPE.y]);
+  const pointerX = at([0.005, 0.04, 0.2, 0.27, 0.32, 0.37, 0.66, 0.71], [300, ADDRESS.x, ADDRESS.x, TILE.x, TILE.x, PASTE.x, PASTE.x, LOUPE.x]);
+  const pointerY = at([0.005, 0.04, 0.2, 0.27, 0.32, 0.37, 0.66, 0.71], [330, ADDRESS.y, ADDRESS.y, TILE.y, TILE.y, PASTE.y, PASTE.y, LOUPE.y]);
   // A short press at each click: the address, the tile, the link, the magnifier.
   const pointerScale = at(
     [0.04, 0.05, 0.06, 0.27, 0.275, 0.28, 0.37, 0.38, 0.39, 0.72, 0.73, 0.74],
@@ -104,6 +104,7 @@ function Stage({ p }: { p: MotionValue<number> }) {
 
       <motion.div className="pointer-events-none absolute"
         style={{ left: pointerX, top: pointerY, scale: pointerScale, opacity: pointerOpacity, transformOrigin: "0 0" }}>
+        <Click p={p} clicks={[0.045, 0.272, 0.375, 0.725]} />
         <Pointer />
       </motion.div>
     </div>

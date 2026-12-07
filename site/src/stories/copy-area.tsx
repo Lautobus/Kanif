@@ -1,7 +1,7 @@
-import { motion, useTransform, type MotionValue } from "motion/react";
+import { easeInOut, motion, useTransform, type MotionValue } from "motion/react";
 import { ComposePanel } from "@/components/compose-panel";
-import { Flash, GenericWindow, Keycap, Loupe, Pointer } from "@/components/scene";
-import { ScrollStory, type StoryStep } from "@/components/scroll-story";
+import { Click, Flash, GenericWindow, Keycap, Loupe, Pointer } from "@/components/scene";
+import { Story, type StoryStep } from "@/components/story";
 import { useToolbox } from "@/compose/toolbox";
 import { img } from "@/content";
 
@@ -23,7 +23,7 @@ const STEPS: StoryStep[] = [
 
 export function CopyAreaStory() {
   return (
-    <ScrollStory
+    <Story
       id="copy-area"
       tool="clip"
       title="Copy a piece of the screen, paste it anywhere"
@@ -36,17 +36,17 @@ export function CopyAreaStory() {
 
 function Stage({ p }: { p: MotionValue<number> }) {
   const box = useToolbox();
-  const at = (input: number[], output: number[]) => useTransform(p, input, output, { clamp: true });
+  const at = (input: number[], output: number[]) => useTransform(p, input, output, { clamp: true, ease: easeInOut });
 
-  // Step 1: the panel is open, the pointer goes to Copy Area.
-  const panelOpacity = at([0.16, 0.22], [1, 0]);
-  const pointerX = at([0, 0.14], [430, TILE.x]);
-  const pointerY = at([0, 0.14], [380, TILE.y]);
-  const pointerOpacity = at([0.18, 0.22], [1, 0]);
-  // Step 2: the screen dims, the area is drawn from one corner to the other.
+  // Step 1: the panel is open, the pointer goes to Copy Area and clicks it.
+  const panelOpacity = at([0.19, 0.23], [1, 0]);
+  const pointerX = at([0.03, 0.13], [430, TILE.x]);
+  const pointerY = at([0.03, 0.13], [380, TILE.y]);
+  const pointerOpacity = at([0.19, 0.23], [1, 0]);
+  // Step 2: the screen dims; a click at one corner, the area follows the pointer, a click at the other.
   const dim = at([0.22, 0.26, 0.58, 0.62], [0, 1, 1, 0]);
-  const selW = at([0.3, 0.54], [0, SEL.w]);
-  const selH = at([0.3, 0.54], [0, SEL.h]);
+  const selW = at([0.3, 0.53], [0, SEL.w]);
+  const selH = at([0.3, 0.53], [0, SEL.h]);
   const cornerX = useTransform(selW, (w) => WIN.x + SEL.x + w);
   const cornerY = useTransform(selH, (h) => WIN.y + SEL.y + h);
   const crossOpacity = at([0.24, 0.27, 0.56, 0.6], [0, 1, 1, 0]);
@@ -79,10 +79,12 @@ function Stage({ p }: { p: MotionValue<number> }) {
       <motion.div className="pointer-events-none absolute" style={{ left: cornerX, top: cornerY, opacity: crossOpacity }}>
         <span className="absolute -left-[9px] top-0 h-px w-[18px] bg-white mix-blend-difference" />
         <span className="absolute -top-[9px] left-0 h-[18px] w-px bg-white mix-blend-difference" />
+        <Click p={p} clicks={[0.285, 0.54]} />
         <Loupe x={cornerX} y={cornerY} image={SHOT} />
       </motion.div>
 
       <motion.div className="pointer-events-none absolute" style={{ left: pointerX, top: pointerY, opacity: pointerOpacity }}>
+        <Click p={p} clicks={[0.14]} />
         <Pointer />
       </motion.div>
 
