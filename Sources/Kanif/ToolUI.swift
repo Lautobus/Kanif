@@ -76,6 +76,8 @@ final class ToolSettings: ObservableObject {
     static let shared = ToolSettings()
     @Published var showing = DeveloperAids.arguments.contains("--settings") // developer aid, for snapshots
 
+    init() { DeveloperAids.pressGearRepeatedly { [weak self] in self?.toggle() } }
+
     func toggle() { showing.toggle() }
 }
 

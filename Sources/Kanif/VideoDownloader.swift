@@ -450,12 +450,14 @@ struct DownloaderWindow: View {
     @State private var targeted = false
     @State private var preferences = DownloadPreferences.current()
     @FocusState private var fieldFocused: Bool
+    /// The head's band, empty while the settings show (see BandStage).
+    @State private var band = BandStage(empty: ToolSettings.shared.showing)
 
     private var links: [String] { VideoDownloader.links(in: text) }
 
     var body: some View {
         VStack(spacing: 0) {
-            HeadStrip {
+            HeadStrip(stage: band) {
                 HStack(spacing: 8) {
                     field
                     Button(links.count > 1 ? "Download \(links.count)" : "Download", action: submit)
@@ -465,7 +467,7 @@ struct DownloaderWindow: View {
                         .opacity(links.isEmpty ? 0.45 : 1)
                 }
             }
-            SettingsSwap(showing: settings.showing) {
+            SettingsSwap(showing: settings.showing, band: $band) {
                 CappedScroll(maxHeight: 520) { DownloadSettings() }
             } content: {
                 list

@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// Kanif's settings live in the panel itself, on one page like the Color Picker's: the gear (or
-/// ⌘,) swaps the tools for them; a tab or the gear again brings the tools back. General settings
-/// first, then the tools shown in the panel.
+/// ⌘,) swaps the tools (and their tabs) for them; the gear again brings the tools back. General
+/// settings first, then how the panel shows the tools, and which.
 struct PanelSettings: View {
     @ObservedObject var model: ToolboxModel
     static let toolsAnchor = "tools"
@@ -11,6 +11,12 @@ struct PanelSettings: View {
     var body: some View {
         VStack(spacing: 0) {
             GeneralSettings(model: model)
+            RowDivider()
+            SettingRow("Group tools by category",
+                       detail: "Recent, then one tab per category. Off: all your tools on a single page, without tabs.") {
+                Toggle("Group tools by category", isOn: Binding(get: { !model.onePage }, set: { model.onePage = !$0 }))
+                    .toggleStyle(.switch).controlSize(.small)
+            }
             RowDivider()
             SettingRow("Tools in the panel",
                        detail: "\(model.visibleTools.count) of \(model.tools.count) shown. Hidden tools come back here.") {

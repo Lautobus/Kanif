@@ -5,6 +5,8 @@ import SwiftUI
 enum PanelTab: Hashable {
     case recents
     case category(ToolCategory)
+    /// Every tool shown, on the panel's only page (`onePage`).
+    case all
 }
 
 /// A message shown at the top of the panel, with an optional button.
@@ -22,9 +24,8 @@ final class ToolboxModel: ObservableObject {
     /// Whether the next change of page (a tab, the settings) is animated: yes when asked for in
     /// the panel, no when the panel resets on opening.
     var swapAnimated = false
-    /// "Choose Tools…": the settings open on the tool switches (the panel scrolls, then clears it).
+    /// "Choose Tools…": the settings open on the tool switches (each change scrolls the settings page there).
     @Published var settingsJump = 0
-    var settingsWantsTools = false
     @Published private(set) var recentIDs: [String] = []
     @Published var banner: Banner?
     @Published var keepAwake = false
@@ -39,6 +40,14 @@ final class ToolboxModel: ObservableObject {
     /// Files dropped on the menu bar icon go to their tool (see MenuBarDrop). Off by default.
     @Published var menuBarDrop: Bool {
         didSet { UserDefaults.standard.set(menuBarDrop, forKey: Keys.menuBarDrop) }
+    }
+    /// Every tool on a single page, without tabs (no Recent, no categories): for those who keep
+    /// only a few tools. Off by default; chosen in the settings, never by Kanif itself.
+    @Published var onePage: Bool {
+        didSet {
+            UserDefaults.standard.set(onePage, forKey: Keys.onePage)
+            tab = openingTab
+        }
     }
     /// Tools turned off in "Customize Tools…" (by id): not shown anywhere in the panel.
     @Published private(set) var hiddenIDs: Set<String>
@@ -65,12 +74,14 @@ final class ToolboxModel: ObservableObject {
         static let showClicks = "showClicks"
         static let hiddenTools = "hiddenTools"
         static let menuBarDrop = "menuBarDrop"
+        static let onePage = "onePage"
     }
 
     init() {
         UserDefaults.standard.removeObject(forKey: "timerDelay") // Timed Capture's delay, removed in 2.0
         showClicks = UserDefaults.standard.bool(forKey: Keys.showClicks)
         menuBarDrop = UserDefaults.standard.bool(forKey: Keys.menuBarDrop)
+        onePage = UserDefaults.standard.bool(forKey: Keys.onePage)
         recentIDs = UserDefaults.standard.stringArray(forKey: Keys.recents) ?? []
         // Only ids of tools that still exist (a removed tool must not keep "Show all" on).
         hiddenIDs = Set(UserDefaults.standard.stringArray(forKey: Keys.hiddenTools) ?? [])
@@ -84,7 +95,7 @@ final class ToolboxModel: ObservableObject {
         swapAnimated = false // reset while the panel is away: no swap animation as it opens
         showingSettings = false
         recentIDs = UserDefaults.standard.stringArray(forKey: Keys.recents) ?? []
-        tab = recentTools.isEmpty ? firstCategoryTab : .recents
+        tab = openingTab
         refreshSettings()
         Task { hiddenFilesVisible = await SystemTools.hiddenFilesVisible() }
     }
@@ -125,6 +136,12 @@ final class ToolboxModel: ObservableObject {
     }
 
     private var firstCategoryTab: PanelTab { visibleCategories.first.map { .category($0) } ?? .recents }
+
+    /// The page the panel opens on: its only one, or Recent (the first category while Recent is empty).
+    private var openingTab: PanelTab {
+        if onePage { return .all }
+        return recentTools.isEmpty ? firstCategoryTab : .recents
+    }
 
     func run(_ tool: Tool) {
         // Saved now, shown in Recent the next time the panel opens (tiles don't move under the pointer).
@@ -199,13 +216,13 @@ final class ToolboxModel: ObservableObject {
     func openSettings(atTools: Bool = false, animated: Bool = true) {
         swapAnimated = animated
         refreshSettings()
-        settingsWantsTools = atTools
         showingSettings = true
         if atTools { settingsJump += 1 }
     }
 
-    /// The panel's tabs: Recent, then the categories that still have a tool shown.
-    var panelTabs: [PanelTab] { [.recents] + visibleCategories.map { .category($0) } }
+    /// The panel's tabs: Recent, then the categories that still have a tool shown; with every
+    /// tool on one page, that page only (and no tabs on screen).
+    var panelTabs: [PanelTab] { onePage ? [.all] : [.recents] + visibleCategories.map { .category($0) } }
 
     /// A tab: shows its tools (and leaves the settings).
     func select(_ tab: PanelTab) {

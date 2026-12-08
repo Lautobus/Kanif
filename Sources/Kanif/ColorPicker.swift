@@ -696,15 +696,22 @@ private final class GearToolbar: NSObject, NSToolbarDelegate {
 /// Head: the tabs. Body: the current tab, or the settings.
 struct ColorPickerView: View {
     @ObservedObject var model: ColorWindow
+    /// The head's band: the tabs, gone while the settings show (see BandStage).
+    @State private var band: BandStage
+
+    init(model: ColorWindow) {
+        self.model = model
+        _band = State(initialValue: BandStage(empty: model.showingSettings))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            HeadStrip { ColorTabs(model: model) }
+            HeadStrip(stage: band) { ColorTabs(model: model) }
             // One page per tab, plus the settings: going from one to another fades the page out,
             // takes the window to the next page's height, and fades it in.
             PageSwap(showing: model.showingSettings ? ColorPage.settings : .tab(model.tab),
                      pages: [.settings] + ColorWindow.Tab.allCases.map { .tab($0) },
-                     animated: model.swapAnimated) { page in
+                     animated: model.swapAnimated, band: $band, bandEmpty: { $0 == .settings }) { page in
                 switch page {
                 case .settings: ColorSettingsView(model: model)
                 case .tab(.codes): CodesView(model: model)
@@ -728,12 +735,12 @@ private enum ColorPage: Hashable {
     case tab(ColorWindow.Tab)
 }
 
-/// The tabs; none active while the settings show.
+/// The tabs (the settings take their place, see HeadStrip).
 private struct ColorTabs: View {
     @ObservedObject var model: ColorWindow
 
     var body: some View {
-        TabStrip(tabs: ColorWindow.Tab.allCases, selection: model.showingSettings ? nil : model.tab,
+        TabStrip(tabs: ColorWindow.Tab.allCases, selection: model.tab,
                  title: \.title) { model.select($0) }
     }
 }

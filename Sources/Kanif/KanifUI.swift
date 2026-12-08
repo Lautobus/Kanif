@@ -52,19 +52,46 @@ struct KanifWindowStyle: NSViewRepresentable {
 }
 
 /// The strip under the title: tabs, settings or a field. Gray, ends with the window's only line.
+/// While the settings show it holds nothing: they take the whole window under the title, so
+/// nothing there does anything but set. Empty, it is only its line, `emptyHeight` under the title.
+/// A band that empties and fills again follows the window's PageSwap (see BandStage).
 struct HeadStrip<Content: View>: View {
     var top: CGFloat = 2
+    /// Given by the window's PageSwap: whether the band is empty, and its fade.
+    var stage = BandStage()
+    /// The gray left above the line when the band is empty (the panel's own title needs a little).
+    var emptyHeight: CGFloat = 0
     @ViewBuilder let content: Content
 
     var body: some View {
-        content
-            .padding(.horizontal, KanifUI.margin)
-            .padding(.top, top)
-            .padding(.bottom, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(KanifUI.headColor)
-            .overlay(alignment: .bottom) { KanifUI.lineColor.frame(height: 1) }
+        VStack(spacing: 0) {
+            if stage.empty {
+                Color.clear.frame(height: emptyHeight)
+            } else {
+                content
+                    .padding(.horizontal, KanifUI.margin)
+                    .padding(.top, top)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .opacity(stage.visible ? 1 : 0)
+                    .transition(.identity) // it has faded out already: the band only closes up
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .clipped()
+        .background(KanifUI.headColor)
+        .overlay(alignment: .bottom) { KanifUI.lineColor.frame(height: 1) }
     }
+}
+
+/// The head's band as the window's PageSwap drives it, so that it changes with the pages and at
+/// the same moments: its tabs or field fade out with the page, the band closes up (or opens) as
+/// the window takes the next page's height, in the same move and with the same curve, and what
+/// it shows fades in with the next page. Between two tabs it doesn't move.
+struct BandStage: Equatable {
+    /// Nothing in the band (the settings, or the panel with all its tools on one page): only its line.
+    var empty = false
+    var visible = true
 }
 
 /// A setting shown as plain text with a chevron; a click opens the choices.
@@ -175,16 +202,20 @@ struct SettingSection: View {
 }
 
 /// Pages that take turns in the same place of a window (a window's content and its settings, the
-/// panel's categories), in three steps: the page on screen fades out where it stands, the window
-/// then goes to the height of the next page in a single native animation (see WindowFit), and the
-/// next page fades in. Every page stays built, the hidden ones invisible and out of reach: nothing
-/// is built mid-change, and the height to go to is known in advance, whatever it is. A change made
-/// while the window is away (`animated` false) is at once; with Reduce Motion the height changes
-/// at once.
+/// panel's categories), in three steps, each started by the real end of the one before: the page
+/// on screen fades out where it stands; then the window goes to the height of the next page in a
+/// single native animation (see WindowFit), the head's band closing up or opening with it; then,
+/// the window there, the next page fades in. No timer guesses when a step ends. Every page stays
+/// built, the hidden ones invisible and out of reach: nothing is built mid-change, and the height
+/// to go to is known in advance, whatever it is. A change made while the window is away
+/// (`animated` false) is at once; with Reduce Motion the height changes at once.
 struct PageSwap<ID: Hashable, Page: View>: View {
     let showing: ID
     let pages: [ID]
     let animated: Bool
+    /// The head's band, which changes with the pages (see BandStage), and the pages that leave it empty.
+    let band: Binding<BandStage>?
+    let bandEmpty: (ID) -> Bool
     let page: (ID) -> Page
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.windowFit) private var windowFit
@@ -192,12 +223,17 @@ struct PageSwap<ID: Hashable, Page: View>: View {
     @State private var onScreen: ID
     @State private var visible = true
     @State private var heights: [ID: CGFloat] = [:]
-    @State private var sequence: Task<Void, Never>?
+    /// Counts the changes asked for: the steps of a change overtaken by a newer one don't run.
+    @State private var change = 0
 
-    init(showing: ID, pages: [ID], animated: Bool = true, @ViewBuilder page: @escaping (ID) -> Page) {
+    init(showing: ID, pages: [ID], animated: Bool = true,
+         band: Binding<BandStage>? = nil, bandEmpty: @escaping (ID) -> Bool = { _ in false },
+         @ViewBuilder page: @escaping (ID) -> Page) {
         self.showing = showing
         self.pages = pages
         self.animated = animated
+        self.band = band
+        self.bandEmpty = bandEmpty
         self.page = page
         _onScreen = State(initialValue: showing)
     }
@@ -224,47 +260,68 @@ struct PageSwap<ID: Hashable, Page: View>: View {
         }
         .clipped()
         .onChange(of: showing) { _, new in swap(to: new) }
+        .onAppear {
+            if let band, let displayed { band.wrappedValue = BandStage(empty: bandEmpty(displayed)) }
+        }
     }
 
     private func swap(to new: ID) {
-        sequence?.cancel()
+        change += 1
+        let current = change
         guard animated else {
             onScreen = new
             visible = true
+            band?.wrappedValue = BandStage(empty: bandEmpty(new))
             return
         }
-        sequence = Task { @MainActor in
-            let old = displayed ?? new
-            if new != old {
-                // 1. The page on screen fades out; the window keeps its size.
-                if visible {
-                    withAnimation(.easeOut(duration: PageSwapTiming.fadeOut)) { visible = false }
-                    // A resize takes a few frames to reach the screen: asked for just before the
-                    // end of the fade (the page is all but gone), it starts as the fade ends.
-                    guard await pause(PageSwapTiming.fadeOut - PageSwapTiming.resizeLead) else { return }
-                }
-                // 2. The next page takes its place unseen, and the window goes to its height in one move.
-                let from = heights[old] ?? 0
-                let to = heights[new] ?? 0
-                let resizes = !reduceMotion && abs(to - from) >= 1 && windowFit != nil
-                if resizes { windowFit?.animateNextChange(over: PageSwapTiming.resize) }
-                onScreen = new
-                if resizes, let windowFit {
-                    let start = Date()
-                    repeat {
-                        guard await pause(1.0 / 60) else { return }
-                    } while windowFit.isResizing && Date().timeIntervalSince(start) < PageSwapTiming.resize + 0.5
-                    windowFit.cancelRequest()
-                }
-            }
-            // 3. The new page fades in (or the page comes back, if asked for again mid-change).
-            withAnimation(.easeOut(duration: PageSwapTiming.fadeIn)) { visible = true }
+        let old = displayed ?? new
+        guard new != old else {
+            // Asked for again mid-change: the page comes back.
+            fadeIn()
+            return
+        }
+        // The band changes only when it empties or fills (between two tabs, it stays).
+        let bandChanges = band.map { $0.wrappedValue.empty != bandEmpty(new) } ?? false
+        // 1. The page on screen fades out, with the band's tabs or field if they are leaving; the
+        // window keeps its size. (Already out, mid-change: the next step comes at once.)
+        withAnimation(.easeOut(duration: PageSwapTiming.fadeOut)) {
+            visible = false
+            if bandChanges { band?.wrappedValue.visible = false }
+        } completion: {
+            if change == current { resize(from: old, to: new, bandChanges: bandChanges) }
         }
     }
 
-    private func pause(_ seconds: Double) async -> Bool {
-        try? await Task.sleep(for: .seconds(seconds))
-        return !Task.isCancelled
+    /// 2. The next page takes its place unseen, and the window goes to its height in one move. The
+    /// band closes up (or opens) in that same move, with the same curve. 3. Once the window is
+    /// there, the next page fades in.
+    private func resize(from old: ID, to new: ID, bandChanges: Bool) {
+        let current = change
+        let heightChanges = abs((heights[new] ?? 0) - (heights[old] ?? 0)) >= 1 || bandChanges
+        guard let windowFit, heightChanges, !reduceMotion else {
+            if bandChanges { band?.wrappedValue.empty = bandEmpty(new) }
+            onScreen = new
+            fadeIn()
+            return
+        }
+        windowFit.animateNextChange(over: PageSwapTiming.resize) {
+            if change == current { fadeIn() }
+        }
+        withAnimation(.easeInOut(duration: PageSwapTiming.resize)) {
+            if bandChanges { band?.wrappedValue.empty = bandEmpty(new) }
+            onScreen = new
+        } completion: {
+            // The window's own move ends the change; if the height came out the same in the end,
+            // there was none, and the change ends here.
+            if change == current { windowFit.settle() }
+        }
+    }
+
+    private func fadeIn() {
+        withAnimation(.easeOut(duration: PageSwapTiming.fadeIn)) {
+            visible = true
+            band?.wrappedValue.visible = true
+        }
     }
 }
 
@@ -272,28 +329,49 @@ enum PageSwapTiming {
     static let fadeOut = 0.12
     static let resize = 0.25
     static let fadeIn = 0.18
-    static let resizeLead = 0.03
 }
 
-/// The gear's swap between a window's content and its settings: a PageSwap of two pages.
+/// The gear's swap between a window's content and its settings: a PageSwap of two pages. The
+/// head's band (`band`, see HeadStrip) empties while the settings show.
 struct SettingsSwap<Settings: View, Content: View>: View {
     let showing: Bool
     let animated: Bool
+    let band: Binding<BandStage>?
     let settings: () -> Settings
     let content: () -> Content
 
-    init(showing: Bool, animated: Bool = true,
+    init(showing: Bool, animated: Bool = true, band: Binding<BandStage>? = nil,
          @ViewBuilder settings: @escaping () -> Settings, @ViewBuilder content: @escaping () -> Content) {
         self.showing = showing
         self.animated = animated
+        self.band = band
         self.settings = settings
         self.content = content
     }
 
     var body: some View {
-        PageSwap(showing: showing, pages: [true, false], animated: animated) { isSettings in
+        PageSwap(showing: showing, pages: [true, false], animated: animated,
+                 band: band, bandEmpty: { $0 }) { isSettings in
             if isSettings { settings() } else { content() }
         }
+    }
+}
+
+/// As tall as its content up to `maxHeight`; past that, the content (a ScrollView) gets
+/// `maxHeight` and scrolls. A ScrollView asked for its natural height answers with its content's,
+/// so this is known in the same layout pass as everything around it: nothing to measure on
+/// screen first, nothing to correct afterwards.
+struct HeightCap: Layout {
+    let maxHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let natural = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: proposal.width ?? natural.width, height: min(natural.height, maxHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -336,8 +414,13 @@ private struct WindowFitKey: EnvironmentKey { static let defaultValue: WindowFit
 
 /// Keeps a window, or the panel's popover, as tall as its SwiftUI content. SwiftUI measures the
 /// content and AppKit resizes: at once, or, when a PageSwap asks, in a single native animation
-/// (the top edge stays put) from whatever height to whatever height. Never step by step: the
-/// window and its content then move apart for a frame, which shows as small jumps.
+/// (the top edge stays put) whose real end starts the PageSwap's next step. Never step by step:
+/// the window and its content then move apart for a frame, which shows as small jumps.
+///
+/// The window has one owner, this. NSPopover is told its size at one moment only: just before it
+/// opens (`popoverWillOpen`), the panel laid out first, so it opens at the panel's size, the first
+/// time included. Told while it shows, it lays its content out again and shifts it sideways by its
+/// edge (13 pt) for a moment; while it shows, the window itself is moved instead.
 @MainActor
 final class WindowFit: ObservableObject {
     private enum Host {
@@ -346,14 +429,20 @@ final class WindowFit: ObservableObject {
     }
 
     private var host: Host?
+    /// The content's size, as SwiftUI last laid it out.
     private var size: CGSize?
-    private var requested: TimeInterval?
-    /// The height an animation is taking the window (or the popover's content) to, and its end.
-    private var animatingTo: CGFloat?
-    private var animationEnd: Date?
-    /// Counts the changes, so a later one cancels what an earlier one left to do.
-    private var animations = 0
+    /// The content height an animation is taking the window to.
+    private var heading: CGFloat?
+    /// The popover's edges and arrow around its content, measured once it shows.
+    private var popoverChrome: CGFloat?
+    /// A PageSwap's request: the next change of height is animated over `duration`, then `done`.
+    private var request: (duration: TimeInterval, done: () -> Void)?
+    /// What runs once the window is at its height.
+    private var whenThere: [() -> Void] = []
+    /// Counts the moves: the end of one overtaken by a newer one is ignored.
+    private var moves = 0
     private var scheduled = false
+    private var closing: NSObjectProtocol?
     /// True while the window moves to a new height: the content then lets the window be any
     /// height, pinned to its top. Fixed the rest of the time, so the window can't be resized by hand.
     @Published private(set) var flexible = false
@@ -361,15 +450,20 @@ final class WindowFit: ObservableObject {
     /// the top, so it never shifts while the window catches up with a change.
     @Published private(set) var ownsSize = false
 
-    /// From a request for an animated change until that change has finished.
-    var isResizing: Bool {
-        expire()
-        return requested != nil || animatingTo != nil
-    }
-
     func attach(_ popover: NSPopover) {
         host = .popover(popover)
-        schedule()
+        closing = NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification,
+                                                         object: popover, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.popoverClosed() }
+        }
+    }
+
+    /// Just before the popover opens: SwiftUI lays the panel out now (it reports its size on the
+    /// spot, see contentChanged), and NSPopover takes that size, so it opens at it.
+    func popoverWillOpen() {
+        guard case .popover(let popover) = host, !popover.isShown else { return }
+        popover.contentViewController?.view.layoutSubtreeIfNeeded()
+        if let size, popover.contentSize != size { popover.contentSize = size }
     }
 
     /// Follows the window once it is on screen, sized and placed as usual. A SwiftUI scene window
@@ -401,15 +495,19 @@ final class WindowFit: ObservableObject {
         schedule()
     }
 
-    /// The next change of height is animated over `duration`.
-    func animateNextChange(over duration: TimeInterval) {
-        requested = duration
+    /// The next change of height is animated over `duration`; `done` runs once the window is there.
+    func animateNextChange(over duration: TimeInterval, then done: @escaping () -> Void) {
+        request = (duration, done)
         flexible = true
     }
 
-    func cancelRequest() {
-        requested = nil
-        expire()
+    /// The PageSwap's own move has ended. A request that no change of height came to answer (the
+    /// height came out the same) is done now; one under way is done at the end of its move.
+    func settle() {
+        guard let request else { return }
+        self.request = nil
+        whenThere.append(request.done)
+        if heading == nil { arrived() }
     }
 
     /// Out of SwiftUI's layout pass: on the next turn of the run loop.
@@ -424,81 +522,77 @@ final class WindowFit: ObservableObject {
 
     private func apply() {
         guard let host, let size, size.height > 0 else { return }
-        expire()
         switch host {
         case .popover(let popover):
-            let target = NSSize(width: size.width, height: size.height)
-            if let animatingTo, abs(animatingTo - target.height) < 0.5 { return }
-            guard popover.contentSize != target else { return }
-            if requested != nil, popover.isShown, let window = popover.contentViewController?.view.window {
-                // Animated: the popover's window itself (its own resize would hold the main thread
-                // for a moment first), then the popover learns its new size once there.
-                let delta = target.height - popover.contentSize.height
-                var frame = window.frame
-                frame.origin.y -= delta
-                frame.size.height += delta
-                let duration = animate(to: target.height) { _ in window.animator().setFrame(frame, display: true) }
-                let generation = animations
-                DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self, weak popover] in
-                    guard let self, let popover, self.animations == generation, popover.contentSize != target else { return }
-                    popover.animates = false // already there: nothing to animate
-                    popover.contentSize = target
-                    popover.animates = true
-                }
-            } else {
-                animate(to: target.height) { _ in popover.contentSize = target }
-            }
+            // Closed: nothing to do, the size is given just before the next opening.
+            guard popover.isShown, let window = popover.contentViewController?.view.window else { return }
+            let chrome = popoverChrome ?? window.frame.height - popover.contentSize.height
+            popoverChrome = chrome
+            move(window, to: aligned(size.height, in: window), chrome: chrome)
         case .window(let window):
             // The title bar and toolbar stay as they are; the rest takes the content's height.
-            let chrome = window.frame.height - window.contentLayoutRect.height
-            let height = (size.height + chrome).rounded(.up)
-            if let animatingTo, abs(animatingTo - height) < 0.5 { return }
-            guard animatingTo != nil || abs(window.frame.height - height) >= 0.5 else { return }
-            var frame = window.frame
-            frame.origin.y = frame.maxY - height
-            frame.size.height = height
-            let inFlight = animatingTo != nil
-            animate(to: height) { duration in
-                // Through the animator when animated, or to stop an animation still running.
-                if duration > 0 || inFlight {
-                    window.animator().setFrame(frame, display: true)
-                } else {
-                    window.setFrame(frame, display: true)
+            move(window, to: aligned(size.height, in: window), chrome: window.frame.height - window.contentLayoutRect.height)
+        }
+    }
+
+    /// Takes the window to `height` of content under `chrome`, its top edge staying put: animated
+    /// if a PageSwap asked for it, at once otherwise (which also stops a move under way).
+    private func move(_ window: NSWindow, to height: CGFloat, chrome: CGFloat) {
+        let now = heading ?? window.frame.height - chrome
+        guard abs(height - now) >= 0.5 else { return }
+        var frame = window.frame
+        frame.origin.y = frame.maxY - (height + chrome)
+        frame.size.height = height + chrome
+        moves += 1
+        let move = moves
+        let wasMoving = heading != nil
+        if let request {
+            self.request = nil
+            whenThere.append(request.done)
+            heading = height
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = request.duration
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                context.allowsImplicitAnimation = true
+                window.animator().setFrame(frame, display: true)
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    if let self, self.moves == move { self.arrived() }
                 }
             }
-        }
-    }
-
-    /// Runs `change` animated if a PageSwap asked for it; at once otherwise (which also stops
-    /// an animation still running). Returns the duration.
-    @discardableResult
-    private func animate(to height: CGFloat, _ change: (TimeInterval) -> Void) -> TimeInterval {
-        let duration = requested ?? 0
-        requested = nil
-        animations += 1
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            context.allowsImplicitAnimation = duration > 0
-            change(duration)
-        }
-        // The change runs from now on, whatever it took to start.
-        animatingTo = duration > 0 ? height : nil
-        animationEnd = duration > 0 ? Date().addingTimeInterval(duration) : nil
-        if duration > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in self?.expire() }
         } else {
-            expire()
+            if wasMoving {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0
+                    window.animator().setFrame(frame, display: true)
+                }
+            } else {
+                window.setFrame(frame, display: true)
+            }
+            arrived()
         }
-        return duration
     }
 
-    private func expire() {
-        if let animationEnd, Date() >= animationEnd {
-            self.animationEnd = nil
-            animatingTo = nil
+    private func arrived() {
+        heading = nil
+        if request == nil { flexible = false }
+        let done = whenThere
+        whenThere = []
+        done.forEach { $0() }
+    }
+
+    private func popoverClosed() {
+        popoverChrome = nil
+        if heading != nil {
+            moves += 1
+            arrived()
         }
-        if flexible, requested == nil, animatingTo == nil { flexible = false }
+    }
+
+    /// On the screen's pixels, as SwiftUI lays out: no half pixel left for SwiftUI to correct later.
+    private func aligned(_ height: CGFloat, in window: NSWindow) -> CGFloat {
+        let scale = max(window.backingScaleFactor, 1)
+        return (height * scale).rounded(.up) / scale
     }
 }
 
@@ -563,7 +657,7 @@ private struct WindowReader: NSViewRepresentable {
 /// The same in every window that has tabs.
 struct TabStrip<Tab: Identifiable & Hashable>: View {
     let tabs: [Tab]
-    /// nil: no tab active (the settings are showing).
+    /// nil: no tab active.
     let selection: Tab?
     let title: (Tab) -> String
     let select: (Tab) -> Void
@@ -842,32 +936,22 @@ struct EmptyDropState: View {
     }
 }
 
-/// A body that grows with its content up to a height, then scrolls.
+/// A body that grows with its content up to a height, then scrolls. Its height comes out of the
+/// same layout pass as its content (see HeightCap): right as the window opens, and in step with
+/// the content when it changes.
 struct CappedScroll<Content: View>: View {
     let maxHeight: CGFloat
     @ViewBuilder let content: Content
     @Environment(\.pageOnScreen) private var onScreen
-    @State private var height: CGFloat = 0
 
     var body: some View {
-        ScrollView(.vertical) {
-            content.background(GeometryReader { geometry in
-                Color.clear.preference(key: CappedHeight.self, value: geometry.size.height)
-            })
-        }
-        .scrollIndicators(.visible) // a scroll bar as soon as there is more than fits
-        .scrollIndicatorsFlash(onAppear: true)
-        .scrollIndicatorsFlash(trigger: onScreen)
-        .frame(height: min(max(height, 1), maxHeight))
-        .onPreferenceChange(CappedHeight.self) { newValue in
-            withAnimation(KanifUI.slow) { height = newValue }
+        HeightCap(maxHeight: maxHeight) {
+            ScrollView(.vertical) { content }
+                .scrollIndicators(.visible) // a scroll bar as soon as there is more than fits
+                .scrollIndicatorsFlash(onAppear: true)
+                .scrollIndicatorsFlash(trigger: onScreen)
         }
     }
-}
-
-private struct CappedHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 // MARK: - Developer aid
@@ -884,6 +968,14 @@ enum DeveloperAids {
     static func lockDownIfInstalled() {
         guard !enabled else { return }
         UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+    }
+
+    /// `--demo-gear`: the gear presses itself every 2 s, so the settings come and go and the
+    /// change of page can be filmed (or watched) without touching anything. `press` is what the
+    /// gear does in that window.
+    @MainActor static func pressGearRepeatedly(_ press: @escaping @MainActor () -> Void) {
+        guard arguments.contains("--demo-gear") else { return }
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { press() } }
     }
 }
 

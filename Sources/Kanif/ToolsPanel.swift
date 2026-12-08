@@ -2,18 +2,26 @@ import SwiftUI
 
 /// The panel under the menu bar icon, on the same base as the tool windows (see DESIGN.md): the
 /// title and the gear on the gray head, the tabs (Recent, then one per category) in the strip
-/// under it, the tools on the white body, a status line at the bottom. The gear swaps the tools
-/// for Kanif's settings, like the gear of the Color Picker: the tabs stay, none active, and a
-/// tab (or the gear again) brings the tools back. Tabs and settings change the same way (PageSwap).
+/// under it, the tools on the white body, a status line at the bottom. With every tool on one
+/// page (`onePage`), no tabs: the strip is only its line. The gear swaps the tools for Kanif's
+/// settings, like the gear of the Color Picker: they take the whole panel under the title (the
+/// tabs leave with the tools), and the gear again brings the tools back. Tabs and settings
+/// change the same way (PageSwap), the strip with them.
 struct ToolsPanel: View {
     @ObservedObject var model: ToolboxModel
+    /// The tabs' strip, empty while the settings show or without tabs (see BandStage).
+    @State private var band: BandStage
+
+    init(model: ToolboxModel) {
+        self.model = model
+        _band = State(initialValue: BandStage(empty: model.showingSettings || model.onePage))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             titleBar
-            HeadStrip {
-                TabStrip(tabs: model.panelTabs, selection: model.showingSettings ? nil : model.tab,
-                         title: \.title) { model.select($0) }
+            HeadStrip(stage: band, emptyHeight: 4) {
+                TabStrip(tabs: model.panelTabs, selection: model.tab, title: \.title) { model.select($0) }
             }
             VStack(spacing: 0) {
                 if let banner = model.banner {
@@ -24,7 +32,8 @@ struct ToolsPanel: View {
                 // out, takes the panel to the next page's height, and fades it in.
                 PageSwap(showing: model.showingSettings ? PanelPageID.settings : .tab(model.tab),
                          pages: [.settings] + model.panelTabs.map { .tab($0) },
-                         animated: model.swapAnimated) { page in
+                         animated: model.swapAnimated, band: $band,
+                         bandEmpty: { [model] page in page == .settings || model.onePage }) { page in
                     switch page {
                     case .settings:
                         // The settings get the height of a tool window.
@@ -85,6 +94,18 @@ struct ToolsPanel: View {
             }
         case .category(let category):
             grid(model.tools(in: category))
+        case .all:
+            if model.visibleTools.isEmpty {
+                Text("Every tool is hidden. The gear brings them back.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 28)
+                    .padding(.horizontal, 24)
+            } else {
+                grid(model.visibleTools)
+            }
         }
     }
 
@@ -112,21 +133,19 @@ private struct PanelPage<Page: View>: View {
     let maxHeight: CGFloat
     let jumpsToTools: Bool
     @ViewBuilder let page: Page
-    @State private var height: CGFloat = 0
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                page.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
+            // As tall as the page up to maxHeight, then it scrolls: known from the first layout,
+            // so the panel's size is right before it ever shows.
+            HeightCap(maxHeight: maxHeight) {
+                ScrollView(.vertical) { page }
+                    .scrollIndicators(.visible)
             }
-            .scrollIndicators(.visible)
-            .frame(height: min(height, maxHeight))
-            .task(id: model.settingsJump) {
-                // "Choose Tools…": straight to the tool switches.
-                guard jumpsToTools, model.settingsWantsTools else { return }
-                model.settingsWantsTools = false
-                try? await Task.sleep(for: .milliseconds(60))
-                proxy.scrollTo(PanelSettings.toolsAnchor, anchor: .top)
+            .onChange(of: model.settingsJump) {
+                // "Choose Tools…": straight to the tool switches. The settings page is built and laid
+                // out like every page of the PageSwap, so it scrolls at once, while still hidden.
+                if jumpsToTools { proxy.scrollTo(PanelSettings.toolsAnchor, anchor: .top) }
             }
         }
     }
@@ -175,6 +194,7 @@ extension PanelTab: Identifiable {
         switch self {
         case .recents: "Recent"
         case .category(let category): category.title
+        case .all: "Tools"
         }
     }
 }

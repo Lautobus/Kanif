@@ -247,10 +247,12 @@ final class ConversionJob: ObservableObject, Identifiable {
 struct ConverterWindow: View {
     @ObservedObject private var converter = VideoConverter.shared
     @ObservedObject private var settings = ToolSettings.shared
+    /// The head's band, empty while the settings show (see BandStage).
+    @State private var band = BandStage(empty: ToolSettings.shared.showing)
 
     var body: some View {
         VStack(spacing: 0) {
-            HeadStrip {
+            HeadStrip(stage: band) {
                 HStack(spacing: 4) {
                     SettingMenu(label: "Format", selection: $converter.format, options: ConversionFormat.allCases) { $0.title }
                         .help(converter.format.hint + " The video's location is left out.")
@@ -258,7 +260,7 @@ struct ConverterWindow: View {
                 }
                 .padding(.leading, -9) // the menus' text on the 16 pt margin
             }
-            SettingsSwap(showing: settings.showing) {
+            SettingsSwap(showing: settings.showing, band: $band) {
                 OutputSettings(key: VideoConverter.folderKey, noun: "videos")
             } content: {
                 FileToolBody(items: converter.jobs, noun: "video", symbol: "film.stack",

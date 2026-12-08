@@ -116,16 +116,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menuBarDrop = MenuBarDrop(button: button, model: model)
         }
 
-        // The popover takes the panel's own size, through WindowFit. Left to the hosting
-        // controller, the size would count the popover's edges twice (hasFullSizeContent), leaving
-        // strips on the top and right.
+        // The popover takes the panel's own size, through WindowFit (just before each opening, see
+        // showPanel). Left to the hosting controller, the size would count the popover's edges twice
+        // (hasFullSizeContent), leaving strips on the top and right.
         let host = NSHostingController(rootView: PopoverPanel(model: model, fit: panelFit))
         host.sizingOptions = []
-        popover.contentSize = host.view.fittingSize
         popover.contentViewController = host
         popover.behavior = .transient
         popover.hasFullSizeContent = true // the head's gray reaches into the arrow
         panelFit.attach(popover)
+        // The panel gets ready for its next opening as soon as it closes (no settings, the tab it
+        // opens on), so these changes happen while it is away, never as it opens.
+        _ = NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification, object: popover,
+                                                   queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.model.panelWillOpen() }
+        }
 
         // Updates: a new version puts a dot on the icon and a line in the panel (see Updates).
         updates = Updates()
@@ -178,6 +183,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let color = RGBColor(parsing: arguments[index + 1]) {
             let view = index + 2 < arguments.count ? arguments[index + 2] : nil
             ColorWindow.shared.demo(color, view: view, dark: arguments.contains("dark"))
+            DeveloperAids.pressGearRepeatedly { ColorWindow.shared.toggleSettings(nil) }
+        } else if showPanelAtLaunch {
+            DeveloperAids.pressGearRepeatedly { [model] in
+                if model.showingSettings { model.closeSettings() } else { model.openSettings() }
+            }
         }
         // `--demo-update 2.1.0`: the panel and the icon as when a new version is waiting.
         if let index = arguments.firstIndex(of: "--demo-update"), index + 1 < arguments.count {
@@ -203,6 +213,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = statusItem.button else { return }
         model.previousApp = NSWorkspace.shared.frontmostApplication
         model.panelWillOpen()
+        // The panel is laid out first and the popover opens at that size, the first time too.
+        panelFit.popoverWillOpen()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         NSApp.activate(ignoringOtherApps: true)
         popover.contentViewController?.view.window?.makeKey()

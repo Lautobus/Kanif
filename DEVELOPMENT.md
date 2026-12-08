@@ -111,9 +111,9 @@ To check a window without a screenshot (so without permission), add `--snapshot-
 
 ## Kanif's settings
 
-In the panel itself, like the Color Picker: the gear (or Kanif › Settings…, ⌘,) replaces the tiles with a settings page; a tab or the gear brings the tiles back. General settings first: open at login, clicks in recordings, drop on the menu bar icon, the Screen Recording permission. Then "Tools in the panel" ("Show All"): a switch per category (all its tools at once), then one per tool. "Quit Kanif" is in the status line. A category with no visible tool loses its tab in the panel. Right-click on a tile: "Hide" or "Choose Tools…". Hidden tool ids are in the `hiddenTools` preference.
+In the panel itself, like the Color Picker: the gear (or Kanif › Settings…, ⌘,) replaces the tiles with a settings page, and the tabs leave with them; the gear brings the tiles back. General settings first: open at login, clicks in recordings, drop on the menu bar icon, the Screen Recording permission. Then "Group tools by category" (`onePage` preference, off: every tool on a single page, no tabs). Then "Tools in the panel" ("Show All"): a switch per category (all its tools at once), then one per tool. "Quit Kanif" is in the status line. A category with no visible tool loses its tab in the panel. Right-click on a tile: "Hide" or "Choose Tools…". Hidden tool ids are in the `hiddenTools` preference.
 
-To check: `.build/release/Kanif --settings [tools]` opens the panel on its settings (`--snapshot-window settings.png` for a picture); the panel itself: `--show-panel --snapshot-window panel.png`.
+To check: `.build/release/Kanif --settings [tools]` opens the panel on its settings (`--snapshot-window settings.png` for a picture); the panel itself: `--show-panel --snapshot-window panel.png`. To watch the gear's transition, `--demo-gear` presses the gear every 2 s (with `--show-panel`, `--demo-color` or `--tool <id>`).
 
 ## Window rules
 

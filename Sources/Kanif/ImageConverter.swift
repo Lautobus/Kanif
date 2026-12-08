@@ -261,10 +261,12 @@ private extension CGImage {
 struct ImageConverterWindow: View {
     @ObservedObject private var converter = ImageConverter.shared
     @ObservedObject private var settings = ToolSettings.shared
+    /// The head's band, empty while the settings show (see BandStage).
+    @State private var band = BandStage(empty: ToolSettings.shared.showing)
 
     var body: some View {
         VStack(spacing: 0) {
-            HeadStrip {
+            HeadStrip(stage: band) {
                 HStack(spacing: 4) {
                     SettingMenu(label: "Format", selection: $converter.format, options: ImageFormat.allCases) { $0.title }
                         .help(converter.format.hint + " The photo's location is left out.")
@@ -273,7 +275,7 @@ struct ImageConverterWindow: View {
                 }
                 .padding(.leading, -9) // the menus' text on the 16 pt margin
             }
-            SettingsSwap(showing: settings.showing) {
+            SettingsSwap(showing: settings.showing, band: $band) {
                 OutputSettings(key: ImageConverter.folderKey, noun: "images")
             } content: {
                 FileToolBody(items: converter.jobs, noun: "image", symbol: "photo.stack",
