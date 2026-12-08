@@ -40,7 +40,10 @@ fi
 ./scripts/make-dmg.sh
 
 if [[ "$DRY_RUN" != "1" ]]; then
-  codesign -dvv "$APP" 2>&1 | grep -q "^Authority=Developer ID Application" \
+  # Read codesign's answer whole first: piped straight into grep -q, codesign is cut off as soon as
+  # grep finds the line, and pipefail takes that for a failure even when the signature is right.
+  signature="$(codesign -dvv "$APP" 2>&1)"
+  [[ "$signature" == *$'\n'"Authority=Developer ID Application"* ]] \
     || fail "The app isn't signed with a Developer ID: macOS would block the update."
   xcrun stapler validate -q "$DMG" || fail "$DMG isn't notarized."
 fi
