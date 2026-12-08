@@ -8,6 +8,19 @@
     <description>New versions of Kanif.</description>
     <language>en</language>
     <item>
+      <title>Kanif 2.2.1</title>
+      <pubDate>Tue, 08 Dec 2026 23:15:34 +0000</pubDate>
+      <sparkle:version>202612090012</sparkle:version>
+      <sparkle:shortVersionString>2.2.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description sparkle:format="markdown"><![CDATA[The update button stays until you act on it.
+
+- When Kanif finds a new version, by its daily check or with Check Now, the dot on the menu bar icon and the "Update to …" button stay until you install it or skip it. Later keeps them.
+]]></description>
+      <enclosure url="https://github.com/Lautobus/Kanif/releases/download/v2.2.1/Kanif-2.2.1.dmg" length="67435482" type="application/octet-stream" sparkle:edSignature="/IRcI8xZsbzx3uV/20LzptgAXs1aY45OYegSlusLa15+xI3L/OtnSOetWwyKfd38scuZpxsMDxWbSEUQdq8cCA=="/>
+    </item>
+    <item>
       <title>Kanif 2.2.0</title>
       <pubDate>Tue, 08 Dec 2026 23:02:26 +0000</pubDate>
       <sparkle:version>202612082359</sparkle:version>
