@@ -38,7 +38,7 @@ Notarization requires the hardened runtime on every executable. yt-dlp, a packag
 
 ## Updates and releases
 
-Kanif updates itself with [Sparkle](https://sparkle-project.org) (`Sources/Kanif/Updates.swift`). Once a day it reads **https://kanif.tools/appcast.xml**, the list of versions that `scripts/release.sh` writes into the site (`site/public/appcast.xml`). A newer version shows as a dot on the menu bar icon and an "Update to …" button left of the gear, never as a window in the middle of work. A click opens Sparkle's window with the release notes, then Install and Relaunch. Nothing installs without that click. The settings have the daily check (on by default) and Check Now. Only Kanif checks; the tool apps run the same executable but never start the updater.
+Kanif updates itself with [Sparkle](https://sparkle-project.org) (`Sources/Kanif/Updates.swift`). Once a day it reads **https://kanif.tools/appcast.xml**, the list of versions that `scripts/release.sh` writes into the site (`site/public/appcast.xml`). A newer version shows as a dot on the menu bar icon and an "Update to …" button left of the gear, never as a window in the middle of work. A click opens Sparkle's window with the release notes, then Install and Relaunch. Whether the daily check or Check Now found it, the dot and the button stay until the version is installed or skipped: Later keeps them. Any check, Check Now included, starts the 24 hours again, so a published version reaches a copy up to a day after that copy's last check. Nothing installs without that click. The settings have the daily check (on by default) and Check Now. Only Kanif checks; the tool apps run the same executable but never start the updater.
 
 ### The update key (once)
 

@@ -7,7 +7,9 @@ import SwiftUI
 /// never opens a window in the middle of work: it shows as a dot on the menu bar icon and an
 /// "Update to …" button in the panel ("gentle reminders"). A click there opens Sparkle's window with
 /// the release notes, then Install and Relaunch. Nothing installs without that click
-/// (`SUAllowsAutomaticUpdates` is off).
+/// (`SUAllowsAutomaticUpdates` is off). The dot and the button say one fact: a newer version is
+/// known, neither installed nor skipped. Whatever check found it (the daily one or Check Now), they
+/// stay until Install (Kanif relaunches as the new version) or Skip, or a check finds nothing newer.
 ///
 /// Every update is checked against Kanif's public key (`SUPublicEDKey`): Sparkle refuses a file
 /// that wasn't signed with the matching private key, kept in the keychain of the Mac that makes the
@@ -16,7 +18,7 @@ import SwiftUI
 /// Only the menu bar app checks: the tool apps run the same executable but never create this.
 @MainActor
 final class Updates: NSObject, ObservableObject {
-    /// The version a scheduled check found and that hasn't been looked at yet: the dot and the button.
+    /// The newer version known, neither installed nor skipped: the dot and the button.
     @Published private(set) var available: String?
     /// Last time Kanif asked the website, for the settings.
     @Published private(set) var lastCheck: Date?
@@ -66,6 +68,19 @@ extension Updates: SPUUpdaterDelegate {
     nonisolated func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         MainActor.assumeIsolated { lastCheck = updater.lastUpdateCheckDate }
     }
+
+    /// Skip: Sparkle won't offer that version again, so the dot goes. Later: it stays. Install:
+    /// Kanif relaunches as the new version.
+    nonisolated func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice,
+                             forUpdate updateItem: SUAppcastItem, state: SPUUserUpdateState) {
+        guard choice == .skip else { return }
+        MainActor.assumeIsolated { setAvailable(nil) }
+    }
+
+    /// Nothing newer on the website (or only a skipped version): no dot.
+    nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        MainActor.assumeIsolated { setAvailable(nil) }
+    }
 }
 
 extension Updates: SPUStandardUserDriverDelegate {
@@ -76,20 +91,11 @@ extension Updates: SPUStandardUserDriverDelegate {
         false
     }
 
+    /// Any check that found a newer version: the daily one (Kanif shows it, no window) or Check Now
+    /// (Sparkle's window shows it too).
     nonisolated func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
-        // A check asked for by hand shows Sparkle's window straight away: no dot then.
-        guard !handleShowingUpdate else { return }
         let version = update.displayVersionString
         MainActor.assumeIsolated { setAvailable(version) }
-    }
-
-    /// The window is in front, or the update was installed, put off or skipped: the dot goes.
-    nonisolated func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
-        MainActor.assumeIsolated { setAvailable(nil) }
-    }
-
-    nonisolated func standardUserDriverWillFinishUpdateSession() {
-        MainActor.assumeIsolated { setAvailable(nil) }
     }
 }
 
