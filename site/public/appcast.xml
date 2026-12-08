@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by scripts/release.sh from releases/*.md: edit those files, not this one.
+     Every installed Kanif reads this address once a day (see DEVELOPMENT.md, "Updates and releases"). -->
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Kanif</title>
+    <link>https://kanif.tools</link>
+    <description>New versions of Kanif.</description>
+    <language>en</language>
+    <item>
+      <title>Kanif 2.1.0</title>
+      <pubDate>Tue, 08 Dec 2026 11:37:08 +0000</pubDate>
+      <sparkle:version>202612081234</sparkle:version>
+      <sparkle:shortVersionString>2.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description sparkle:format="markdown"><![CDATA[Kanif now keeps itself up to date.
+
+- Once a day, Kanif looks for a new version on kanif.tools. When there is one, a dot appears on the menu bar icon and an "Update to …" button in the panel. A click shows what's new, then installs and relaunches Kanif. Nothing installs without that click.
+- In the settings: the daily check (on by default) and Check Now.
+- Updates are signed: Kanif installs only what was published for it.
+
+Coming from 2.0.0 or 2.0.1, install this version by hand once. The next ones come by themselves.
+]]></description>
+      <enclosure url="https://github.com/Lautobus/Kanif/releases/download/v2.1.0/Kanif-2.1.0.dmg" length="67407273" type="application/octet-stream" sparkle:edSignature="fh+BKup8NNpCzgCJAuGPaSnREmWk42Hw2ySKejAsv+YKML9N9bIyscpKT3mL2sMvGNqoR2iJ/k6vENIkH4R8Bw=="/>
+    </item>
+  </channel>
+</rss>
