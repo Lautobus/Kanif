@@ -45,6 +45,10 @@ private struct GeneralSettings: View {
                        detail: "Videos go to Convert Video, images to Convert Image, links to Download Video.") {
                 Toggle("Drop files on the menu bar icon", isOn: $model.menuBarDrop).toggleStyle(.switch).controlSize(.small)
             }
+            if let updates = model.updates {
+                RowDivider()
+                UpdateSettings(updates: updates)
+            }
             RowDivider()
             SettingRow("Screen recording",
                        detail: model.canRecordScreen

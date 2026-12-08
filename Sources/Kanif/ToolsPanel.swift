@@ -55,6 +55,9 @@ struct ToolsPanel: View {
         HStack {
             Text("Kanif").font(.system(size: 13, weight: .semibold))
             Spacer()
+            if let version = model.availableUpdate {
+                UpdatePill(version: version) { model.updates?.checkNow() }
+            }
             GearToggle(help: model.showingSettings ? "Back to the tools" : "Settings (⌘,)") {
                 if model.showingSettings { model.closeSettings() } else { model.openSettings() }
             }

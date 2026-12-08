@@ -26,6 +26,10 @@ enum Entry {
             KanifAppIcon.render(to: path)
             return
         }
+        if let path = value(after: "--render-menu-bar-icon") {
+            KanifGlyph.renderMenuBarIcons(to: path)
+            return
+        }
         if let path = value(after: "--snapshot-hud") {
             RecordingHUDView.render(to: path)
             return
@@ -60,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let panelFit = WindowFit()
     private var menuBarDrop: MenuBarDrop?
     private var panelSnapshotWindow: NSWindow?
+    private var updates: Updates!
 
     /// Set by the panel's "Quit Kanif": any other quit (⌘Q, the Dock) only closes the Color Picker.
     private static var quitting = false
@@ -86,6 +91,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let wasShown = popover.isShown
         if !wasShown { showPanel() }
         model.openSettings(animated: wasShown) // a panel that just opened shows them at once
+    }
+
+    /// Kanif › Check for Updates…
+    @objc func checkForUpdates(_ sender: Any?) {
+        updates.checkNow()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -116,6 +126,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.behavior = .transient
         popover.hasFullSizeContent = true // the head's gray reaches into the arrow
         panelFit.attach(popover)
+
+        // Updates: a new version puts a dot on the icon and a line in the panel (see Updates).
+        updates = Updates()
+        model.updates = updates
+        updates.availabilityChanged = { [weak self] version in
+            self?.model.availableUpdate = version
+            self?.statusItem.button?.image = KanifGlyph.menuBarImage(badged: version != nil)
+        }
 
         model.closePanel = { [weak self] in self?.popover.performClose(nil) }
         model.setMenuBarTitle = { [weak self] title in
@@ -160,6 +178,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let color = RGBColor(parsing: arguments[index + 1]) {
             let view = index + 2 < arguments.count ? arguments[index + 2] : nil
             ColorWindow.shared.demo(color, view: view, dark: arguments.contains("dark"))
+        }
+        // `--demo-update 2.1.0`: the panel and the icon as when a new version is waiting.
+        if let index = arguments.firstIndex(of: "--demo-update"), index + 1 < arguments.count {
+            model.availableUpdate = arguments[index + 1]
+            statusItem.button?.image = KanifGlyph.menuBarImage(badged: true)
         }
         if let index = arguments.firstIndex(of: "--open"), index + 1 < arguments.count,
            let tool = model.tools.first(where: { $0.id == arguments[index + 1] }) {

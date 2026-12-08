@@ -604,6 +604,8 @@ enum MainMenu {
 
         let app = NSMenu(title: "Kanif")
         app.addItem(withTitle: "About Kanif", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        // No target: the app delegate takes it.
+        app.addItem(withTitle: "Check for Updates…", action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "")
         app.addItem(.separator())
         // No target: the Color Picker takes it when in front, else the app delegate (the panel, on its settings).
         app.addItem(withTitle: "Settings…", action: #selector(ColorWindow.openSettings(_:)), keyEquivalent: ",")

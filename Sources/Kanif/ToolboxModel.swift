@@ -44,10 +44,14 @@ final class ToolboxModel: ObservableObject {
     @Published private(set) var hiddenIDs: Set<String>
     /// Screen Recording allowed (refreshed when the settings open).
     @Published private(set) var canRecordScreen = false
+    /// A newer Kanif that the daily check found and nobody has looked at yet (see Updates).
+    @Published var availableUpdate: String?
 
     let tools = ToolCatalog.all
     /// Set by AppDelegate.
     var closePanel: () -> Void = {}
+    /// Set by AppDelegate: only the menu bar app checks for updates.
+    var updates: Updates?
     var setMenuBarTitle: (NSAttributedString?) -> Void = { _ in }
     /// The app that was in front before the panel opened, to give it focus back.
     var previousApp: NSRunningApplication?

@@ -36,6 +36,53 @@ The Team ID is the 10 characters in parentheses in the certificate's name (`secu
 
 Notarization requires the hardened runtime on every executable. yt-dlp, a packaged Python that loads the libraries it unpacks at run time, needs one exception to it: `Resources/yt-dlp.entitlements`.
 
+## Updates and releases
+
+Kanif updates itself with [Sparkle](https://sparkle-project.org) (`Sources/Kanif/Updates.swift`). Once a day it reads **https://kanif.tools/appcast.xml**, the list of versions that `scripts/release.sh` writes into the site (`site/public/appcast.xml`). A newer version shows as a dot on the menu bar icon and an "Update to …" button left of the gear, never as a window in the middle of work. A click opens Sparkle's window with the release notes, then Install and Relaunch. Nothing installs without that click. The settings have the daily check (on by default) and Check Now. Only Kanif checks; the tool apps run the same executable but never start the updater.
+
+### The update key (once)
+
+Every update is signed with a private EdDSA key. Each Kanif carries the public half (`Resources/sparkle-public-key`, which `build.sh` writes into Info.plist) and refuses any file not signed with the private one. Without that file, a build doesn't check for updates.
+
+1. After a first `./build.sh` (Swift Package Manager downloads Sparkle and its tools), create the key:
+
+   ```bash
+   .build/artifacts/sparkle/Sparkle/bin/generate_keys
+   ```
+
+   The private key goes into the login keychain ("Private key for signing Sparkle updates"). The command prints the public key: save it alone in `Resources/sparkle-public-key` and commit that file.
+2. **Back up the private key.** `generate_keys -x sparkle-private-key` writes it to a file: keep it in a password manager, then delete the file. Lost, no update can reach the copies already installed: everyone would have to download Kanif again by hand. On another Mac: `generate_keys -f sparkle-private-key`.
+3. Never commit the private key.
+
+### Publish a version
+
+1. Put the new number in `VERSION`.
+2. Write what's new in `releases/<version>.md`, in Markdown, for the people who use Kanif. That file is the one source: Kanif's update window shows it, the GitHub release reuses it, and later the site.
+3. On `main`:
+
+   ```bash
+   ./scripts/release.sh
+   ```
+
+It builds and notarizes the .dmg (`make-dmg.sh`), signs it with the update key, writes the .dmg's size, signature and checksum at the top of the notes, and asks before publishing. Then it publishes the version and the .dmg on GitHub, and only once the .dmg is online, adds the version to `site/public/appcast.xml` and pushes it. The site rebuilds (GitHub › Actions › Site) and, within a day, every Kanif shows the button. `DRY_RUN=1` does everything but publishing. `scripts/releases.py` turns the notes into the appcast and the GitHub text.
+
+Someone on 2.0.0 or 2.0.1 installs 2.1.0 by hand once: those versions have no updater.
+
+### The address of the list
+
+Every installed Kanif has `https://kanif.tools/appcast.xml` written in it (`SUFeedURL` in `Resources/Info.plist`). Moving the site to another host only means changing the DNS of kanif.tools at OVH: nothing changes in Kanif. To change the address itself, first publish a version that carries the new one, and keep the old address served for a few months, for the copies not yet updated.
+
+### Try an update on this Mac
+
+To see the whole path (the button, the window, the install) without publishing anything:
+
+1. A throwaway key pair (a 32-byte seed, base64, in a file; its public half, base64, apart). Python's `cryptography` makes one in a few lines.
+2. An "old" copy: `SPARKLE_PUBLIC_KEY=<test public key> SPARKLE_FEED_URL=http://localhost:8765/appcast.xml INSTALL=0 ./build.sh`, then copy `build/Kanif.app` to a temporary folder. Add `NSAppTransportSecurity › NSAllowsLocalNetworking = YES` to its Info.plist (macOS refuses plain http otherwise) and sign it again (`codesign --force --sign "Developer ID Application: …" --options runtime --timestamp`). Its `CFBundleVersion` must be lower than the new one's: lower it the same way if both are built in the same minute.
+3. A "new" version: raise `VERSION`, write its notes, put the test public key in `Resources/sparkle-public-key`, then `DRY_RUN=1 NOTARIZE=0 SPARKLE_KEY_FILE=<test private key> SPARKLE_PUBLIC_KEY=… SPARKLE_FEED_URL=… ./scripts/release.sh`.
+4. Serve `site/public/appcast.xml` (its enclosure pointing to `http://localhost:8765/Kanif-<version>.dmg`) and the .dmg from one folder: `python3 -m http.server 8765 --bind localhost`.
+5. Make a check due, then open the old copy: `defaults write com.lautobus.kanif SUHasLaunchedBefore -bool true; defaults write com.lautobus.kanif SULastCheckTime -date "2026-01-01 00:00:00 +0000"`. The dot and the button appear within seconds.
+6. Afterwards, put everything back: `VERSION`, the test notes, `Resources/sparkle-public-key`, `site/public/appcast.xml`, and the `SU…` preferences of `com.lautobus.kanif` (`defaults delete`).
+
 ## Tool apps
 
 The tools that need a window (Download Video, Convert Video, Convert Image) are small apps inside `Kanif.app/Contents/Helpers`: a Dock icon, ⌘Tab, menus, like any app. Their settings are in their window, like the panel's: the gear or Settings… (⌘,) replaces the list with the settings; the gear, ⌘, or a new file brings the list back. They run the same executable as Kanif, which reads the `KanifTool` key of their Info.plist. To add a tool app:

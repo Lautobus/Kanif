@@ -16,11 +16,61 @@ enum KanifGlyph {
     }
 
     /// Template image for the menu bar (macOS colors it for light or dark menu bars).
-    static var menuBarImage: NSImage {
-        let image = image(size: 18)
+    static var menuBarImage: NSImage { menuBarImage(badged: false) }
+
+    /// `badged`: a dot at the top right, cut out of the glyph with a thin gap, when a new version of
+    /// Kanif is waiting (see Updates). Same color as the glyph, like the rest of the menu bar.
+    static func menuBarImage(badged: Bool) -> NSImage {
+        let glyph = image(size: 18)
+        guard badged else {
+            glyph.isTemplate = true
+            glyph.accessibilityDescription = "Kanif"
+            return glyph
+        }
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            glyph.draw(in: rect)
+            let dot = CGRect(x: rect.maxX - 5.75, y: rect.maxY - 5.75, width: 5.75, height: 5.75)
+            NSGraphicsContext.current?.compositingOperation = .destinationOut
+            NSBezierPath(ovalIn: dot.insetBy(dx: -1.25, dy: -1.25)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+            return true
+        }
         image.isTemplate = true
-        image.accessibilityDescription = "Kanif"
+        image.accessibilityDescription = "Kanif, update available"
         return image
+    }
+
+    /// Developer aid (`--render-menu-bar-icon file.png`): the menu bar icon, without and with the
+    /// update dot, on a light and a dark menu bar, enlarged 6×.
+    static func renderMenuBarIcons(to path: String) {
+        let zoom: CGFloat = 6, cell: CGFloat = 30
+        let size = NSSize(width: cell * 2 * zoom, height: cell * 2 * zoom)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        let bars: [(NSColor, NSColor)] = [(NSColor(white: 0.93, alpha: 1), .black), (NSColor(white: 0.16, alpha: 1), .white)]
+        for (row, (background, ink)) in bars.enumerated() {
+            let y = size.height - CGFloat(row + 1) * cell * zoom
+            background.setFill()
+            NSRect(x: 0, y: y, width: size.width, height: cell * zoom).fill()
+            for (column, badged) in [false, true].enumerated() {
+                let icon = menuBarImage(badged: badged)
+                let frame = NSRect(x: (CGFloat(column) * cell + 6) * zoom, y: y + 6 * zoom, width: 18 * zoom, height: 18 * zoom)
+                let tinted = NSImage(size: frame.size, flipped: false) { rect in
+                    icon.draw(in: rect)
+                    ink.set()
+                    rect.fill(using: .sourceAtop)
+                    return true
+                }
+                tinted.draw(in: frame)
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
     // MARK: Drawing

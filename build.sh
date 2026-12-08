@@ -37,6 +37,21 @@ cp vendor/bin/yt-dlp.version "$STAGE/Contents/Resources/"
 cp Resources/AppIcon.icns "$STAGE/Contents/Resources/"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$STAGE/Contents/Info.plist"
 
+# Updates (Sparkle): the public key that every update must match, and the framework itself.
+# SPARKLE_PUBLIC_KEY="…" and SPARKLE_FEED_URL="…" override them, to try an update on this Mac
+# (DEVELOPMENT.md, "Updates and releases"). Without a key, this build doesn't check for updates.
+PUBLIC_KEY="${SPARKLE_PUBLIC_KEY:-$( [[ -f Resources/sparkle-public-key ]] && tr -d '[:space:]' < Resources/sparkle-public-key )}"
+if [[ -n "$PUBLIC_KEY" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey $PUBLIC_KEY" "$STAGE/Contents/Info.plist"
+else
+  echo "   ⚠️  No Resources/sparkle-public-key: this build won't check for updates."
+  /usr/libexec/PlistBuddy -c "Delete :SUPublicEDKey" "$STAGE/Contents/Info.plist"
+fi
+[[ -n "${SPARKLE_FEED_URL:-}" ]] && /usr/libexec/PlistBuddy -c "Set :SUFeedURL $SPARKLE_FEED_URL" "$STAGE/Contents/Info.plist"
+mkdir -p "$STAGE/Contents/Frameworks"
+ditto .build/release/Sparkle.framework "$STAGE/Contents/Frameworks/Sparkle.framework"
+cp .build/artifacts/sparkle/Sparkle/LICENSE "$STAGE/Contents/Resources/Sparkle-LICENSE.txt" # MIT: the notice travels with it
+
 # Names an app's icon after its content (AppIcon-<hash>.icns): a changed icon is a new file for
 # macOS and the Dock, which otherwise can keep showing an old picture from their caches.
 name_icon_by_content() {
@@ -109,6 +124,12 @@ SIGN_FLAGS=(--force --sign "$SIGN" --options runtime)
 # notarization requires it. yt-dlp, a packaged Python that loads the libraries it unpacks at run
 # time, gets one exception (Resources/yt-dlp.entitlements). Inner parts first, then the app. The
 # keychain asks at most once per call, and never again once Always Allow has been chosen.
+# Sparkle's own programs, inner ones first (as its documentation says: no --deep).
+SPARKLE="$STAGE/Contents/Frameworks/Sparkle.framework/Versions/B"
+codesign "${SIGN_FLAGS[@]}" "$SPARKLE/XPCServices/Installer.xpc"
+codesign "${SIGN_FLAGS[@]}" --preserve-metadata=entitlements "$SPARKLE/XPCServices/Downloader.xpc"
+codesign "${SIGN_FLAGS[@]}" "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app"
+codesign "${SIGN_FLAGS[@]}" "$STAGE/Contents/Frameworks/Sparkle.framework"
 YTDLP_SIGN=()
 OTHER_SIGN=()
 for item in "${TO_SIGN[@]}"; do

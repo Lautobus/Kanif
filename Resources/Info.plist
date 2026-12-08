@@ -27,5 +27,22 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- Updates (Sparkle, see Sources/Kanif/Updates.swift). The list of versions on the website:
+         every installed Kanif reads this address, so moving it follows DEVELOPMENT.md, "Updates and releases". -->
+    <key>SUFeedURL</key>
+    <string>https://kanif.tools/appcast.xml</string>
+    <!-- Filled by build.sh from Resources/sparkle-public-key. -->
+    <key>SUPublicEDKey</key>
+    <string>__SPARKLE_PUBLIC_KEY__</string>
+    <!-- Checks once a day from the start, without asking first; never installs on its own. -->
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
+    <key>SUAllowsAutomaticUpdates</key>
+    <false/>
+    <!-- The download's signature is checked before it is even unpacked. -->
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
 </dict>
 </plist>
