@@ -1,5 +1,11 @@
 # Builds the website (site/) and publishes it on GitHub Pages, on every push to main that
 # changes the site or the version. See site/README.md.
+#
+# Two jobs, the layout actions/deploy-pages asks for: one builds and uploads the site, the next
+# deploys it. In a single job, the deploy looked the site up less than a second after its upload,
+# and GitHub didn't always list it yet ("No artifacts named github-pages were found"). Apart, a
+# failed deploy can also be re-run alone, on the build already uploaded: re-running the single job
+# uploaded the site a second time ("Multiple artifacts named github-pages").
 name: Site
 on:
   push:
@@ -12,11 +18,8 @@ permissions:
   id-token: write
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -29,5 +32,12 @@ jobs:
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with: { path: site/dist }
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
