@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = ToolboxModel()
     private let panelFit = WindowFit()
     private var menuBarDrop: MenuBarDrop?
+    private var updateDot: MenuBarUpdateDot?
     private var panelSnapshotWindow: NSWindow?
     private var updates: Updates!
 
@@ -118,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             menuBarDrop = MenuBarDrop(button: button, model: model)
+            updateDot = MenuBarUpdateDot(on: button)
         }
 
         // The popover takes the panel's own size, through WindowFit (just before each opening, see
@@ -141,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.updates = updates
         updates.availabilityChanged = { [weak self] version in
             self?.model.availableUpdate = version
-            self?.statusItem.button?.image = KanifGlyph.menuBarImage(badged: version != nil)
+            self?.updateDot?.isShown = version != nil
         }
 
         model.closePanel = { [weak self] in self?.popover.performClose(nil) }
@@ -196,7 +198,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `--demo-update 2.1.0`: the panel and the icon as when a new version is waiting.
         if let index = arguments.firstIndex(of: "--demo-update"), index + 1 < arguments.count {
             model.availableUpdate = arguments[index + 1]
-            statusItem.button?.image = KanifGlyph.menuBarImage(badged: true)
+            updateDot?.isShown = true
+        }
+        // `--snapshot-menu-bar file.png`: the menu bar icon as its button draws it, then beside a
+        // recording time (`file-time.png`), then Kanif quits. With `--demo-update`, the dot's place.
+        if let index = arguments.firstIndex(of: "--snapshot-menu-bar"), index + 1 < arguments.count {
+            let path = arguments[index + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self, let button = self.statusItem.button else { return }
+                KanifGlyph.snapshot(button, to: path)
+                self.model.showMenuBarText("0:42")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    KanifGlyph.snapshot(button, to: path.replacingOccurrences(of: ".png", with: "-time.png"))
+                    NSApp.terminate(nil)
+                }
+            }
         }
         if let index = arguments.firstIndex(of: "--open"), index + 1 < arguments.count,
            let tool = model.tools.first(where: { $0.id == arguments[index + 1] }) {

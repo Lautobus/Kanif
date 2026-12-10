@@ -18,8 +18,13 @@ enum KanifGlyph {
     /// Template image for the menu bar (macOS colors it for light or dark menu bars).
     static var menuBarImage: NSImage { menuBarImage(badged: false) }
 
-    /// `badged`: a dot at the top right, cut out of the glyph with a thin gap, when a new version of
-    /// Kanif is waiting (see Updates). Same color as the glyph, like the rest of the menu bar.
+    /// Where the update dot sits on the 18-point menu bar icon: its top right corner (origin at the
+    /// bottom left).
+    static let updateDot = CGRect(x: 12.25, y: 12.25, width: 5.75, height: 5.75)
+
+    /// `badged`: a new version of Kanif is waiting (see Updates). The glyph keeps a thin gap where
+    /// the update dot goes; the dot itself is `MenuBarUpdateDot`, in red, over the icon. The image
+    /// stays a template either way, so macOS still colors the knife for light and dark menu bars.
     static func menuBarImage(badged: Bool) -> NSImage {
         let glyph = image(size: 18)
         guard badged else {
@@ -29,12 +34,8 @@ enum KanifGlyph {
         }
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
             glyph.draw(in: rect)
-            let dot = CGRect(x: rect.maxX - 5.75, y: rect.maxY - 5.75, width: 5.75, height: 5.75)
             NSGraphicsContext.current?.compositingOperation = .destinationOut
-            NSBezierPath(ovalIn: dot.insetBy(dx: -1.25, dy: -1.25)).fill()
-            NSGraphicsContext.current?.compositingOperation = .sourceOver
-            NSColor.black.setFill()
-            NSBezierPath(ovalIn: dot).fill()
+            NSBezierPath(ovalIn: updateDot.insetBy(dx: -1.25, dy: -1.25)).fill()
             return true
         }
         image.isTemplate = true
@@ -67,10 +68,39 @@ enum KanifGlyph {
                     return true
                 }
                 tinted.draw(in: frame)
+                if badged {
+                    NSAppearance(named: row == 0 ? .aqua : .darkAqua)?.performAsCurrentDrawingAppearance {
+                        MenuBarUpdateDot.color.setFill()
+                        NSBezierPath(ovalIn: NSRect(x: frame.minX + updateDot.minX * zoom, y: frame.minY + updateDot.minY * zoom,
+                                                    width: updateDot.width * zoom, height: updateDot.height * zoom)).fill()
+                    }
+                }
             }
         }
         NSGraphicsContext.restoreGraphicsState()
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// Developer aid (`--snapshot-menu-bar`): a view as it draws itself (the status item's button,
+    /// with the update dot), on a mid gray, enlarged 6×.
+    static func snapshot(_ view: NSView, to path: String) {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let drawn = NSImage(size: view.bounds.size)
+        drawn.addRepresentation(rep)
+        let zoom: CGFloat = 6
+        let size = NSSize(width: view.bounds.width * zoom, height: view.bounds.height * zoom)
+        guard let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: out)
+        NSGraphicsContext.current?.imageInterpolation = .none
+        NSColor(white: 0.5, alpha: 1).setFill()
+        NSRect(origin: .zero, size: size).fill()
+        drawn.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        try? out.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
     // MARK: Drawing
@@ -197,4 +227,53 @@ enum KanifAppIcon {
         NSGraphicsContext.restoreGraphicsState()
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
+}
+
+/// The update dot, in the system red of the Dock's badges, over the menu bar icon. A view of its own
+/// on the status item's button: inside the icon it would be a template like the knife, so one color
+/// with it. It follows the icon when the button changes width (the recording time beside it).
+final class MenuBarUpdateDot: NSView {
+    static let color = NSColor.systemRed
+    private weak var button: NSStatusBarButton?
+
+    init(on button: NSStatusBarButton) {
+        self.button = button
+        super.init(frame: .zero)
+        isHidden = true
+        button.addSubview(self)
+        button.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(place), name: NSView.frameDidChangeNotification,
+                                               object: button)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// Shows or hides the dot, with the icon's gap around it.
+    var isShown: Bool {
+        get { !isHidden }
+        set {
+            button?.image = KanifGlyph.menuBarImage(badged: newValue)
+            isHidden = !newValue
+            place()
+        }
+    }
+
+    /// Over the icon's corner, wherever the button draws it.
+    @objc private func place() {
+        guard let button, let cell = button.cell else { return }
+        let area = cell.imageRect(forBounds: button.bounds)
+        let scale = min(1, area.width / 18, area.height / 18)
+        let icon = CGRect(x: area.midX - 9 * scale, y: area.midY - 9 * scale, width: 18 * scale, height: 18 * scale)
+        let dot = KanifGlyph.updateDot
+        let y = button.isFlipped ? icon.minY + (18 - dot.maxY) * scale : icon.minY + dot.minY * scale
+        frame = CGRect(x: icon.minX + dot.minX * scale, y: y, width: dot.width * scale, height: dot.height * scale)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Self.color.setFill()
+        NSBezierPath(ovalIn: bounds).fill()
+    }
+
+    /// Clicks and drops go to the button underneath.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
