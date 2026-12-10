@@ -2,10 +2,12 @@ import AppKit
 import CoreGraphics
 import Vision
 
-/// Screenshots and recordings go through macOS's own `screencapture`, launched by this app (so this
-/// app's Screen Recording permission covers it). `-u` hands the result to macOS's floating thumbnail:
-/// click it to annotate or crop a picture, or trim a video, exactly like after ⇧⌘4 / ⇧⌘5. The file
-/// lands where macOS saves screenshots.
+/// Every area, window and pixel is chosen with Kanif's selector (ZoneSelector), on the frozen screen.
+/// An area's picture is that frozen screen, cropped, and goes to macOS's floating thumbnail
+/// (ScreenshotUI) or the clipboard. Windows, screens and recordings go through macOS's own
+/// `screencapture`, launched by this app (so this app's Screen Recording permission covers it); `-u`
+/// hands the result to the same thumbnail. Click it to annotate or crop a picture, or trim a video,
+/// exactly like after ⇧⌘4 / ⇧⌘5. The file lands where macOS saves screenshots.
 @MainActor
 enum Capture {
     static let screencapture = "/usr/sbin/screencapture"
@@ -31,23 +33,35 @@ enum Capture {
         guard hasPermission(m) else { return }
         m.closePanel()
         try? await Task.sleep(for: .milliseconds(180))
-        let rect = await ZoneSelector.shared.select(action: toClipboard ? "copy" : "capture")
+        let shot = await ZoneSelector.shared.select(toClipboard ? .copy : .capture)
         m.reactivatePreviousApp()
-        guard let rect else { return }
-        try? await Task.sleep(for: .milliseconds(120)) // let the overlay disappear
+        guard let shot else { return }
+        guard let image = shot.image else {
+            // The screen couldn't be frozen: macOS takes the area as it is now.
+            try? await Task.sleep(for: .milliseconds(120)) // let the overlay disappear
+            await Shell.run(screencapture, (toClipboard ? ["-c"] : ["-u"]) + ["-R", rectArgument(shot.rect)] + (toClipboard ? [] : [ignoredFile]))
+            return
+        }
+        ScreenshotUI.playShutter()
         if toClipboard {
-            await Shell.run(screencapture, ["-c", "-R", rectArgument(rect)])
+            ScreenshotUI.copy(image, scale: shot.scale)
         } else {
-            await Shell.run(screencapture, ["-u", "-R", rectArgument(rect), ignoredFile])
+            ScreenshotUI.show(image, scale: shot.scale, folder: m.captureFolderURL)
         }
     }
 
+    /// The window itself (`-l`), with its shadow unless macOS's settings say otherwise, even where
+    /// another window covers it.
     static func window(_ m: ToolboxModel, toClipboard: Bool = false) async {
         guard hasPermission(m) else { return }
         m.closePanel()
+        try? await Task.sleep(for: .milliseconds(180))
+        let chosen = await ZoneSelector.shared.selectWindow(toClipboard ? .copy : .capture)
         m.reactivatePreviousApp()
-        try? await Task.sleep(for: .milliseconds(200))
-        await Shell.run(screencapture, toClipboard ? ["-c", "-i", "-w"] : ["-u", "-i", "-w", ignoredFile])
+        guard let chosen else { return }
+        try? await Task.sleep(for: .milliseconds(120))
+        let window = ["-l", "\(chosen.windowID)"]
+        await Shell.run(screencapture, toClipboard ? ["-c"] + window : ["-u"] + window + [ignoredFile])
     }
 
     static func fullScreen(_ m: ToolboxModel, toClipboard: Bool = false) async {
@@ -65,14 +79,20 @@ enum Capture {
         guard hasPermission(m) else { return }
         m.closePanel()
         try? await Task.sleep(for: .milliseconds(180))
-        let rect = await ZoneSelector.shared.select(action: "copy its text")
+        let shot = await ZoneSelector.shared.select(.copyText)
         m.reactivatePreviousApp()
-        guard let rect else { return }
-        try? await Task.sleep(for: .milliseconds(120))
-        let file = URL(fileURLWithPath: NSTemporaryDirectory() + "kanif-text.png")
-        await Shell.run(screencapture, ["-x", "-R", rectArgument(rect), file.path])
-        let text = await recognizeText(in: file)
-        try? FileManager.default.removeItem(at: file)
+        guard let shot else { return }
+        let text: String?
+        if let image = shot.image {
+            text = await recognizeText { VNImageRequestHandler(cgImage: image) }
+        } else {
+            // The screen couldn't be frozen: macOS takes the area as it is now.
+            try? await Task.sleep(for: .milliseconds(120))
+            let file = URL(fileURLWithPath: NSTemporaryDirectory() + "kanif-text.png")
+            await Shell.run(screencapture, ["-x", "-R", rectArgument(shot.rect), file.path])
+            text = await recognizeText { VNImageRequestHandler(url: file) }
+            try? FileManager.default.removeItem(at: file)
+        }
         guard let text, !text.isEmpty else {
             ToastHUD.shared.show("No text found in this area")
             return
@@ -83,7 +103,7 @@ enum Capture {
         ToastHUD.shared.show("Text copied · \(text.count) characters" + (lines > 1 ? ", \(lines) lines" : ""))
     }
 
-    private static func recognizeText(in file: URL) async -> String? {
+    private static func recognizeText(_ handler: @escaping @Sendable () -> VNImageRequestHandler) async -> String? {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNRecognizeTextRequest()
@@ -91,7 +111,7 @@ enum Capture {
                 request.usesLanguageCorrection = true
                 request.automaticallyDetectsLanguage = true
                 do {
-                    try VNImageRequestHandler(url: file).perform([request])
+                    try handler().perform([request])
                     let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                     continuation.resume(returning: lines.joined(separator: "\n"))
                 } catch {
@@ -123,11 +143,11 @@ enum Capture {
         guard !m.isRecording, hasPermission(m) else { return }
         m.closePanel()
         try? await Task.sleep(for: .milliseconds(180))
-        let rect = await ZoneSelector.shared.select(action: "record")
+        let shot = await ZoneSelector.shared.select(.record)
         m.reactivatePreviousApp()
-        guard let rect else { return }
+        guard let shot else { return }
         try? await Task.sleep(for: .milliseconds(120))
-        startRecording(m, ["-R", rectArgument(rect)], zone: rect)
+        startRecording(m, ["-R", rectArgument(shot.rect)], zone: shot.rect)
     }
 
     /// The area of the window you click (it doesn't follow the window if it moves: screencapture
@@ -136,7 +156,7 @@ enum Capture {
         guard !m.isRecording, hasPermission(m) else { return }
         m.closePanel()
         try? await Task.sleep(for: .milliseconds(180))
-        guard let chosen = await ZoneSelector.shared.selectWindow(action: "record") else {
+        guard let chosen = await ZoneSelector.shared.selectWindow(.record) else {
             m.reactivatePreviousApp()
             return
         }

@@ -1,37 +1,73 @@
 import AppKit
 import ScreenCaptureKit
 
-/// Full-screen overlay to pick a rectangle precisely: the screen is frozen, a crosshair follows the
-/// pointer, and a loupe magnifies the pixels around it.
-/// First click locks the first corner, then the selection follows the pointer (no need to hold the
-/// button); the second click locks the other corner and confirms. Pressing and dragging also works.
-/// Arrow keys move the pointer by one point (Shift: 10); Return acts like a click. Esc cancels.
-/// In pick mode (Color Picker), a single click picks the color of the pixel under the crosshair.
-/// In window mode, the window under the pointer lights up and a click chooses it.
+/// What an area selection gives back.
+struct ZoneShot {
+    /// Global points, top-left origin (what `screencapture -R` expects).
+    let rect: CGRect
+    /// The frozen screen inside the area, in pixels; nil when the screen couldn't be frozen.
+    let image: CGImage?
+    /// Pixels per point of the screen the area is on.
+    let scale: CGFloat
+}
+
+/// What a click on the chosen area (or window) does: its verb in the hints, its pictogram on it.
+enum ZoneAction {
+    case capture, copy, record, copyText
+
+    var verb: String {
+        switch self {
+        case .capture: "capture"
+        case .copy: "copy"
+        case .record: "record"
+        case .copyText: "copy its text"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .capture: "camera.fill"
+        case .copy: "doc.on.clipboard.fill"
+        case .record: "record.circle"
+        case .copyText: "text.viewfinder"
+        }
+    }
+}
+
+/// Full-screen overlay to pick an area, a window or a pixel precisely. The screen is frozen when it
+/// opens, a crosshair follows the pointer and a loupe magnifies the pixels around it; the result is
+/// taken from that frozen screen, so you get exactly what you aimed at.
+/// Area: drag across it, or click one corner then the other. The area then stays on screen: its
+/// handles resize it, dragging inside moves it, and a click inside (or Return) confirms. Pressing
+/// outside starts another area. Arrow keys move the pointer by one point (Shift: 10); Return acts
+/// like a click. Esc cancels.
+/// Pick mode (Color Picker): a single click picks the color of the pixel under the crosshair.
+/// Window mode: the window under the pointer lights up and a click chooses it.
 @MainActor
 final class ZoneSelector {
     static let shared = ZoneSelector()
 
     enum Mode { case zone, pick, window }
 
-    /// A window on screen when the selector opened: its frame (global AppKit points) and its app.
+    /// A window on screen when the selector opened: its frame (global AppKit points), id and app.
     struct ScreenWindow {
         let frame: NSRect
+        let windowID: CGWindowID
         let ownerPID: pid_t
         let ownerName: String
     }
 
     private var windows: [SelectionWindow] = []
-    private var zoneContinuation: CheckedContinuation<CGRect?, Never>?
+    private var zoneContinuation: CheckedContinuation<ZoneShot?, Never>?
     private var pickContinuation: CheckedContinuation<NSColor?, Never>?
+    private var windowContinuation: CheckedContinuation<ScreenWindow?, Never>?
     private(set) var mode: Mode = .zone
     /// Pointer position set by the arrow keys, until the mouse really moves.
     var pointerOverride: NSPoint?
-    /// Verb shown in the hints: "capture", "copy", "record"…
-    private(set) var action = "capture"
+    /// What a click on the area or the window does.
+    private(set) var action: ZoneAction = .capture
     /// Window mode: the windows on screen, front to back, and the one under the pointer.
     private(set) var screenWindows: [ScreenWindow] = []
-    private var windowContinuation: CheckedContinuation<ScreenWindow?, Never>?
     var hoveredWindow: ScreenWindow? {
         let p = pointer
         return screenWindows.first { NSMouseInRect(p, $0.frame, false) }
@@ -39,23 +75,23 @@ final class ZoneSelector {
 
     var pointer: NSPoint { pointerOverride ?? NSEvent.mouseLocation }
     private var isActive: Bool { zoneContinuation != nil || pickContinuation != nil || windowContinuation != nil }
+    private var overlays: [SelectionOverlay] { windows.map(\.overlay) }
 
-    /// The chosen rectangle in global points with a top-left origin (what `screencapture -R` expects),
-    /// or nil if cancelled.
-    func select(action: String = "capture") async -> CGRect? {
+    /// The chosen area, or nil if cancelled.
+    func select(_ action: ZoneAction) async -> ZoneShot? {
         guard !isActive else { return nil }
         self.action = action
         mode = .zone
         let shots = await Self.captureScreens()
-        return await withCheckedContinuation { (continuation: CheckedContinuation<CGRect?, Never>) in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<ZoneShot?, Never>) in
             zoneContinuation = continuation
             present(shots)
         }
     }
 
-    /// The window the user clicks (its frame in global points, top-left origin, for
-    /// `screencapture -R`, and its app), or nil if cancelled.
-    func selectWindow(action: String) async -> (rect: CGRect, app: pid_t)? {
+    /// The window the user clicks: its frame in global points, top-left origin (for
+    /// `screencapture -R`), its id (for `screencapture -l`) and its app; nil if cancelled.
+    func selectWindow(_ action: ZoneAction) async -> (rect: CGRect, windowID: CGWindowID, app: pid_t)? {
         guard !isActive else { return nil }
         self.action = action
         mode = .window
@@ -68,31 +104,8 @@ final class ZoneSelector {
         screenWindows = []
         guard let chosen, let primary = NSScreen.screens.first else { return nil }
         let f = chosen.frame
-        return (CGRect(x: f.minX, y: primary.frame.maxY - f.maxY, width: f.width, height: f.height).integral, chosen.ownerPID)
-    }
-
-    func finishWindow(_ chosen: ScreenWindow?) {
-        close()
-        let continuation = windowContinuation
-        windowContinuation = nil
-        continuation?.resume(returning: chosen)
-    }
-
-    /// Ordinary app windows on screen, front to back (no menu bar, Dock, desktop or Kanif's own).
-    private static func windowsOnScreen() -> [ScreenWindow] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
-              let primary = NSScreen.screens.first else { return [] }
-        let me = ProcessInfo.processInfo.processIdentifier
-        return list.compactMap { info in
-            guard (info[kCGWindowLayer as String] as? Int) == 0,
-                  let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != me,
-                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
-                  let cg = CGRect(dictionaryRepresentation: bounds as CFDictionary),
-                  cg.width >= 40, cg.height >= 40 else { return nil }
-            let frame = NSRect(x: cg.minX, y: primary.frame.maxY - cg.maxY, width: cg.width, height: cg.height)
-            return ScreenWindow(frame: frame, ownerPID: pid, ownerName: info[kCGWindowOwnerName as String] as? String ?? "")
-        }
+        return (CGRect(x: f.minX, y: primary.frame.maxY - f.maxY, width: f.width, height: f.height).integral,
+                chosen.windowID, chosen.ownerPID)
     }
 
     /// The color (sRGB) of the pixel the user clicks, or nil if cancelled.
@@ -106,6 +119,54 @@ final class ZoneSelector {
         }
     }
 
+    // MARK: Ending
+
+    /// `rect` in global AppKit points (bottom-left origin); `image` is the frozen screen inside it.
+    func finishZone(_ rect: NSRect, image: CGImage?, scale: CGFloat) {
+        close()
+        guard let continuation = zoneContinuation else { return }
+        zoneContinuation = nil
+        guard let primary = NSScreen.screens.first else {
+            continuation.resume(returning: nil)
+            return
+        }
+        let flipped = CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+        continuation.resume(returning: ZoneShot(rect: flipped.integral, image: image, scale: scale))
+    }
+
+    func finishWindow(_ chosen: ScreenWindow?) {
+        close()
+        let continuation = windowContinuation
+        windowContinuation = nil
+        continuation?.resume(returning: chosen)
+    }
+
+    func finishPick(_ color: NSColor?) {
+        close()
+        let continuation = pickContinuation
+        pickContinuation = nil
+        continuation?.resume(returning: color)
+    }
+
+    /// Esc, in any mode.
+    func cancel() {
+        close()
+        if let continuation = zoneContinuation {
+            zoneContinuation = nil
+            continuation.resume(returning: nil)
+        }
+        if let continuation = pickContinuation {
+            pickContinuation = nil
+            continuation.resume(returning: nil)
+        }
+        if let continuation = windowContinuation {
+            windowContinuation = nil
+            continuation.resume(returning: nil)
+        }
+    }
+
+    // MARK: Overlays
+
     private func present(_ shots: [CGDirectDisplayID: CGImage]) {
         for screen in NSScreen.screens {
             windows.append(SelectionWindow(screen: screen, image: shots[screen.displayID], selector: self))
@@ -117,6 +178,7 @@ final class ZoneSelector {
         start?.makeKey()
         start?.makeFirstResponder(start?.overlay)
         NSCursor.crosshair.set()
+        overlays.forEach { $0.pointerMoved() } // a window already under the pointer lights up
         refresh()
     }
 
@@ -127,41 +189,21 @@ final class ZoneSelector {
         NSCursor.arrow.set()
     }
 
-    func refresh() { windows.forEach { $0.overlay.needsDisplay = true } }
+    func refresh() { overlays.forEach { $0.needsDisplay = true } }
 
-    /// `rect` in global AppKit points (bottom-left origin). nil cancels (in any mode).
-    func finish(_ rect: NSRect?) {
-        if windowContinuation != nil {
-            finishWindow(nil)
-            return
-        }
-        close()
-        if let pick = pickContinuation {
-            pickContinuation = nil
-            pick.resume(returning: nil)
-            return
-        }
-        guard let continuation = zoneContinuation else { return }
-        zoneContinuation = nil
-        guard let rect, let primary = NSScreen.screens.first else {
-            continuation.resume(returning: nil)
-            return
-        }
-        let flipped = CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
-        continuation.resume(returning: flipped.integral)
+    /// An area was started on one screen: the other screens drop theirs.
+    func areaStarted(in overlay: SelectionOverlay) {
+        overlays.filter { $0 !== overlay }.forEach { $0.reset() }
     }
 
-    func finishPick(_ color: NSColor?) {
-        close()
-        let continuation = pickContinuation
-        pickContinuation = nil
-        continuation?.resume(returning: color)
-    }
-
-    static func hex(_ color: NSColor) -> String {
-        let c = color.usingColorSpace(.sRGB) ?? color
-        func byte(_ v: CGFloat) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
-        return String(format: "#%02X%02X%02X", byte(c.redComponent), byte(c.greenComponent), byte(c.blueComponent))
+    /// Keys go to the screen that holds an area, else to the one under the pointer (the key window
+    /// is the screen where the selector opened, not always the one in use).
+    func handleKey(_ event: NSEvent, from overlay: SelectionOverlay) {
+        let p = pointer
+        let target = overlays.first { $0.hasArea }
+            ?? overlays.first { NSMouseInRect(p, $0.screenFrame, false) }
+            ?? overlay
+        target.handleKey(event)
     }
 
     /// Moves the real pointer by whole points, for precise aiming with the loupe.
@@ -176,27 +218,90 @@ final class ZoneSelector {
         pointerOverride = next
         CGWarpMouseCursorPosition(CGPoint(x: next.x, y: primary.frame.maxY - next.y))
         CGAssociateMouseAndMouseCursorPosition(1)
-        windows.forEach { $0.overlay.pointerMoved() }
+        overlays.forEach { $0.pointerMoved() }
         refresh()
     }
 
+    static func hex(_ color: NSColor) -> String {
+        let c = color.usingColorSpace(.sRGB) ?? color
+        func byte(_ v: CGFloat) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", byte(c.redComponent), byte(c.greenComponent), byte(c.blueComponent))
+    }
+
+    // MARK: Screen
+
+    /// Ordinary app windows on screen, front to back (no menu bar, Dock, desktop or Kanif's own).
+    private static func windowsOnScreen() -> [ScreenWindow] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+              let primary = NSScreen.screens.first else { return [] }
+        let me = ProcessInfo.processInfo.processIdentifier
+        return list.compactMap { info in
+            guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != me,
+                  let number = info[kCGWindowNumber as String] as? Int,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let cg = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  cg.width >= 40, cg.height >= 40 else { return nil }
+            let frame = NSRect(x: cg.minX, y: primary.frame.maxY - cg.maxY, width: cg.width, height: cg.height)
+            return ScreenWindow(frame: frame, windowID: CGWindowID(number), ownerPID: pid,
+                                ownerName: info[kCGWindowOwnerName as String] as? String ?? "")
+        }
+    }
+
+    /// Freezes every display. The image keeps the screen's own pixels and colour profile (on a
+    /// MacBook's screen, "Color LCD"), so an area is the same file as macOS's ⇧⌘3 or ⇧⌘4 would
+    /// make, pixel for pixel. ScreenCaptureKit's `captureImage` hands back an image labelled sRGB
+    /// instead, so the raw buffer is taken, with the screen's profile attached to it.
     private static func captureScreens() async -> [CGDirectDisplayID: CGImage] {
         var shots: [CGDirectDisplayID: CGImage] = [:]
         guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else {
             return shots
         }
         for display in content.displays {
-            let scale = NSScreen.screens.first { $0.displayID == display.displayID }?.backingScaleFactor ?? 2
+            let screen = NSScreen.screens.first { $0.displayID == display.displayID }
+            let scale = screen?.backingScaleFactor ?? 2
             let config = SCStreamConfiguration()
             config.width = Int(CGFloat(display.width) * scale)
             config.height = Int(CGFloat(display.height) * scale)
+            config.pixelFormat = kCVPixelFormatType_32BGRA
             config.showsCursor = false
             let filter = SCContentFilter(display: display, excludingWindows: [])
-            if let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) {
+            if let sample = try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: config),
+               let image = frozenImage(sample) {
                 shots[display.displayID] = image
             }
         }
         return shots
+    }
+
+    /// The buffer's pixels as they are (8-bit BGRA, opaque: it is a screen), labelled with the
+    /// colour space ScreenCaptureKit gives the buffer: the screen's own, since none is asked for.
+    private static func frozenImage(_ sample: CMSampleBuffer) -> CGImage? {
+        guard let buffer = sample.imageBuffer,
+              CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+              let space = CVImageBufferGetColorSpace(buffer)?.takeUnretainedValue() else { return nil }
+
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let height = CVPixelBufferGetHeight(buffer), bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
+        // A copy: ScreenCaptureKit reuses its buffers.
+        guard let provider = CGDataProvider(data: Data(bytes: base, count: bytesPerRow * height) as CFData) else { return nil }
+        return CGImage(width: CVPixelBufferGetWidth(buffer), height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: bytesPerRow, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    // MARK: Developer aid
+
+    /// Sets the state a snapshot needs (see SelectionSnapshot), without opening anything.
+    func prepareSnapshot(mode: Mode, action: ZoneAction, pointer: NSPoint, windows: [ScreenWindow] = []) {
+        self.mode = mode
+        self.action = action
+        pointerOverride = pointer
+        screenWindows = windows
     }
 }
 
@@ -211,7 +316,7 @@ final class SelectionWindow: NSWindow {
 
     init(screen: NSScreen, image: CGImage?, selector: ZoneSelector) {
         let frame = screen.frame
-        overlay = SelectionOverlay(frame: NSRect(origin: .zero, size: frame.size), image: image,
+        overlay = SelectionOverlay(frame: NSRect(origin: .zero, size: frame.size), screenFrame: frame, image: image,
                                    scale: screen.backingScaleFactor, selector: selector)
         super.init(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         setFrame(frame, display: false)
@@ -244,24 +349,48 @@ final class SelectionWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
+/// One screen of the selector: the frozen screen's dimming, the area, the crosshair and the loupe.
 final class SelectionOverlay: NSView {
+    /// The screen this overlay covers, in global AppKit points.
+    let screenFrame: NSRect
     private let image: CGImage?
     private let scale: CGFloat
     private weak var selector: ZoneSelector?
-    /// Corners of the selection, in whole view points; both are included in the selection.
+
+    // Drawing an area: its corners, in whole view points, both included in the area.
     private var anchor: NSPoint?
     private var current: NSPoint?
-    /// First corner locked: the second one follows the pointer.
+    /// First corner locked by a plain click: the other one follows the pointer.
     private var following = false
-    /// The button went down for the second corner: confirm when it comes up.
+    /// The button went down for the second corner: the area is done when it comes up.
     private var confirmOnRelease = false
-    /// The first press was dragged (classic drag selection): confirm when it comes up.
+    /// The first press was dragged (classic drag selection): the area is done when it comes up.
     private var pressDragged = false
+
+    /// The area being adjusted, in whole view points (it covers the points from minX to maxX - 1).
+    private var area: NSRect?
+    private enum Drag {
+        case none
+        /// A handle, and the gap between the pointer and the edge it grabbed.
+        case handle(Handle, grab: CGVector)
+        /// Pressed inside the area: a click confirms, a drag moves it.
+        case inside(start: NSPoint, origin: NSPoint, moved: Bool)
+    }
+    private var drag: Drag = .none
+
+    /// The pointer is over the area (or, in window mode, over a window): it shows what a click does.
+    private var hot = HotState()
+    private var hoverTimer: Timer?
+    private var hoveredWindowID: CGWindowID?
 
     private let loupeDiameter: CGFloat = 132
     private let loupePoints: CGFloat = 15 // points shown across the loupe (odd: one is centered)
+    private let minimumSide: CGFloat = 3
 
-    init(frame: NSRect, image: CGImage?, scale: CGFloat, selector: ZoneSelector) {
+    var hasArea: Bool { area != nil || anchor != nil }
+
+    init(frame: NSRect, screenFrame: NSRect, image: CGImage?, scale: CGFloat, selector: ZoneSelector) {
+        self.screenFrame = screenFrame
         self.image = image
         self.scale = scale
         self.selector = selector
@@ -280,18 +409,36 @@ final class SelectionOverlay: NSView {
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
     }
 
-    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+    override func cursorUpdate(with event: NSEvent) { updateCursor() }
+
+    /// Drops the area (another screen started one).
+    func reset() {
+        anchor = nil
+        current = nil
+        following = false
+        confirmOnRelease = false
+        pressDragged = false
+        area = nil
+        drag = .none
+        setHot(false, animated: false)
+        needsDisplay = true
+    }
 
     // MARK: Geometry
 
     /// Pointer in this view, floored to whole points; nil when it is on another screen.
     private var localPointer: NSPoint? {
-        guard let window, let selector else { return nil }
+        guard let selector else { return nil }
         let global = selector.pointer
-        let frame = window.frame
+        let frame = screenFrame
         guard global.x >= frame.minX, global.x < frame.maxX, global.y >= frame.minY, global.y < frame.maxY else { return nil }
         return NSPoint(x: floor(global.x - frame.minX), y: floor(global.y - frame.minY))
+    }
+
+    /// Pointer in this view, not rounded (for hit tests on the handles).
+    private var exactPointer: NSPoint? {
+        guard let selector, NSMouseInRect(selector.pointer, screenFrame, false) else { return nil }
+        return NSPoint(x: selector.pointer.x - screenFrame.minX, y: selector.pointer.y - screenFrame.minY)
     }
 
     private func point(of event: NSEvent) -> NSPoint {
@@ -299,33 +446,89 @@ final class SelectionOverlay: NSView {
         return NSPoint(x: min(max(floor(p.x), 0), bounds.width - 1), y: min(max(floor(p.y), 0), bounds.height - 1))
     }
 
-    private var selection: NSRect? {
+    /// The area while it is being drawn.
+    private var drawnArea: NSRect? {
         guard let a = anchor, let c = current else { return nil }
         return NSRect(x: min(a.x, c.x), y: min(a.y, c.y), width: abs(a.x - c.x) + 1, height: abs(a.y - c.y) + 1)
+    }
+
+    enum Handle: CaseIterable {
+        case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
+
+        var movesLeft: Bool { self == .topLeft || self == .left || self == .bottomLeft }
+        var movesRight: Bool { self == .topRight || self == .right || self == .bottomRight }
+        var movesTop: Bool { self == .topLeft || self == .top || self == .topRight }
+        var movesBottom: Bool { self == .bottomLeft || self == .bottom || self == .bottomRight }
+        var isCorner: Bool { (movesLeft || movesRight) && (movesTop || movesBottom) }
+
+        /// Where the handle sits: on the outline, and the middle ones on the lines through the center
+        /// (all drawn on half points, see paintAreaFrame).
+        func position(in r: NSRect) -> NSPoint {
+            let x = movesLeft ? r.minX - 0.5 : movesRight ? r.maxX + 0.5 : floor(r.midX) + 0.5
+            let y = movesBottom ? r.minY - 0.5 : movesTop ? r.maxY + 0.5 : floor(r.midY) + 0.5
+            return NSPoint(x: x, y: y)
+        }
+    }
+
+    /// The handles drawn on an area: the corners, and the middle of each side when there is room.
+    private func handles(of r: NSRect) -> [Handle] {
+        Handle.allCases.filter { h in
+            if h.isCorner { return true }
+            return (h == .top || h == .bottom) ? r.width >= 36 : r.height >= 36
+        }
+    }
+
+    private func handle(at p: NSPoint, of r: NSRect) -> Handle? {
+        handles(of: r).first { h in
+            let c = h.position(in: r)
+            return hypot(c.x - p.x, c.y - p.y) <= 7
+        }
     }
 
     // MARK: Events
 
     func pointerMoved() {
         if following, let p = localPointer { current = p }
+        updateHover()
     }
 
     override func mouseMoved(with event: NSEvent) {
         selector?.pointerOverride = nil
         pointerMoved()
+        updateCursor()
         selector?.refresh()
     }
 
     override func mouseDown(with event: NSEvent) {
         selector?.pointerOverride = nil
         let p = point(of: event)
-        if selector?.mode == .pick {
+        switch selector?.mode {
+        case .pick:
             selector?.finishPick(color(at: p))
             return
-        }
-        if selector?.mode == .window {
+        case .window:
             if let chosen = selector?.hoveredWindow { selector?.finishWindow(chosen) }
             return
+        default:
+            break
+        }
+        if let area {
+            let exact = convert(event.locationInWindow, from: nil)
+            if let h = handle(at: exact, of: area) {
+                // The edge's own point: the first point inside the area on the left and bottom sides,
+                // the last one on the right and top sides.
+                let target = NSPoint(x: h.movesRight ? area.maxX - 1 : area.minX, y: h.movesTop ? area.maxY - 1 : area.minY)
+                drag = .handle(h, grab: CGVector(dx: target.x - p.x, dy: target.y - p.y))
+                setHot(false, animated: true)
+                updateCursor()
+                return
+            }
+            if area.contains(exact) {
+                drag = .inside(start: p, origin: area.origin, moved: false)
+                return
+            }
+            self.area = nil // pressing outside starts another area
+            setHot(false, animated: false)
         }
         if following {
             current = p
@@ -335,41 +538,89 @@ final class SelectionOverlay: NSView {
             current = p
             following = true
             pressDragged = false
+            selector?.areaStarted(in: self)
         }
         selector?.refresh()
     }
 
     override func mouseDragged(with event: NSEvent) {
         selector?.pointerOverride = nil
-        current = point(of: event)
-        if let a = anchor, let c = current, abs(c.x - a.x) + abs(c.y - a.y) > 4 { pressDragged = true }
+        let p = point(of: event)
+        switch drag {
+        case .handle(let h, let grab):
+            resize(h, to: NSPoint(x: p.x + grab.dx, y: p.y + grab.dy))
+        case .inside(let start, let origin, let moved):
+            let dx = p.x - start.x, dy = p.y - start.y
+            if moved || abs(dx) + abs(dy) > 3, let area {
+                let x = min(max(origin.x + dx, 0), bounds.width - area.width)
+                let y = min(max(origin.y + dy, 0), bounds.height - area.height)
+                self.area = NSRect(x: x, y: y, width: area.width, height: area.height)
+                drag = .inside(start: start, origin: origin, moved: true)
+                setHot(false, animated: true)
+                NSCursor.closedHand.set()
+            }
+        case .none:
+            current = p
+            if let a = anchor, abs(p.x - a.x) + abs(p.y - a.y) > 4 { pressDragged = true }
+        }
         selector?.refresh()
     }
 
     override func mouseUp(with event: NSEvent) {
+        switch drag {
+        case .handle:
+            drag = .none
+            updateHover()
+            updateCursor()
+            selector?.refresh()
+            return
+        case .inside(_, _, let moved):
+            drag = .none
+            if moved {
+                updateHover()
+                updateCursor()
+                selector?.refresh()
+            } else {
+                confirm()
+            }
+            return
+        case .none:
+            break
+        }
         guard confirmOnRelease || pressDragged else { return } // a plain first click just locks the corner
         current = point(of: event)
-        confirmOrReset()
+        finishDrawing()
     }
 
     override func keyDown(with event: NSEvent) {
+        selector?.handleKey(event, from: self)
+    }
+
+    func handleKey(_ event: NSEvent) {
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
         switch event.keyCode {
         case 53: // Esc
-            selector?.finish(nil)
-        case 36, 76: // Return: like a click where the pointer is
-            guard let p = localPointer else { return }
+            selector?.cancel()
+        case 36, 76: // Return: confirms the area, else acts like a click where the pointer is
             if selector?.mode == .window {
                 if let chosen = selector?.hoveredWindow { selector?.finishWindow(chosen) }
-            } else if selector?.mode == .pick {
+                return
+            }
+            if area != nil {
+                confirm()
+                return
+            }
+            guard let p = localPointer else { return }
+            if selector?.mode == .pick {
                 selector?.finishPick(color(at: p))
             } else if following {
                 current = p
-                confirmOrReset()
+                finishDrawing()
             } else {
                 anchor = p
                 current = p
                 following = true
+                selector?.areaStarted(in: self)
                 selector?.refresh()
             }
         case 123: selector?.nudge(dx: -step, dy: 0)
@@ -380,17 +631,43 @@ final class SelectionOverlay: NSView {
         }
     }
 
-    private func confirmOrReset() {
+    /// Both corners are set: the area stays on screen, to adjust or confirm.
+    private func finishDrawing() {
         following = false
         confirmOnRelease = false
         pressDragged = false
-        if let rect = selection, rect.width >= 3, rect.height >= 3, let window {
-            selector?.finish(rect.offsetBy(dx: window.frame.minX, dy: window.frame.minY))
-        } else {
-            anchor = nil
-            current = nil
-            selector?.refresh()
+        if let r = drawnArea, r.width >= minimumSide, r.height >= minimumSide {
+            area = r
         }
+        anchor = nil
+        current = nil
+        updateHover()
+        updateCursor()
+        selector?.refresh()
+    }
+
+    private func resize(_ h: Handle, to target: NSPoint) {
+        guard var r = area else { return }
+        var minX = r.minX, maxX = r.maxX, minY = r.minY, maxY = r.maxY
+        if h.movesLeft { minX = min(max(target.x, 0), maxX - minimumSide) }
+        if h.movesRight { maxX = max(min(target.x + 1, bounds.width), minX + minimumSide) }
+        if h.movesBottom { minY = min(max(target.y, 0), maxY - minimumSide) }
+        if h.movesTop { maxY = max(min(target.y + 1, bounds.height), minY + minimumSide) }
+        r = NSRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        area = r
+    }
+
+    private func confirm() {
+        guard let area else { return }
+        selector?.finishZone(area.offsetBy(dx: screenFrame.minX, dy: screenFrame.minY), image: crop(area), scale: scale)
+    }
+
+    /// The frozen screen inside an area of this view.
+    private func crop(_ r: NSRect) -> CGImage? {
+        guard let image else { return nil }
+        let pixels = CGRect(x: r.minX * scale, y: (bounds.height - r.maxY) * scale,
+                            width: r.width * scale, height: r.height * scale).integral
+        return image.cropping(to: pixels)
     }
 
     /// Color of the frozen screen at a point (its center pixel), in sRGB.
@@ -402,18 +679,135 @@ final class SelectionOverlay: NSView {
         return NSBitmapImageRep(cgImage: pixel).colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB)
     }
 
+    // MARK: Hover
+
+    private func updateHover() {
+        switch selector?.mode {
+        case .window:
+            let id = selector?.hoveredWindow?.windowID
+            if id != hoveredWindowID {
+                hoveredWindowID = id
+                if id != nil { hot = HotState() } // each window pops in on its own
+                setHot(id != nil, animated: true)
+            }
+        case .zone:
+            var inside = false
+            if let area, case .none = drag, let p = exactPointer {
+                inside = area.contains(p) && handle(at: p, of: area) == nil
+            }
+            setHot(inside, animated: true)
+        default:
+            break
+        }
+    }
+
+    private func updateCursor() {
+        guard let selector else { return }
+        switch selector.mode {
+        case .pick:
+            NSCursor.crosshair.set()
+        case .window:
+            (selector.hoveredWindow != nil ? NSCursor.pointingHand : NSCursor.crosshair).set()
+        case .zone:
+            if case .inside(_, _, true) = drag {
+                NSCursor.closedHand.set()
+                return
+            }
+            if case .handle(let h, _) = drag {
+                Self.resizeCursor(h).set()
+                return
+            }
+            guard let area, let p = exactPointer else {
+                NSCursor.crosshair.set()
+                return
+            }
+            if let h = handle(at: p, of: area) {
+                Self.resizeCursor(h).set()
+            } else if area.contains(p) {
+                NSCursor.pointingHand.set()
+            } else {
+                NSCursor.crosshair.set()
+            }
+        }
+    }
+
+    private static func resizeCursor(_ h: Handle) -> NSCursor {
+        if #available(macOS 15, *) {
+            let position: NSCursor.FrameResizePosition = switch h {
+            case .topLeft: .topLeft
+            case .top: .top
+            case .topRight: .topRight
+            case .right: .right
+            case .bottomRight: .bottomRight
+            case .bottom: .bottom
+            case .bottomLeft: .bottomLeft
+            case .left: .left
+            }
+            return NSCursor.frameResize(position: position, directions: .all)
+        }
+        if h == .left || h == .right { return .resizeLeftRight }
+        if h == .top || h == .bottom { return .resizeUpDown }
+        return .crosshair
+    }
+
+    /// The hover's appearance, on a spring: a value that eases to 1 (or 0) with a slight overshoot.
+    struct HotState {
+        var value: CGFloat = 0
+        var velocity: CGFloat = 0
+        var target: CGFloat = 0
+    }
+
+    private func setHot(_ on: Bool, animated: Bool) {
+        let target: CGFloat = on ? 1 : 0
+        guard hot.target != target || !animated else { return }
+        hot.target = target
+        if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            hot.value = target
+            hot.velocity = 0
+            needsDisplay = true
+            return
+        }
+        guard hoverTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stepHover() }
+        }
+        RunLoop.main.add(timer, forMode: .common) // keeps going while a button is held
+        hoverTimer = timer
+    }
+
+    private func stepHover() {
+        // Stiffness 420, damping ratio 0.7: in about 0.25 s, overshooting by a few percent.
+        let stiffness: CGFloat = 420, damping: CGFloat = 2 * sqrt(420) * 0.7
+        let dt: CGFloat = 1.0 / 120
+        let force = -stiffness * (hot.value - hot.target) - damping * hot.velocity
+        hot.velocity += force * dt
+        hot.value += hot.velocity * dt
+        if abs(hot.value - hot.target) < 0.002, abs(hot.velocity) < 0.02 {
+            hot.value = hot.target
+            hot.velocity = 0
+            hoverTimer?.invalidate()
+            hoverTimer = nil
+        }
+        needsDisplay = true
+    }
+
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        paint(in: ctx)
+    }
+
+    /// Everything the overlay shows, over the frozen screen. Also used, off screen, by SelectionSnapshot.
+    func paint(in ctx: CGContext) {
         if selector?.mode == .window {
-            drawWindowMode(in: ctx)
+            paintWindowMode(in: ctx)
             return
         }
         let picking = selector?.mode == .pick
-        let rect = picking ? nil : selection
+        let rect = picking ? nil : (area ?? drawnArea)
 
-        // Dim everything but the selection (not when picking a color: colors stay true).
+        // Dim everything but the area (not when picking a color: colors stay true).
         if !picking {
             ctx.setFillColor(NSColor.black.withAlphaComponent(rect == nil ? 0.15 : 0.35).cgColor)
             ctx.addRect(bounds)
@@ -422,47 +816,141 @@ final class SelectionOverlay: NSView {
         }
 
         if let rect {
-            ctx.setStrokeColor(NSColor.white.cgColor)
-            ctx.setLineWidth(1)
-            ctx.stroke(rect.insetBy(dx: -0.5, dy: -0.5))
-            let labelY = rect.maxY + 16 < bounds.maxY - 30 ? rect.maxY + 14 : rect.maxY - 16
+            if area != nil { paintVeil(over: rect, in: ctx) }
+            paintAreaFrame(rect, axes: true, in: ctx)
+            if area != nil {
+                paintHandles(of: rect, in: ctx)
+                paintBadge(over: rect, in: ctx)
+            }
+            // Above the area, clear of its handles; inside it when there is no room above.
+            let labelY = rect.maxY + 22 < bounds.maxY - 30 ? rect.maxY + 19 : rect.maxY - 19
             drawPill("\(Int(rect.width)) × \(Int(rect.height))", center: NSPoint(x: rect.midX, y: labelY))
         }
 
         guard let p = localPointer else { return }
-        drawCrosshair(at: p, in: ctx)
-        drawLoupe(at: p, in: ctx)
-        let verb = selector?.action ?? "capture"
+        let moving: Bool = if case .inside(_, _, true) = drag { true } else { false }
+        if !moving {
+            drawCrosshair(at: p, in: ctx)
+            drawLoupe(at: p, in: ctx)
+        }
+        let verb = selector?.action.verb ?? "capture"
         let hint = picking
             ? "Click to copy the color · arrows: move by one point · ↩: same as a click · Esc: cancel"
+            : area != nil
+            ? "Click inside to \(verb) · drag the handles to adjust, or inside to move · ↩: \(verb) · Esc: cancel"
             : following
-            ? "Click the second corner to \(verb) · arrows: move by one point · Esc: cancel"
-            : "Click the first corner · arrows: move by one point · ↩: same as a click · Esc: cancel"
+            ? "Click the second corner, or drag · arrows: move by one point · Esc: cancel"
+            : "Drag across the area, or click its first corner · arrows: move by one point · ↩: same as a click · Esc: cancel"
         drawPill(hint, center: NSPoint(x: bounds.midX, y: bounds.maxY - 48))
     }
 
-    /// Everything dimmed but the window under the pointer, outlined, with its app and size.
-    private func drawWindowMode(in ctx: CGContext) {
+    /// Everything dimmed but the window under the pointer, outlined like an area, with its app and size.
+    private func paintWindowMode(in ctx: CGContext) {
         let hovered = selector?.hoveredWindow
-        let local = hovered.flatMap { w in window.map { w.frame.offsetBy(dx: -$0.frame.minX, dy: -$0.frame.minY) } }
+        let local = hovered.map { $0.frame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY) }
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.35).cgColor)
         ctx.addRect(bounds)
         if let local { ctx.addRect(local) }
         ctx.fillPath(using: .evenOdd)
         if let local, let hovered {
-            ctx.setStrokeColor(NSColor.white.cgColor)
-            ctx.setLineWidth(2)
-            ctx.stroke(local.insetBy(dx: -1, dy: -1))
+            paintVeil(over: local, in: ctx)
+            paintAreaFrame(local, axes: false, in: ctx)
+            paintBadge(over: local, in: ctx)
             if local.intersects(bounds) {
                 let visible = local.intersection(bounds)
                 drawPill("\(hovered.ownerName) · \(Int(hovered.frame.width)) × \(Int(hovered.frame.height))",
-                         center: NSPoint(x: visible.midX, y: visible.midY))
+                         center: NSPoint(x: visible.midX, y: visible.midY - 44))
             }
         }
         if localPointer != nil {
-            let verb = selector?.action ?? "record"
+            let verb = selector?.action.verb ?? "capture"
             drawPill("Click a window to \(verb) it · Esc: cancel", center: NSPoint(x: bounds.midX, y: bounds.maxY - 48))
         }
+    }
+
+    /// The area's outline and, inside, the lines joining the middles of opposite sides: white dashes
+    /// over a faint dark line, so they read on light and dark screens alike.
+    private func paintAreaFrame(_ r: NSRect, axes: Bool, in ctx: CGContext) {
+        let outline = r.insetBy(dx: -0.5, dy: -0.5)
+        let midX = floor(r.midX) + 0.5, midY = floor(r.midY) + 0.5
+        func path() -> CGPath {
+            let path = CGMutablePath()
+            path.addRect(outline)
+            if axes {
+                path.move(to: CGPoint(x: midX, y: outline.minY))
+                path.addLine(to: CGPoint(x: midX, y: outline.maxY))
+                path.move(to: CGPoint(x: outline.minX, y: midY))
+                path.addLine(to: CGPoint(x: outline.maxX, y: midY))
+            }
+            return path
+        }
+        ctx.saveGState()
+        ctx.setLineWidth(1)
+        ctx.addPath(path())
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.3).cgColor)
+        ctx.strokePath()
+        ctx.addPath(path())
+        ctx.setLineDash(phase: 0, lengths: [4, 3])
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    /// Round handles: dark centers in a white ring, with a soft shadow.
+    private func paintHandles(of r: NSRect, in ctx: CGContext) {
+        let d: CGFloat = 9
+        for h in handles(of: r) {
+            let c = h.position(in: r)
+            let dot = CGRect(x: c.x - d / 2, y: c.y - d / 2, width: d, height: d)
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: -1), blur: 3, color: NSColor.black.withAlphaComponent(0.4).cgColor)
+            ctx.setFillColor(NSColor(white: 0.22, alpha: 0.9).cgColor)
+            ctx.fillEllipse(in: dot)
+            ctx.restoreGState()
+            ctx.setStrokeColor(NSColor.white.cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.strokeEllipse(in: dot.insetBy(dx: 0.75, dy: 0.75))
+        }
+    }
+
+    /// While the pointer is over what a click would capture (the area, the window): a tint of
+    /// macOS's text highlight colour (System Settings › Appearance; it follows light and dark mode)
+    /// at half opacity, as Parallels Toolbox does. Lighter than a dark veil, so a window under the
+    /// pointer reads as chosen, not switched off…
+    private func paintVeil(over r: NSRect, in ctx: CGContext) {
+        let presence = min(max(hot.value, 0), 1)
+        guard presence > 0.001 else { return }
+        ctx.setFillColor(NSColor.selectedTextBackgroundColor.withAlphaComponent(0.5 * presence).cgColor)
+        ctx.fill(r)
+    }
+
+    /// …and in its middle, over the lines, what a click does.
+    private func paintBadge(over r: NSRect, in ctx: CGContext) {
+        let v = hot.value
+        guard v > 0.001 else { return }
+        let presence = min(max(v, 0), 1)
+        let visible = r.intersection(bounds)
+        guard visible.width >= 60, visible.height >= 60 else { return }
+        let size: CGFloat = 46 * (0.84 + 0.16 * v)
+        let disc = CGRect(x: visible.midX - size / 2, y: visible.midY - size / 2, width: size, height: size)
+        ctx.saveGState()
+        ctx.setAlpha(presence)
+        ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 10, color: NSColor.black.withAlphaComponent(0.35).cgColor)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(0.55).cgColor)
+        ctx.fillEllipse(in: disc)
+        ctx.restoreGState()
+        if let symbol = actionSymbol(pointSize: 19 * (0.84 + 0.16 * v)) {
+            let s = symbol.size
+            symbol.draw(in: NSRect(x: disc.midX - s.width / 2, y: disc.midY - s.height / 2, width: s.width, height: s.height),
+                        from: .zero, operation: .sourceOver, fraction: presence)
+        }
+    }
+
+    private func actionSymbol(pointSize: CGFloat) -> NSImage? {
+        let name = selector?.action.symbol ?? "camera.fill"
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
     }
 
     private func drawCrosshair(at p: NSPoint, in ctx: CGContext) {
@@ -538,9 +1026,9 @@ final class SelectionOverlay: NSView {
         // Under the loupe: the color when picking, else the coordinates (top-left origin, like macOS).
         if selector?.mode == .pick, let color = color(at: p) {
             drawPill(ZoneSelector.hex(color), center: NSPoint(x: loupe.midX, y: loupe.minY - 14), swatch: color)
-        } else if let window, let primary = NSScreen.screens.first {
-            let gx = Int(window.frame.minX + p.x)
-            let gy = Int(primary.frame.maxY - (window.frame.minY + p.y) - 1)
+        } else if let primary = NSScreen.screens.first {
+            let gx = Int(screenFrame.minX + p.x)
+            let gy = Int(primary.frame.maxY - (screenFrame.minY + p.y) - 1)
             drawPill("X \(gx)   Y \(gy)", center: NSPoint(x: loupe.midX, y: loupe.minY - 14))
         }
     }
@@ -565,5 +1053,83 @@ final class SelectionOverlay: NSView {
             NSBezierPath(roundedRect: square.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3).stroke()
         }
         string.draw(at: NSPoint(x: box.minX + 7 + swatchWidth, y: box.minY + 3))
+    }
+
+    // MARK: Developer aid
+
+    /// Puts the overlay in a given state for a snapshot.
+    func setSnapshotState(drawing: (NSPoint, NSPoint)? = nil, area: NSRect? = nil, hot: Bool = false) {
+        if let drawing {
+            anchor = drawing.0
+            current = drawing.1
+            following = true
+        }
+        self.area = area
+        self.hot = HotState(value: hot ? 1 : 0, velocity: 0, target: hot ? 1 : 0)
+    }
+}
+
+/// Developer aid: `Kanif --snapshot-selection <folder> [--background file.png]` draws the selector's
+/// states off screen into PNGs (no window, no screen capture): before the first corner, while
+/// drawing, the area to adjust, the pointer over it, over a handle, and window mode.
+@MainActor
+enum SelectionSnapshot {
+    static func render(to folder: String, background path: String?) {
+        let size = NSSize(width: 1280, height: 800)
+        let scale: CGFloat = 2
+        let background = backgroundImage(path, pixels: CGSize(width: size.width * scale, height: size.height * scale))
+        let screen = NSRect(origin: .zero, size: size)
+        let area = NSRect(x: 360, y: 250, width: 520, height: 320)
+        let window = ZoneSelector.ScreenWindow(frame: NSRect(x: 300, y: 180, width: 640, height: 440), windowID: 1,
+                                               ownerPID: 0, ownerName: "Safari")
+        let states: [(String, ZoneSelector.Mode, NSPoint, (SelectionOverlay) -> Void)] = [
+            ("1-aim", .zone, NSPoint(x: 360, y: 569), { _ in }),
+            ("2-drawing", .zone, NSPoint(x: 879, y: 250), { $0.setSnapshotState(drawing: (NSPoint(x: 360, y: 569), NSPoint(x: 879, y: 250))) }),
+            ("3-area", .zone, NSPoint(x: 1010, y: 640), { $0.setSnapshotState(area: area) }),
+            ("4-over-area", .zone, NSPoint(x: 700, y: 330), { $0.setSnapshotState(area: area, hot: true) }),
+            ("5-handle", .zone, NSPoint(x: 880, y: 250), { $0.setSnapshotState(area: area) }),
+            ("6-window", .window, NSPoint(x: 640, y: 420), { $0.setSnapshotState(hot: true) }),
+        ]
+        for (name, mode, pointer, setup) in states {
+            let selector = ZoneSelector()
+            selector.prepareSnapshot(mode: mode, action: .capture, pointer: pointer, windows: mode == .window ? [window] : [])
+            let overlay = SelectionOverlay(frame: screen, screenFrame: screen, image: background, scale: scale, selector: selector)
+            setup(overlay)
+            guard let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { continue }
+            ctx.scaleBy(x: scale, y: scale)
+            if let background { ctx.draw(background, in: screen) }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            overlay.paint(in: ctx)
+            NSGraphicsContext.current = nil
+            guard let image = ctx.makeImage(),
+                  let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { continue }
+            let file = URL(fileURLWithPath: folder).appendingPathComponent("selection-\(name).png")
+            try? png.write(to: file)
+            print("snapshot \(file.path)")
+        }
+    }
+
+    /// The picture given (filling the screen), else a soft gradient.
+    private static func backgroundImage(_ path: String?, pixels: CGSize) -> CGImage? {
+        guard let ctx = CGContext(data: nil, width: Int(pixels.width), height: Int(pixels.height), bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let full = CGRect(origin: .zero, size: pixels)
+        if let path, let picture = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            // Fill the screen, cropping what overflows.
+            let k = max(pixels.width / CGFloat(picture.width), pixels.height / CGFloat(picture.height))
+            let w = CGFloat(picture.width) * k, h = CGFloat(picture.height) * k
+            ctx.interpolationQuality = .high
+            ctx.draw(picture, in: CGRect(x: (pixels.width - w) / 2, y: (pixels.height - h) / 2, width: w, height: h))
+        } else {
+            let colors = [NSColor(srgbRed: 0.15, green: 0.3, blue: 0.6, alpha: 1).cgColor,
+                          NSColor(srgbRed: 0.96, green: 0.7, blue: 0.45, alpha: 1).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 1]) {
+                ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: full.maxX, y: full.maxY), options: [])
+            }
+        }
+        return ctx.makeImage()
     }
 }

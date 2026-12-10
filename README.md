@@ -18,13 +18,13 @@ One click on the knife in the menu bar opens the panel: a **Recent** tab, then o
 
 | Tool | What it does |
 |---|---|
-| Capture Area | Click one corner, then the other (the loupe helps you aim). Then click the thumbnail to mark up or crop. |
+| Capture Area | Drag across an area, or click one corner then the other (the loupe helps you aim). Adjust it with the handles, then click inside. Click the thumbnail to mark up or crop. |
 | Capture Window | Click the window to capture. Esc to cancel. |
 | Capture Screen | Captures the screen under the pointer. |
-| Copy Area | Select an area: it goes to the clipboard, without creating a file. |
+| Copy Area | Select an area, adjust it, then click inside: it goes to the clipboard, without creating a file. |
 | Copy Window | Click a window: it goes to the clipboard, without creating a file. Esc to cancel. |
 | Copy Screen | The screen under the pointer goes to the clipboard, without creating a file. |
-| Record Area | Select an area and recording starts. Stop it with the floating Stop button. |
+| Record Area | Select an area, adjust it, then click inside: recording starts. Stop it with the floating Stop button. |
 | Record Window | Click a window and recording starts on its area (keep the window in place). Stop it with the floating Stop button. |
 | Record Screen | Records the screen under the pointer. Stop it with the floating Stop button. |
 
@@ -32,7 +32,7 @@ One click on the knife in the menu bar opens the panel: a **Recent** tab, then o
 
 | Tool | What it does |
 |---|---|
-| Text from Area | Select an area: the text it contains is copied to the clipboard (recognized by macOS, offline). |
+| Text from Area | Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline). |
 | Color Picker | Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker window shows it in every format, with its shades, harmonies and contrast. |
 
 **Media**: small apps of their own, with a Dock icon you can drop files on.

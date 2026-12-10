@@ -138,6 +138,8 @@ Kanif depends on nothing installed on the Mac. It carries in `Contents/MacOS`:
 
 To check the icons without opening the panel: `.build/release/Kanif --snapshot icons.png` (light and dark side by side).
 
+To check the selector (area, window, loupe) without opening it: `.build/release/Kanif --snapshot-selection <folder> [--background picture.png]` draws each of its states into a PNG.
+
 ## Files
 
 | File | Role |
@@ -150,8 +152,9 @@ To check the icons without opening the panel: `.build/release/Kanif --snapshot i
 | `ToolIcon.swift` | The tools' tile (colors, corner dot), Dock icons of the tool apps |
 | `ToolPictogram.swift` | The tools' pictograms, drawn in code (no SF Symbol) |
 | `KanifGlyph.swift` | Kanif's knife: menu bar icon and app icon |
-| `Capture.swift` | Pictures and videos through `screencapture`, with macOS's own thumbnail |
-| `ZoneSelector.swift` | Two-click area selection, with loupe and crosshair; eyedropper |
+| `Capture.swift` | The capture tools: areas from the frozen screen (the screen's own pixels and colour profile, the same file as ⇧⌘4); windows, screens and videos through `screencapture`, with macOS's own thumbnail |
+| `ZoneSelector.swift` | The one selector for areas, windows and pixels, on the frozen screen: loupe and crosshair, an area to adjust (handles, move, click inside); `--snapshot-selection` draws its states |
+| `ScreenshotUI.swift` | Kanif's own pictures to macOS's floating thumbnail (its undocumented service, as Parallels Toolbox does; Kanif saves the file itself if macOS doesn't take it), or to the clipboard |
 | `ColorPicker.swift` | The Color Picker window: codes, harmonies, tones, contrast, history, settings; Kanif's menus |
 | `RecordingHUD.swift` | The floating capsule with the Stop button while recording |
 | `ToastHUD.swift` | The small confirmation under the menu bar (text copied…) |

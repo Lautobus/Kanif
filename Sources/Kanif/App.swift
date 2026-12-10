@@ -34,6 +34,10 @@ enum Entry {
             RecordingHUDView.render(to: path)
             return
         }
+        if let folder = value(after: "--snapshot-selection") {
+            SelectionSnapshot.render(to: folder, background: value(after: "--background"))
+            return
+        }
 
         let tool = Bundle.main.object(forInfoDictionaryKey: "KanifTool") as? String ?? value(after: "--tool")
         switch tool {

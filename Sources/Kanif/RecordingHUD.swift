@@ -19,7 +19,11 @@ final class RecordingHUD {
                             backing: .buffered, defer: false)
         panel.contentView = host
         panel.isFloatingPanel = true
-        panel.level = .statusBar
+        // In front of what macOS lays over the screen while it records an area: the dimming
+        // outside the area is a full-screen window of `screencapture`, which takes the
+        // assistive-technology level minus one (read in its code, macOS 15: 1499). The capsule
+        // takes that level itself, so it stays just above wherever macOS puts it.
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.assistiveTechHighWindow)))
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
