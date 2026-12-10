@@ -8,6 +8,24 @@
     <description>New versions of Kanif.</description>
     <language>en</language>
     <item>
+      <title>Kanif 2.3.0</title>
+      <pubDate>Thu, 10 Dec 2026 10:41:18 +0000</pubDate>
+      <sparkle:version>202612101138</sparkle:version>
+      <sparkle:shortVersionString>2.3.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description sparkle:format="markdown"><![CDATA[Every selection works the same way, and you can adjust an area before you take it.
+
+- Capture, Copy, Record and Text from Area, and Capture, Copy and Record Window, all use the same selector, on the frozen screen.
+- Draw an area, then adjust it: drag a handle to resize it, drag inside to move it. Click inside, or press Return, to take it. Esc cancels.
+- What a click will take is tinted with your Mac's highlight color (System Settings › Appearance), with the action's icon; the rest of the screen is dimmed. For a window, just point at it and click.
+- The loupe and the crosshair are still there to aim to the point.
+- Capture Area takes the screen as it was when you started, and goes to macOS's floating thumbnail like any screenshot. The file is the same as macOS's own: same pixels, same color profile.
+- While you record, the capsule with the Stop button stays in front of the dimming macOS puts around the recorded area.
+]]></description>
+      <enclosure url="https://github.com/Lautobus/Kanif/releases/download/v2.3.0/Kanif-2.3.0.dmg" length="67662041" type="application/octet-stream" sparkle:edSignature="1XZDkk80EHHiAzXbDVMKQnbvSYsJJgEGpMz7fJQsYQ+m3OmqNNoa3Af1DA2v2ELaxvJpHNw28cbwSofEzCxcAg=="/>
+    </item>
+    <item>
       <title>Kanif 2.2.1</title>
       <pubDate>Tue, 08 Dec 2026 23:15:34 +0000</pubDate>
       <sparkle:version>202612090012</sparkle:version>
