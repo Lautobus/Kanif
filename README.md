@@ -40,7 +40,7 @@ One click on the knife in the menu bar opens the panel: a **Recent** tab, then o
 
 | Tool | What it does |
 |---|---|
-| Download Video | Downloads the video of a web page from its link (copied, pasted or dropped). |
+| Download Video | Downloads the video of a web page from its link (copied, pasted or dropped). Every subtitle comes in the file; quality, audio languages and the subtitle shown can be chosen per video, even after the download. |
 | Convert Video | Converts videos to MP4 (H.264 or HEVC) or MOV ProRes, keeping or reducing the size. |
 | Convert Image | Converts images (HEIC from the iPhone, PNG, TIFF…) to JPEG, PNG, HEIC or TIFF, keeping or reducing the size. |
 

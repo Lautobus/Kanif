@@ -49,7 +49,7 @@ enum BundledTools {
 
     /// Before any other yt-dlp argument: no configuration file and no plugins, wherever they are, so
     /// nothing but Kanif decides what yt-dlp runs.
-    static let ytDlpSafety = ["--ignore-config", "--no-plugin-dirs"]
+    static let ytDlpSafety = YtDlp.safety
 
     /// The yt-dlp to run: Kanif's copy, refreshed from the app when the app carries a newer one.
     static func ytDlp() throws -> URL {

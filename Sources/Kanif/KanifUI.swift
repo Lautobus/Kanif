@@ -979,8 +979,9 @@ enum DeveloperAids {
     }
 }
 
-/// `--snapshot-window <file.png> [--dark]`: the window draws itself (title bar included) into a PNG,
-/// placed off screen: checking a window needs no screen capture, so no permission.
+/// `--snapshot-window <file.png> [--dark] [--snapshot-delay <seconds>]`: the window draws itself
+/// (title bar included) into a PNG, placed off screen: checking a window needs no screen capture, so
+/// no permission. The delay lets work happen first (a download with `--download`).
 @MainActor
 enum WindowSnapshot {
     static var request: (path: String, dark: Bool)? {
@@ -995,7 +996,9 @@ enum WindowSnapshot {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             MainActor.assumeIsolated { window()?.setFrameOrigin(NSPoint(x: -6000, y: -6000)) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+        let arguments = DeveloperAids.arguments
+        let delay = arguments.firstIndex(of: "--snapshot-delay").flatMap { $0 + 1 < arguments.count ? Double(arguments[$0 + 1]) : nil } ?? 1.6
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             MainActor.assumeIsolated {
                 if let frame = window()?.contentView?.superview,
                    let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {

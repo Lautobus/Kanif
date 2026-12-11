@@ -151,6 +151,17 @@ struct DownloaderApp: App {
             let text = arguments[(index + 1)...].joined(separator: " ")
             DispatchQueue.main.async { MainActor.assumeIsolated { _ = VideoDownloader.shared.add(VideoDownloader.links(in: text)) } }
         }
+        // Developer aid: `--change '<choice as JSON>'` changes the first video of the list (kept from
+        // an earlier launch), as its menus would: `{"height":720,"audios":["en"],"subtitles":["fr"]}`.
+        if let index = arguments.firstIndex(of: "--change"), index + 1 < arguments.count,
+           let choice = try? JSONDecoder().decode(VideoChoice.self, from: Data(arguments[index + 1].utf8)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                MainActor.assumeIsolated {
+                    guard let job = VideoDownloader.shared.jobs.first else { return }
+                    VideoDownloader.shared.change(job, to: choice)
+                }
+            }
+        }
     }
 
     var body: some Scene {
