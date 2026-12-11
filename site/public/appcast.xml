@@ -8,6 +8,24 @@
     <description>New versions of Kanif.</description>
     <language>en</language>
     <item>
+      <title>Kanif 2.5.0</title>
+      <pubDate>Fri, 11 Dec 2026 04:19:02 +0000</pubDate>
+      <sparkle:version>202612110516</sparkle:version>
+      <sparkle:shortVersionString>2.5.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description sparkle:format="markdown"><![CDATA[Download Video: choose per video, even after the download.
+
+- Each video shows its menus as soon as Kanif knows it: the quality, with the size of each, and the audio track (original, other languages, audio description). Change them before, during or after the download: Kanif fetches only what is missing and writes the file again, without re-encoding.
+- Every subtitle the video offers comes in the file. Choose the one shown when it opens: English by default, in the settings. Standard, hard-of-hearing and forced subtitles stay apart.
+- The file's name says what it holds: "Title (1080p, French) [id].mp4".
+- The list stays after quitting, until Clear finished. A cross removes one video from it; its file stays.
+- A video that needs an account offers to sign in to its site, in a window of Download Video, then downloads. Your browsers' sign-ins are never read.
+- A cancelled download no longer leaves pieces in your folder.
+]]></description>
+      <enclosure url="https://github.com/Lautobus/Kanif/releases/download/v2.5.0/Kanif-2.5.0.dmg" length="69110413" type="application/octet-stream" sparkle:edSignature="L30Nhg5FrzUtLKwnitB9U4PlJzNFp9jKwAF2rxhaOUbLMt4TrWO6brCu1xuN3q7gOsmcWuJGpWNH/Bni8F2KDw=="/>
+    </item>
+    <item>
       <title>Kanif 2.4.0</title>
       <pubDate>Fri, 11 Dec 2026 02:41:21 +0000</pubDate>
       <sparkle:version>202612110338</sparkle:version>
