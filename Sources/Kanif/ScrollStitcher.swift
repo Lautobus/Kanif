@@ -249,7 +249,8 @@ final class ScrollStitcher {
             let w = frame.width, h = frame.height
             let scale = max(1, scale)
             self.scale = scale
-            let margin = max(8, w / 25)
+            // The edges left out (a scroll bar, the window's border): as wide in points at any size.
+            let margin = min(16 * scale, w / 8)
             let xs = Array(stride(from: margin, to: w - margin, by: scale))
             self.xs = xs
             width = w
@@ -294,6 +295,35 @@ final class ScrollStitcher {
         var left = 0, right = 0
         /// Rows from the bottom down from the highest box pinned in the lower part of the picture.
         var pinned = 0
+        /// The columns (samples) that moved their own way, not with the content (a minimap), at this move or
+        /// an earlier one: they don't vote any more.
+        var apart: [Int] = []
+    }
+
+    /// Whether the content moved between `before` and `now`, two pictures of the same part: judged on the
+    /// rows with detail that don't move by themselves (those that changed between `previous` and `now`,
+    /// two pictures at rest, do) and aren't the bars or pinned boxes (`known`). Most of those rows the
+    /// same: it didn't move. Nil when there's nothing to judge by.
+    static func moved(from before: Prints, to now: Prints, previous: Prints?, known: Found?) -> Bool? {
+        let h = now.rows.count
+        guard before.rows.count == h, before.samples == now.samples else { return nil }
+        let top = known?.top ?? 0, bottom = h - max(known?.pinned ?? 0, known?.bottom ?? 0)
+        var judged = 0, same = 0
+        for y in top..<max(top, bottom) {
+            if let previous, previous.rows.count == h, previous.rows[y] != now.rows[y] { continue }
+            let r = y * now.samples
+            var low: UInt8 = 255, high: UInt8 = 0
+            for k in 0..<now.samples {
+                let v = now.luma[r + k]
+                if v < low { low = v }
+                if v > high { high = v }
+            }
+            guard Int(high) - Int(low) >= 16 else { continue }
+            judged += 1
+            if before.rows[y] == now.rows[y] { same += 1 }
+        }
+        guard judged >= 8 else { return nil }
+        return same * 2 < judged
     }
 
     /// The width of a band, in samples (every other pixel).
@@ -332,11 +362,14 @@ final class ScrollStitcher {
             }
         }
         let fixed = same.map { $0 * 100 >= m * 97 }
+        // Columns that moved their own way at the last move (a minimap scrolling much slower than the
+        // text) say nothing about this one either.
+        let apartBefore = Set(known?.apart.filter { $0 < n } ?? [])
 
         // The bands, each with its columns that may move.
         var bands: [[Int]] = []
         for k0 in stride(from: 0, to: n, by: band) {
-            let cols = (k0..<min(n, k0 + band)).filter { !fixed[$0] }
+            let cols = (k0..<min(n, k0 + band)).filter { !fixed[$0] && !apartBefore.contains($0) }
             if cols.count >= 8 { bands.append(cols) }
         }
         trace?("bars \(top)/\(bottom) fixed \(fixed.filter { $0 }.count)/\(n) bands \(bands.count)")
@@ -441,6 +474,10 @@ final class ScrollStitcher {
         }
         func passes(_ l: (alike: Int, checked: Int)) -> Bool { l.checked >= 8 && l.alike * 2 >= l.checked }
 
+        // Staying in place is a move like the others: far ahead of the best one (three times its votes),
+        // the page didn't move; the few cells that agree elsewhere are a coincidence, or something playing.
+        if inPlace >= best.value * 3 { return sureOnly ? nil : Found(shift: 0, top: top, bottom: bottom) }
+
         // One move far ahead of any other (three times its votes): it, if its overlap looks alike.
         // Otherwise the votes hesitate (the same lines shown in several places, like a log printed twice):
         // the moves with enough votes are each checked, and the one whose overlap looks alike by far
@@ -527,23 +564,58 @@ final class ScrollStitcher {
             pinned = h - (top + i)
         }
 
-        // Panels along the edges: columns that stayed while the content moved, from the edge in, with
-        // detail in a fifth of them at least (a blank gutter isn't one) and 2 % of the width at least.
+        // Panels along the edges: columns that stayed while the content moved, from the edge in. A panel
+        // shows something of its own beside the content: detail in a fifth of its columns at least, on
+        // rows other than the bars across the whole width and the pinned box (a chat button belongs to
+        // the box), and 2 % of the width at least. It ends at its last column with detail: a blank strip
+        // on its inner side goes with the content, which may fill it later (line numbers growing a digit).
+        let lower = top, upper = h - max(pinned, bottom)
+        /// Below the head and above the box (in both pictures: a box hides what's under it): the rows where a
+        /// column changed, and those of them that changed to what was `d` rows further in the picture
+        /// before. Most of 16 at least didn't: it moved apart.
+        func changes(_ k: Int) -> (changed: Int, followed: Int) {
+            var changed = 0, followed = 0
+            for y in max(lower, head)..<max(lower, head, upper) where y + d >= max(lower, head) && y + d < upper {
+                let v = Int(b.luma[y * n + k])
+                guard abs(v - Int(a.luma[y * n + k])) > 8 else { continue }
+                changed += 1
+                if abs(v - Int(a.luma[(y + d) * n + k])) <= 8 { followed += 1 }
+            }
+            return (changed, followed)
+        }
+        func detailed(_ k: Int) -> Bool {
+            var low: UInt8 = 255, high: UInt8 = 0
+            for y in lower..<max(lower, upper) {
+                let v = b.luma[y * n + k]
+                if v < low { low = v }
+                if v > high { high = v }
+            }
+            return Int(high) - Int(low) >= 16
+        }
         func panel(_ ks: [Int]) -> Int {
-            var run = 0, detail = 0
+            var run = 0, detail = 0, end = 0
             for k in ks {
                 guard fixed[k] else { break }
                 run += 1
-                if hi[k] - lo[k] >= 16 { detail += 1 }
+                if detailed(k) { detail += 1; end = run }
             }
-            return detail * 5 >= run && run * 100 >= n * 2 ? run : 0
+            return end > 0 && detail * 5 >= end && end * 100 >= n * 2 ? end : 0
         }
         var left = panel(Array(0..<n)), right = panel(Array((0..<n).reversed()))
         if left + right > n * 2 / 3 { left = 0; right = 0 }
         let leftPixels = left == 0 ? 0 : a.xs[left - 1] + 2
         let rightPixels = right == 0 ? 0 : a.width - a.xs[n - right]
         trace?("head \(head), pinned \(pinnedRows) rows from \(pinnedRow.map { top + $0 } ?? -1), box from \(h - pinned), panels \(leftPixels)/\(rightPixels) px")
-        return Found(shift: d, top: head, bottom: bottom, left: leftPixels, right: rightPixels, pinned: pinned)
+        // Kept for the whole capture: a minimap stays where it is, even at a move where it happens to say
+        // nothing (the same lines in it before and after).
+        let apart = (0..<n).filter { k in
+            if apartBefore.contains(k) { return true }
+            guard !fixed[k] else { return false }
+            let c = changes(k)
+            return c.changed >= 16 && c.followed * 2 < c.changed
+        }
+        trace?("apart \(apart.count) columns")
+        return Found(shift: d, top: head, bottom: bottom, left: leftPixels, right: rightPixels, pinned: pinned, apart: apart)
     }
 }
 
