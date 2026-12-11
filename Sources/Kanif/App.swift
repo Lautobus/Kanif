@@ -34,6 +34,10 @@ enum Entry {
             RecordingHUDView.render(to: path)
             return
         }
+        if let path = value(after: "--snapshot-scroll-hud") { // PROTOTYPE
+            ScrollCaptureHUDView.render(to: path)
+            return
+        }
         if let folder = value(after: "--snapshot-selection") {
             SelectionSnapshot.render(to: folder, background: value(after: "--background"))
             return
@@ -147,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         model.closePanel = { [weak self] in self?.popover.performClose(nil) }
+        ScrollCapture.listenForTests(model) // PROTOTYPE testing (inactive without its file)
         model.setMenuBarTitle = { [weak self] title in
             self?.statusItem.button?.attributedTitle = title ?? NSAttributedString(string: "")
         }

@@ -13,7 +13,7 @@ struct ZoneShot {
 
 /// What a click on the chosen area (or window) does: its verb in the hints, its pictogram on it.
 enum ZoneAction {
-    case capture, copy, record, copyText
+    case capture, copy, record, copyText, scroll
 
     var verb: String {
         switch self {
@@ -21,6 +21,7 @@ enum ZoneAction {
         case .copy: "copy"
         case .record: "record"
         case .copyText: "copy its text"
+        case .scroll: "start scrolling"
         }
     }
 
@@ -30,6 +31,7 @@ enum ZoneAction {
         case .copy: "doc.on.clipboard.fill"
         case .record: "record.circle"
         case .copyText: "text.viewfinder"
+        case .scroll: "arrow.down.to.line"
         }
     }
 }
@@ -64,6 +66,26 @@ final class ZoneSelector {
     private(set) var mode: Mode = .zone
     /// Pointer position set by the arrow keys, until the mouse really moves.
     var pointerOverride: NSPoint?
+    /// Window mode: where the window was clicked (global AppKit points). Scrolling Capture scrolls there.
+    private(set) var windowClick: NSPoint?
+    /// Window mode, Scrolling Capture: the part of the hovered window that lights up instead of the
+    /// whole window (the part that scrolls under the pointer), when the provider knows it.
+    var hoverZone: ((NSPoint, ScreenWindow) -> NSRect?)?
+    private var zoneCache: (point: NSPoint, windowID: CGWindowID, zone: NSRect?)?
+    /// What lights up under the pointer: the window, or its part given by `hoverZone`.
+    var hoveredRect: NSRect? {
+        guard let window = hoveredWindow else { return nil }
+        guard let hoverZone else { return window.frame }
+        let p = pointer
+        if let cache = zoneCache, cache.windowID == window.windowID, hypot(cache.point.x - p.x, cache.point.y - p.y) < 3 {
+            return cache.zone ?? window.frame
+        }
+        let zone = hoverZone(p, window).map { $0.intersection(window.frame) }.flatMap { $0.width >= 40 && $0.height >= 40 ? $0 : nil }
+        zoneCache = (p, window.windowID, zone)
+        return zone ?? window.frame
+    }
+    /// Window mode: what was lit up when the window was clicked.
+    private(set) var windowZone: NSRect?
     /// What a click on the area or the window does.
     private(set) var action: ZoneAction = .capture
     /// Window mode: the windows on screen, front to back, and the one under the pointer.
@@ -135,6 +157,9 @@ final class ZoneSelector {
     }
 
     func finishWindow(_ chosen: ScreenWindow?) {
+        windowClick = chosen == nil ? nil : pointer
+        windowZone = chosen == nil ? nil : hoveredRect
+        zoneCache = nil
         close()
         let continuation = windowContinuation
         windowContinuation = nil
@@ -382,6 +407,7 @@ final class SelectionOverlay: NSView {
     private var hot = HotState()
     private var hoverTimer: Timer?
     private var hoveredWindowID: CGWindowID?
+    private var hoveredRect: NSRect?
 
     private let loupeDiameter: CGFloat = 132
     private let loupePoints: CGFloat = 15 // points shown across the loupe (odd: one is centered)
@@ -685,9 +711,11 @@ final class SelectionOverlay: NSView {
         switch selector?.mode {
         case .window:
             let id = selector?.hoveredWindow?.windowID
-            if id != hoveredWindowID {
+            let rect = selector?.hoveredRect
+            if id != hoveredWindowID || rect != hoveredRect {
                 hoveredWindowID = id
-                if id != nil { hot = HotState() } // each window pops in on its own
+                hoveredRect = rect
+                if id != nil { hot = HotState() } // each window (or part) pops in on its own
                 setHot(id != nil, animated: true)
             }
         case .zone:
@@ -847,7 +875,8 @@ final class SelectionOverlay: NSView {
     /// Everything dimmed but the window under the pointer, outlined like an area, with its app and size.
     private func paintWindowMode(in ctx: CGContext) {
         let hovered = selector?.hoveredWindow
-        let local = hovered.map { $0.frame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY) }
+        let lit = selector?.hoveredRect
+        let local = lit.map { $0.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY) }
         ctx.setFillColor(NSColor.black.withAlphaComponent(0.35).cgColor)
         ctx.addRect(bounds)
         if let local { ctx.addRect(local) }
@@ -858,13 +887,15 @@ final class SelectionOverlay: NSView {
             paintBadge(over: local, in: ctx)
             if local.intersects(bounds) {
                 let visible = local.intersection(bounds)
-                drawPill("\(hovered.ownerName) · \(Int(hovered.frame.width)) × \(Int(hovered.frame.height))",
+                let size = lit?.size ?? hovered.frame.size
+                drawPill("\(hovered.ownerName) · \(Int(size.width)) × \(Int(size.height))",
                          center: NSPoint(x: visible.midX, y: visible.midY - 44))
             }
         }
         if localPointer != nil {
             let verb = selector?.action.verb ?? "capture"
-            drawPill("Click a window to \(verb) it · Esc: cancel", center: NSPoint(x: bounds.midX, y: bounds.maxY - 48))
+            let hint = selector?.action == .scroll ? "Click where the window scrolls · Esc: cancel" : "Click a window to \(verb) it · Esc: cancel"
+            drawPill(hint, center: NSPoint(x: bounds.midX, y: bounds.maxY - 48))
         }
     }
 
