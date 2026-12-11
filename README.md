@@ -21,6 +21,7 @@ One click on the knife in the menu bar opens the panel: a **Recent** tab, then o
 | Capture Area | Drag across an area, or click one corner then the other (the loupe helps you aim). Adjust it with the handles, then click inside. Click the thumbnail to mark up or crop. |
 | Capture Window | Click the window to capture. Esc to cancel. |
 | Capture Screen | Captures the screen under the pointer. |
+| Scrolling Capture | Click a window where it scrolls: Kanif scrolls it to the end, makes one tall picture and puts it back where it was. Every 5 screens it asks whether to go on. Return stops there, Esc cancels. |
 | Copy Area | Select an area, adjust it, then click inside: it goes to the clipboard, without creating a file. |
 | Copy Window | Click a window: it goes to the clipboard, without creating a file. Esc to cancel. |
 | Copy Screen | The screen under the pointer goes to the clipboard, without creating a file. |
@@ -61,7 +62,7 @@ Requirements: a Mac with Apple silicon (M1 or later), macOS 14 or later.
 
 ## Privacy
 
-- **One permission.** Kanif asks macOS for Screen Recording only: to capture, and to freeze the screen under the loupe.
+- **Two permissions.** Screen Recording, to capture and to freeze the screen under the loupe. Accessibility, for Scrolling Capture only: to scroll a window by itself (without it, you scroll and Kanif follows).
 - **Everything inside the app.** yt-dlp and FFmpeg ship inside Kanif, FFmpeg built from source with Apple's frameworks only. No Homebrew, nothing installed elsewhere.
 - **Online only when asked.** Kanif connects to download the videos you ask for and to update yt-dlp. Nothing else leaves the Mac.
 - **Location removed.** Converted photos lose their GPS position and place names, converted videos their filming location.

@@ -62,11 +62,10 @@ enum ToolCatalog {
              category: .captures,
              help: "Captures the screen under the pointer.",
              run: { m in await Capture.fullScreen(m) }),
-        // PROTOTYPE (branch scroll-capture-prototype)
         Tool(id: "scroll-capture", name: "Scrolling Capture",
              icon: IconSpec(pictogram: .window, badge: .download),
              category: .captures,
-             help: "Prototype. Click a window where it scrolls (only that part lights up when the app tells Kanif): Kanif scrolls it to the end and makes one tall picture. Move the mouse to pause. Needs the Accessibility permission to scroll by itself.",
+             help: "Click a window where it scrolls (only that part lights up when its app tells Kanif): Kanif scrolls it to the end, makes one tall picture and puts it back where it was. Return stops there, Esc cancels. Needs the Accessibility permission to scroll by itself.",
              run: { m in await ScrollCapture.run(m) }),
         Tool(id: "clip", name: "Copy Area",
              icon: IconSpec(pictogram: .area, mark: .paperclip),

@@ -1,8 +1,6 @@
 import CoreGraphics
 import Foundation
 
-// PROTOTYPE (scrolling capture), branch scroll-capture-prototype: not meant to ship as is.
-
 /// One picture of the area: 8-bit BGRA, top row first, `width * 4` bytes a row.
 struct ScrollFrame: Equatable {
     let width: Int
@@ -65,7 +63,7 @@ final class ScrollStitcher {
     private var anchor: ScrollFrame
     private var anchorPrints: Prints
     /// Panels along the left and right edges, in pixels, noted at the first move.
-    private(set) var panels: (left: Int, right: Int)?
+    private(set) var panels: (left: Int, right: Int, leftOwn: Bool, rightOwn: Bool)?
     private(set) var lostInARow = 0
     private(set) var picturesKept = 1
     /// How far the content has moved since the first picture, in pixels (from one anchor to the next).
@@ -127,7 +125,7 @@ final class ScrollStitcher {
             // First move: the picture so far is the anchor, down to that limit.
             tail = limit
             body = Array(anchor.pixels[0..<(limit * row)])
-            panels = (found.left, found.right)
+            panels = (found.left, found.right, found.leftOwn, found.rightOwn)
         }
         // The rows that came into view: from where the kept rows ended (now `d` rows higher) down to the
         // limit. A move so long that where they ended is now under the top bar would leave a gap: set aside.
@@ -293,6 +291,9 @@ final class ScrollStitcher {
         let shift: Int, top: Int, bottom: Int
         /// Panels along the left and right edges, in pixels.
         var left = 0, right = 0
+        /// Whether each panel shows something of its own beside the rows that scroll (between the head and
+        /// the pinned box), like a menu; a page's margin shows nothing there.
+        var leftOwn = false, rightOwn = false
         /// Rows from the bottom down from the highest box pinned in the lower part of the picture.
         var pinned = 0
         /// The columns (samples) that moved their own way, not with the content (a minimap), at this move or
@@ -603,6 +604,19 @@ final class ScrollStitcher {
         }
         var left = panel(Array(0..<n)), right = panel(Array((0..<n).reversed()))
         if left + right > n * 2 / 3 { left = 0; right = 0 }
+        func own(_ ks: [Int]) -> Bool {
+            let beside = ks.filter { k in
+                var low: UInt8 = 255, high: UInt8 = 0
+                for y in head..<max(head, upper) {
+                    let v = b.luma[y * n + k]
+                    if v < low { low = v }
+                    if v > high { high = v }
+                }
+                return Int(high) - Int(low) >= 16
+            }
+            return !ks.isEmpty && beside.count * 5 >= ks.count
+        }
+        let leftOwn = own(Array(0..<left)), rightOwn = own(Array((n - right)..<n))
         let leftPixels = left == 0 ? 0 : a.xs[left - 1] + 2
         let rightPixels = right == 0 ? 0 : a.width - a.xs[n - right]
         trace?("head \(head), pinned \(pinnedRows) rows from \(pinnedRow.map { top + $0 } ?? -1), box from \(h - pinned), panels \(leftPixels)/\(rightPixels) px")
@@ -615,7 +629,8 @@ final class ScrollStitcher {
             return c.changed >= 16 && c.followed * 2 < c.changed
         }
         trace?("apart \(apart.count) columns")
-        return Found(shift: d, top: head, bottom: bottom, left: leftPixels, right: rightPixels, pinned: pinned, apart: apart)
+        return Found(shift: d, top: head, bottom: bottom, left: leftPixels, right: rightPixels, leftOwn: leftOwn,
+                     rightOwn: rightOwn, pinned: pinned, apart: apart)
     }
 }
 
@@ -632,6 +647,8 @@ final class ScrollAssembly {
         let width: Int
         let stitcher: ScrollStitcher
         let isMain: Bool
+        /// A panel showing something of its own beside the rows that scroll (a menu): it stays a part.
+        var showsOwn = false
     }
 
     let width: Int
@@ -639,6 +656,12 @@ final class ScrollAssembly {
     private(set) var parts: [Part]
     /// The first picture, until the first move says whether there are panels.
     private var first: ScrollFrame?
+    /// The first picture and every picture given since, while a panel may still turn out to be the page's
+    /// own side (see `rejoin`): a few pictures at most.
+    private let start: ScrollFrame
+    private var history: [(frame: ScrollFrame, previous: ScrollFrame?, expected: Int?)]? = []
+    /// The edges where a panel turned out to be the page's own side: no panel there any more.
+    private var joined: (left: Bool, right: Bool) = (false, false)
 
     let scale: Int
 
@@ -648,7 +671,27 @@ final class ScrollAssembly {
         frameHeight = first.height
         parts = [Part(x: 0, width: first.width, stitcher: ScrollStitcher(first: first, scale: scale), isMain: true)]
         self.first = first
+        start = first
     }
+
+    /// Rule 5: a panel whose scrolling moved the page, and that shows nothing of its own beside the rows
+    /// that scroll, is the page's own side (a margin): everything given so far is put together again
+    /// without it. False for a panel showing something of its own (a site's fixed menu), or when too much
+    /// was given since the start to do it again.
+    func rejoin(_ x: Int) -> Bool {
+        guard let given = history, parts.contains(where: { !$0.isMain && $0.x == x && !$0.showsOwn }) else { return false }
+        if x == 0 { joined.left = true } else { joined.right = true }
+        parts = [Part(x: 0, width: width, stitcher: ScrollStitcher(first: start, scale: scale), isMain: true)]
+        first = start
+        history = []
+        for g in given {
+            _ = add(g.frame, previous: g.previous, expected: g.expected.map { [parts[mainIndex].x: $0] } ?? [:])
+        }
+        return true
+    }
+
+    /// Every panel was tried: no part will join the content any more.
+    func forgetHistory() { history = nil }
 
     var main: ScrollStitcher { parts.first { $0.isMain }!.stitcher }
     var mainIndex: Int { parts.firstIndex { $0.isMain }! }
@@ -658,6 +701,9 @@ final class ScrollAssembly {
     /// What each part did with this picture, in the order of `parts`.
     /// `expected`: how far each part was moved, by its left edge, when known (see ScrollStitcher.add).
     func add(_ frame: ScrollFrame, previous: ScrollFrame? = nil, expected: [Int: Int] = [:]) -> [ScrollStitcher.Step] {
+        if history != nil {
+            if history!.count < 8 { history!.append((frame, previous, expected[parts[mainIndex].x])) } else { history = nil }
+        }
         guard let first else {
             return parts.map { part in
                 parts.count == 1 ? part.stitcher.add(frame, previous: previous, expected: expected[part.x])
@@ -668,12 +714,19 @@ final class ScrollAssembly {
         let step = parts[0].stitcher.add(frame, previous: previous, expected: expected[0])
         guard case .added = step else { return [step] }
         self.first = nil
-        guard let panels = parts[0].stitcher.panels, panels.left + panels.right > 0 else { return [step] }
-        var cuts: [(x: Int, width: Int, main: Bool)] = []
-        if panels.left > 0 { cuts.append((0, panels.left, false)) }
-        cuts.append((panels.left, width - panels.left - panels.right, true))
-        if panels.right > 0 { cuts.append((width - panels.right, panels.right, false)) }
-        parts = cuts.map { Part(x: $0.x, width: $0.width, stitcher: ScrollStitcher(first: Self.crop(first, $0.x, $0.width), scale: scale), isMain: $0.main) }
+        let left = joined.left ? 0 : parts[0].stitcher.panels?.left ?? 0
+        let right = joined.right ? 0 : parts[0].stitcher.panels?.right ?? 0
+        guard left + right > 0 else {
+            history = nil // no panel to try
+            return [step]
+        }
+        let panels = parts[0].stitcher.panels
+        var cuts: [(x: Int, width: Int, main: Bool, own: Bool)] = []
+        if left > 0 { cuts.append((0, left, false, panels?.leftOwn ?? false)) }
+        cuts.append((left, width - left - right, true, false))
+        if right > 0 { cuts.append((width - right, right, false, panels?.rightOwn ?? false)) }
+        parts = cuts.map { Part(x: $0.x, width: $0.width, stitcher: ScrollStitcher(first: Self.crop(first, $0.x, $0.width), scale: scale),
+                                isMain: $0.main, showsOwn: $0.own) }
         return parts.map { $0.stitcher.add(Self.crop(frame, $0.x, $0.width)) }
     }
 

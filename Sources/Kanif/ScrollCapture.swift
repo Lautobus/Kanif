@@ -3,8 +3,6 @@ import ApplicationServices
 import ScreenCaptureKit
 import SwiftUI
 
-// PROTOTYPE (scrolling capture), branch scroll-capture-prototype: not meant to ship as is.
-
 /// Scrolling Capture, "like Capture Window": the window under the pointer lights up (or only the part of
 /// it that scrolls there, when its app says so through Accessibility); a click in it chooses it. Kanif then
 /// scrolls it step by step, takes pictures of it (ScreenCaptureKit: the window alone, so Kanif's capsule,
@@ -19,9 +17,7 @@ final class ScrollCapture: ObservableObject {
 
     enum Phase { case scrolling, paused, asking, manual }
 
-    @Published private(set) var phase: Phase = .scrolling {
-        didSet { if phase != oldValue { ScrollLog.line("phase \(oldValue) → \(phase)") } }
-    }
+    @Published private(set) var phase: Phase = .scrolling
     @Published private(set) var screens = 1
     @Published private(set) var warning: String?
     /// Why Kanif is waiting, if it is (rule 2): you're using the mouse, or its window is covered.
@@ -103,9 +99,6 @@ final class ScrollCapture: ObservableObject {
     private func start(windowID: CGWindowID, pid: pid_t, window: CGRect, zone appKitZone: NSRect?, click: NSPoint,
                        model m: ToolboxModel) async {
         let top = NSScreen.screens.first?.frame.maxY ?? 0
-        ScrollLog.begin()
-        ScrollLog.line("window \(windowID) of \(NSRunningApplication(processIdentifier: pid)?.localizedName ?? "?") (pid \(pid)), frame \(window)")
-        ScrollLog.line("click \(click) (AppKit), zone \(appKitZone.map { "\($0) (AppKit, from Accessibility)" } ?? "none: whole window")")
         let zone = appKitZone.map { CGRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) } ?? window
         let app = NSRunningApplication(processIdentifier: pid)
         app?.activate()
@@ -118,7 +111,6 @@ final class ScrollCapture: ObservableObject {
     private func begin(windowID: CGWindowID, window: CGRect, zone: CGRect, click: CGPoint, model m: ToolboxModel) async {
         guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
               let scWindow = content.windows.first(where: { $0.windowID == windowID }) else {
-            ScrollLog.line("window not found by ScreenCaptureKit: stop")
             return
         }
         let filter = SCContentFilter(desktopIndependentWindow: scWindow)
@@ -142,14 +134,9 @@ final class ScrollCapture: ObservableObject {
         scale = s
         model = m
         colorSpace = nil
-        ScrollLog.line("scale \(s), content \(filter.contentRect), picture \(config.width)×\(config.height) px, crop \(crop) px, part \(rect) pt, Accessibility \(AXIsProcessTrusted())")
         guard let first = await grab() else {
-            ScrollLog.line("first picture failed: stop")
             return
         }
-        ScrollLog.line("first picture \(first.width)×\(first.height) px")
-        ScrollLog.save(first, "first")
-        ScrollStitcher.trace = { ScrollLog.line("    " + $0) }
         assembly = ScrollAssembly(first: first, scale: Int(scale.rounded()))
         startFrame = first
         panelsTried = []
@@ -176,7 +163,6 @@ final class ScrollCapture: ObservableObject {
         }
         if AXIsProcessTrusted() {
             if rect.height < Self.shortHeight {
-                ScrollLog.line("short area: \(rect.height) pt < \(Self.shortHeight): warn")
                 ask(.short)
             } else {
                 startAutoScroll()
@@ -199,8 +185,6 @@ final class ScrollCapture: ObservableObject {
         let steps = assembly.add(frame)
         let step = steps[assembly.mainIndex]
         if steps.allSatisfy({ $0 == .still }) { return } // nothing moved: not worth a line every 50 ms
-        ScrollLog.line("you scrolled: \(steps) → height \(assembly.height), lost in a row \(assembly.main.lostInARow)")
-        ScrollLog.save(frame, "manual-\(step)")
         report(step)
     }
 
@@ -239,7 +223,6 @@ final class ScrollCapture: ObservableObject {
         }
         updatePreview()
         if assembly.isFull {
-            ScrollLog.line("full (\(assembly.height) px): finish")
             finish()
         }
     }
@@ -288,16 +271,13 @@ final class ScrollCapture: ObservableObject {
         // Rule 2: the pointer off the window while Kanif photographs.
         if NSMouseInRect(NSEvent.mouseLocation, appKitRect, false) { await park(&run.home) }
         run.lastPicture = await grab()
-        ScrollLog.line("auto-scroll, steps of \(fullStep) pt, ask at \(askAt) px")
         while phase == .scrolling, !Task.isCancelled, isRunning, !assembly.isFull {
             let targets = nextTargets(assembly)
             if targets.isEmpty {
-                ScrollLog.line("every part at its end: finish")
                 finish()
                 return
             }
             if assembly.height >= askAt {
-                ScrollLog.line("height \(assembly.height) ≥ \(askAt): ask")
                 ask(.long)
                 return
             }
@@ -307,7 +287,6 @@ final class ScrollCapture: ObservableObject {
             run.count += 1
             let partsBefore = assembly.parts.count
             guard let seen = await observe(after: run.lastPicture, expectMove: scrolled.expectMove, assembly) else {
-                ScrollLog.line("step \(run.count): picture failed: stop scrolling")
                 phase = .paused
                 return
             }
@@ -316,19 +295,15 @@ final class ScrollCapture: ObservableObject {
                              expected: seen.sawMove ? scrolled.expected : [:])
             let mainStep = steps[assembly.mainIndex]
             run.lastPicture = seen.frame
-            ScrollLog.line("step \(run.count): \(amount) pt on \(targets.map { $0.isMain ? "content" : "panel \($0.x)" }), \(seen.pictures) more pictures → \(steps), height \(assembly.height)")
-            ScrollLog.save(seen.frame, "step\(run.count)-\(mainStep)")
             report(mainStep)
             guard isRunning else { return }
             if assembly.parts.count != partsBefore {
-                ScrollLog.line("panels beside the content: \(assembly.parts.map { "\($0.isMain ? "content" : "panel") \($0.x)+\($0.width) px" })")
                 continue // they're tried at the next step
             }
             judge(targets, steps, mainStep: mainStep, scrolled: scrolled, bounced: seen.bounced, &run)
             switch mainStep {
             case .lost:
                 guard await recover(by: amount, assembly, &run) else {
-                    ScrollLog.line("lost 3 times in a row: ask")
                     ask(.lost)
                     return
                 }
@@ -367,7 +342,6 @@ final class ScrollCapture: ObservableObject {
         let wheeled = targets.filter { if case .wheel = driver(for: $0) { true } else { false } }
         if hypot(NSEvent.mouseLocation.x - run.home.x, NSEvent.mouseLocation.y - run.home.y) > 6 {
             if !wheeled.isEmpty {
-                ScrollLog.line("you took the mouse: waiting until it rests")
                 await waitForMouseRest()
                 guard phase == .scrolling, !Task.isCancelled, isRunning else { return false }
             }
@@ -376,7 +350,6 @@ final class ScrollCapture: ObservableObject {
         // The wheel acts on the window in front where it's sent: if another one covers that spot (you've
         // brought it forward), Kanif waits rather than scroll it.
         if wheeled.contains(where: { !isInFront(at: point(of: $0)) }) {
-            ScrollLog.line("the window is covered where Kanif scrolls: waiting")
             waiting = "Waiting: the window is covered"
             defer { waiting = nil }
             while wheeled.contains(where: { !isInFront(at: point(of: $0)) }) {
@@ -463,7 +436,7 @@ final class ScrollCapture: ObservableObject {
     }
 
     /// Rules 5 and 7, for each part scrolled this step: a panel tried alone scrolls along if it moved and
-    /// the content didn't; a part is at its end when its scroll bar is (twice: a page may load more once
+    /// the content didn't, and goes back into the content if the content moved; a part is at its end when its scroll bar is (twice: a page may load more once
     /// at the bottom), when it bounced back, or after three steps without new rows (the wheel). A scroll
     /// bar set twice with nothing moving: that part goes to the wheel (rule 1).
     private func judge(_ targets: [ScrollAssembly.Part], _ steps: [ScrollStitcher.Step], mainStep: ScrollStitcher.Step,
@@ -471,20 +444,20 @@ final class ScrollCapture: ObservableObject {
         guard let assembly else { return }
         let contentMoved: Bool = { if case .added = mainStep { true } else if case .lost = mainStep { true } else { false } }()
         for (part, step) in zip(assembly.parts, steps) where targets.contains(where: { $0.x == part.x }) {
-            let name = part.isMain ? "content" : "panel \(part.x)"
             if !part.isMain, !panelsTried.contains(part.x) {
                 panelsTried.insert(part.x)
                 switch step {
                 case .added, .small: if !contentMoved { panelsScrolling.insert(part.x) }
                 default: break
                 }
-                ScrollLog.line("\(name) tried: \(step), content \(mainStep) → \(panelsScrolling.contains(part.x) ? "scrolls along" : "stays")")
+                // The page moved instead: not a part of its own, but the page's own side (a margin).
+                if contentMoved, assembly.rejoin(part.x) { return }
+                if !assembly.parts.contains(where: { !$0.isMain && !panelsTried.contains($0.x) }) { assembly.forgetHistory() }
                 continue
             }
             if case .lost = step { continue }
             if bounced.contains(part.x), run.stepScale == 1 { // even if it overshot by a few new rows
                 partsDone.insert(part.x)
-                ScrollLog.line("\(name) bounced back: at its end")
                 continue
             }
             if case .added = step {
@@ -497,14 +470,12 @@ final class ScrollCapture: ObservableObject {
                 run.ignored[part.x, default: 0] += 1
                 if run.ignored[part.x]! >= 2 {
                     drivers[key(part)] = .wheel
-                    ScrollLog.line("\(name): scroll bar set twice, nothing moved: the wheel from now on")
                 }
                 continue
             }
             run.idle[part.x, default: 0] += 1
             if run.idle[part.x]! >= (direct ? 2 : 3) {
                 partsDone.insert(part.x)
-                ScrollLog.line("\(name) at its end")
             }
         }
     }
@@ -514,10 +485,11 @@ final class ScrollCapture: ObservableObject {
     private func recover(by amount: CGFloat, _ assembly: ScrollAssembly, _ run: inout Run) async -> Bool {
         run.lostSteps += 1
         guard run.lostSteps < 3 else { return false }
-        ScrollLog.line("lost: back up \(amount) pt, then half steps")
-        if let main = assembly.parts.first(where: { $0.isMain }), case .bar(let bar) = driver(for: main),
-           await moveBar(main, bar, by: -amount) != .unreadable {
-        } else {
+        var direct = false
+        if let main = assembly.parts.first(where: { $0.isMain }), case .bar(let bar) = driver(for: main) {
+            direct = await moveBar(main, bar, by: -amount) != .unreadable
+        }
+        if !direct {
             _ = await wheel(-amount, at: scrollPoint, home: &run.home)
             await park(&run.home)
         }
@@ -615,7 +587,6 @@ final class ScrollCapture: ObservableObject {
                         }
                     }
                 }
-                ScrollLog.line("    gliding: \(glide)")
             }
             seen.frame = next
             prints = nextPrints
@@ -640,7 +611,6 @@ final class ScrollCapture: ObservableObject {
             startPositions[key(part)] = position.y
             setPositions[key(part)] = position.y
         }
-        ScrollLog.line("\(part.isMain ? "content" : "panel \(part.x)") scrolled \(found)")
         return found
     }
 
@@ -656,7 +626,6 @@ final class ScrollCapture: ObservableObject {
             position = bar.position
         }
         guard let position else {
-            ScrollLog.line("\(part.isMain ? "content" : "panel \(part.x)"): scroll bar unreadable")
             return .unreadable
         }
         let from = setPositions[key(part)] ?? position.y
@@ -664,7 +633,6 @@ final class ScrollCapture: ObservableObject {
         if abs(target - from) < 0.5 { return .atEnd }
         setPositions[key(part)] = target
         bar.scroll(to: target)
-        ScrollLog.line("    scroll bar: from \(Int(from)) to \(Int(target)) of \(Int(position.range)) pt")
         return .moved(target - from)
     }
 
@@ -697,7 +665,6 @@ final class ScrollCapture: ObservableObject {
     /// the task cancelled).
     private func wheel(_ amount: CGFloat, at point: CGPoint, home: inout NSPoint, watchMouse: Bool = true) async -> Bool {
         guard isInFront(at: point) else {
-            ScrollLog.line("not scrolled: another window is in front at \(point)")
             return false
         }
         CGWarpMouseCursorPosition(point)
@@ -717,7 +684,6 @@ final class ScrollCapture: ObservableObject {
         var sent: CGFloat = 0
         while sent < abs(amount) {
             guard !watchMouse || !Task.isCancelled && hypot(NSEvent.mouseLocation.x - home.x, NSEvent.mouseLocation.y - home.y) <= 6 else {
-                ScrollLog.line("only \(sent) of \(amount) pt sent at \(point) (mouse moved or cancelled)")
                 if sent > 0 { post(0, phase: .ended) }
                 return false
             }
@@ -742,8 +708,6 @@ final class ScrollCapture: ObservableObject {
     static let shortHeight: CGFloat = 480
     /// The question on screen, if any.
     private var question: ScrollQuestion?
-    /// PROTOTYPE testing: the answers to give by themselves, in order ("stop", "more", "end", "again").
-    private var testAnswers: [String]?
 
     /// Kanif stops to ask in a macOS alert: before scrolling an area too short to follow reliably,
     /// every few screens whether to go on (very long pages, and pages that load more forever, like
@@ -774,21 +738,10 @@ final class ScrollCapture: ObservableObject {
         panel.show(title: title, text: text, buttons: buttons, over: appKitRect) { [weak self] index in
             self?.answer(question, index)
         }
-        ScrollLog.line("alert \(question) shown (\(screens) screens): \(panel.state)")
-        if var answers = testAnswers { // PROTOTYPE testing
-            let given = answers.isEmpty ? "stop" : answers.removeFirst()
-            testAnswers = answers
-            let index = ["stop": 0, "more": 1, "again": 1, "end": 2][given].map { min($0, buttons.count - 1) } ?? 0
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                ScrollLog.line("test: answering \(given), \(panel.state)")
-                panel.press(index)
-            }
-        }
     }
 
     private func answer(_ question: Question, _ index: Int) {
         self.question = nil
-        ScrollLog.line("alert answered: button \(index + 1), running \(isRunning), phase \(phase)")
         guard isRunning, phase == .asking else { return }
         targetApp?.activate()
         capsule?.orderFrontRegardless()
@@ -823,13 +776,8 @@ final class ScrollCapture: ObservableObject {
         guard let assembly, let m = model,
               let space = colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
               let image = assembly.image(colorSpace: space) else {
-            ScrollLog.line("finish: no picture")
-            ScrollLog.end()
             return
         }
-        ScrollLog.line("finish: picture \(image.width)×\(image.height) px, parts \(assembly.parts.map { "\($0.x)+\($0.width): \($0.stitcher.height) px" })")
-        if testAnswers != nil { ScrollLog.saveResult(image) } // PROTOTYPE testing
-        testAnswers = nil
         self.assembly = nil
         Task { await returnToStart(assembly) }
         ScreenshotUI.playShutter()
@@ -837,8 +785,6 @@ final class ScrollCapture: ObservableObject {
     }
 
     func cancel() {
-        ScrollLog.line("cancel")
-        testAnswers = nil
         stop()
         let assembly = self.assembly
         self.assembly = nil
@@ -850,15 +796,12 @@ final class ScrollCapture: ObservableObject {
     /// fifths), so it goes by its pictures: up by the distance measured, then, until the picture matches
     /// the first one, by what's left, scaled by how much the app really scrolled. Needs Accessibility.
     private func returnToStart(_ assembly: ScrollAssembly?) async {
-        defer { if !isRunning { ScrollLog.end() } } // unless another capture has begun meanwhile
         guard let assembly, let start = startFrame, AXIsProcessTrusted() else { return }
         try? await Task.sleep(for: .milliseconds(100)) // a step of auto-scroll may still be ending
         var home = NSEvent.mouseLocation
         for part in assembly.parts where part.stitcher.travelled != 0 {
-            let name = part.isMain ? "content" : "panel \(part.x)"
             if case .bar(let bar) = drivers[key(part)] ?? .wheel, let start = startPositions[key(part)] {
                 bar.scroll(to: start)
-                ScrollLog.line("back to the start: \(name) set back to \(start) pt")
                 continue
             }
             let crop = { (frame: ScrollFrame) in
@@ -869,7 +812,6 @@ final class ScrollCapture: ObservableObject {
             // until the first picture is in sight; then by what's left, scaled by how much the app really
             // scrolls for what it's sent.
             guard isInFront(at: point(of: part)) else {
-                ScrollLog.line("back to the start: \(name) left where it is, another window is in front")
                 continue
             }
             var left = CGFloat(part.stitcher.travelled) / scale // points still to go up, as far as Kanif knows
@@ -885,7 +827,6 @@ final class ScrollCapture: ObservableObject {
                 let prints = ScrollStitcher.Prints(crop(now), scale: Int(scale.rounded()))
                 if send > 0, let last, ScrollStitcher.locate(prints, against: last, known: part.stitcher.known)?.shift == 0,
                    ScrollStitcher.locate(prints, against: last, sureOnly: true, known: part.stitcher.known) != nil {
-                    ScrollLog.line("back to the start: \(name) doesn't go up any more: at the top")
                     left = 0
                     break
                 }
@@ -899,7 +840,6 @@ final class ScrollCapture: ObservableObject {
                 left = stillToGo
                 if abs(found.shift) <= 2 { left = 0 }
             }
-            ScrollLog.line("back to the start: \(name) \(left) pt off")
         }
         if NSMouseInRect(NSEvent.mouseLocation, appKitRect, false) == false { CGWarpMouseCursorPosition(scrollPoint) }
     }
@@ -939,8 +879,8 @@ final class ScrollCapture: ObservableObject {
         let handle: (NSEvent) -> Bool = { [weak self] event in
             guard let self, self.isRunning, self.phase != .asking else { return false } // the alert has the keys
             switch event.keyCode {
-            case 53: ScrollLog.line("Esc"); self.cancel(); return true
-            case 36, 76: ScrollLog.line("Return"); self.finish(); return true
+            case 53: self.cancel(); return true
+            case 36, 76: self.finish(); return true
             default: return false
             }
         }
@@ -1214,21 +1154,6 @@ final class ScrollQuestion: NSObject {
         }
     }
 
-    /// For the log: shown, in front (key), the pointer on the default button.
-    var state: String {
-        let window = alert.window
-        let onDefault = alert.buttons.first.map { button in
-            NSMouseInRect(NSEvent.mouseLocation, window.convertToScreen(button.convert(button.bounds, to: nil)), false)
-        } ?? false
-        return "visible \(window.isVisible), key \(window.isKeyWindow), pointer on default \(onDefault)"
-    }
-
-    /// PROTOTYPE testing: a button pressed as if clicked.
-    func press(_ index: Int) {
-        guard index < alert.buttons.count else { return }
-        alert.buttons[index].performClick(nil)
-    }
-
     func close() {
         answered = nil
         alert.window.orderOut(nil)
@@ -1238,102 +1163,6 @@ final class ScrollQuestion: NSObject {
         let answered = self.answered
         close()
         answered?(sender.tag)
-    }
-}
-
-// MARK: - PROTOTYPE testing
-
-extension ScrollCapture {
-    /// With the file ~/Library/Logs/Kanif/Scrolling Capture/.test present (nobody else's business: it's
-    /// for testing the prototype), the distributed notification "tools.kanif.scroll-test", its object
-    /// "pid x y answers" (the point in global top-left points; answers like "more,end"), starts a capture
-    /// of that app's window under the point, as if it had been clicked there, and answers the questions
-    /// by itself. The tall picture is saved in the capture's log folder too.
-    static func listenForTests(_ m: ToolboxModel) {
-        DistributedNotificationCenter.default().addObserver(forName: .init("tools.kanif.scroll-test"), object: nil,
-                                                            queue: .main) { note in
-            let flag = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Logs/Kanif/Scrolling Capture/.test")
-            guard FileManager.default.fileExists(atPath: flag.path), let words = (note.object as? String)?.split(separator: " ") else { return }
-            // "resize pid title left top width height": the app's window whose title has `title` moved and
-            // resized (points), and brought to the front.
-            if words.first == "resize", words.count == 7, let pid = Int32(words[1]) {
-                let n = words.dropFirst(3).compactMap { Double($0) }
-                guard n.count == 4 else { return }
-                MainActor.assumeIsolated { resize(pid: pid, titled: String(words[2]), to: CGRect(x: n[0], y: n[1], width: n[2], height: n[3])) }
-                return
-            }
-            // "pid x y answers title": a capture at that point, only if the window there is in front and its
-            // title has `title` (a test window, never one of the user's).
-            guard words.count == 5, let pid = Int32(words[0]), let x = Double(words[1]), let y = Double(words[2]) else { return }
-            let answers = words[3].split(separator: ",").map(String.init)
-            MainActor.assumeIsolated {
-                Task { await shared.test(pid: pid, point: CGPoint(x: x, y: y), answers: answers, titled: String(words[4]), model: m) }
-            }
-        }
-    }
-
-    private static func resize(pid: pid_t, titled title: String, to frame: CGRect) {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return }
-        for window in windows {
-            var name: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &name) == .success,
-                  (name as? String)?.contains(title) == true else { continue }
-            var newOrigin = frame.origin, newSize = frame.size
-            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &newOrigin)!)
-            AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &newSize)!)
-            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &newOrigin)!)
-            AXUIElementPerformAction(window, kAXRaiseAction as CFString) // in front of the app's other windows
-            NSRunningApplication(processIdentifier: pid)?.activate()
-            return
-        }
-    }
-
-    private func test(pid: pid_t, point: CGPoint, answers: [String], titled title: String, model m: ToolboxModel) async {
-        let skipped = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/Kanif/Scrolling Capture/.skipped")
-        func skip(_ why: String) { try? why.write(to: skipped, atomically: true, encoding: .utf8) }
-        guard !isRunning else { return skip("a capture is running") }
-        // The window in front at the point, whoever's it is (Kanif's own aside).
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        func bounds(_ info: [String: Any]) -> CGRect? {
-            (info[kCGWindowBounds as String] as? [String: CGFloat]).map {
-                CGRect(x: $0["X"] ?? 0, y: $0["Y"] ?? 0, width: $0["Width"] ?? 0, height: $0["Height"] ?? 0)
-            }
-        }
-        guard let info = list.first(where: { info in
-                  (info[kCGWindowLayer as String] as? Int) == 0 && (info[kCGWindowOwnerPID as String] as? Int32) != getpid()
-                      && bounds(info)?.contains(point) == true
-              }),
-              (info[kCGWindowOwnerPID as String] as? Int32) == pid,
-              let id = info[kCGWindowNumber as String] as? CGWindowID,
-              let window = bounds(info) else { return skip("the window in front at \(point) isn't one of pid \(pid)") }
-        // Its title, through Accessibility: the app's window with that frame.
-        var value: CFTypeRef?
-        let windows = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &value) == .success
-            ? value as? [AXUIElement] ?? [] : []
-        let titles: [String] = windows.compactMap { w in
-            var t: CFTypeRef?, p: CFTypeRef?, s: CFTypeRef?
-            var origin = CGPoint.zero, size = CGSize.zero
-            guard AXUIElementCopyAttributeValue(w, kAXTitleAttribute as CFString, &t) == .success,
-                  AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &p) == .success,
-                  AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &s) == .success,
-                  AXValueGetValue(p as! AXValue, .cgPoint, &origin), AXValueGetValue(s as! AXValue, .cgSize, &size),
-                  CGRect(origin: origin, size: size) == window else { return nil }
-            return t as? String
-        }
-        guard titles.contains(where: { $0.contains(title) }) else {
-            return skip("the window in front at \(point) isn't titled \(title)")
-        }
-        let top = NSScreen.screens.first?.frame.maxY ?? 0
-        let click = NSPoint(x: point.x, y: top - point.y)
-        let zone = ScrollZones.zone(at: click, pid: pid).map { $0.intersection(NSRect(x: window.minX, y: top - window.maxY,
-                                                                                      width: window.width, height: window.height)) }
-        testAnswers = answers
-        await start(windowID: id, pid: pid, window: window, zone: zone.flatMap { $0.width >= 40 && $0.height >= 40 ? $0 : nil },
-                    click: click, model: m)
     }
 }
 
@@ -1539,94 +1368,5 @@ struct ScrollCaptureHUDView: View {
         guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
         try? png.write(to: URL(fileURLWithPath: path))
-    }
-}
-
-// MARK: - Log (PROTOTYPE debugging)
-
-/// Every Scrolling Capture writes what it does to ~/Library/Logs/Kanif/Scrolling Capture/<date>/log.txt,
-/// with the pictures it gave the stitcher (PNG, at most 150, skipped when the disk falls behind), so a
-/// bad result can be replayed exactly. Prototype only: to remove before it ships.
-enum ScrollLog {
-    nonisolated(unsafe) private static var folder: URL?
-    nonisolated(unsafe) private static var file: FileHandle?
-    nonisolated(unsafe) private static var start = Date()
-    nonisolated(unsafe) private static var saved = 0
-    nonisolated(unsafe) private static var pending = 0
-    private static let queue = DispatchQueue(label: "Kanif.ScrollLog")
-    /// Pictures are encoded apart, so that the log never waits for them (nor Kanif for the log).
-    private static let pictures = DispatchQueue(label: "Kanif.ScrollLog.pictures")
-    private static let counts = NSLock()
-
-    static func begin() {
-        counts.lock()
-        defer { counts.unlock() }
-        queue.sync {
-            try? file?.close()
-            let format = DateFormatter()
-            format.dateFormat = "yyyy-MM-dd HH.mm.ss"
-            let name = format.string(from: Date())
-            let dir = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Logs/Kanif/Scrolling Capture/\(name)", isDirectory: true)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let url = dir.appendingPathComponent("log.txt")
-            FileManager.default.createFile(atPath: url.path, contents: nil)
-            folder = dir
-            file = try? FileHandle(forWritingTo: url)
-            start = Date()
-            saved = 0
-            pending = 0
-        }
-        line("Kanif \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"), Scrolling Capture")
-    }
-
-    static func line(_ text: String) {
-        let t = String(format: "%8.3f  ", Date().timeIntervalSince(start))
-        queue.async { file?.write(Data((t + text + "\n").utf8)) }
-    }
-
-    /// The picture, as given to the stitcher, numbered in order.
-    static func save(_ frame: ScrollFrame, _ label: String) {
-        counts.lock()
-        let index: Int? = folder != nil && saved < 150 && pending < 3 ? { saved += 1; pending += 1; return saved }() : nil
-        let folder = self.folder
-        counts.unlock()
-        guard let index, let folder else {
-            line("  (picture \(label) not saved)")
-            return
-        }
-        pictures.async {
-            defer { counts.lock(); pending -= 1; counts.unlock() }
-            let name = String(format: "%03d-", index) + label.replacingOccurrences(of: "/", with: "-") + ".png"
-            let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-            guard let provider = CGDataProvider(data: Data(frame.pixels) as CFData),
-                  let image = CGImage(width: frame.width, height: frame.height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                      bytesPerRow: frame.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: info, provider: provider, decode: nil, shouldInterpolate: false,
-                                      intent: .defaultIntent),
-                  let dest = CGImageDestinationCreateWithURL(folder.appendingPathComponent(name) as CFURL,
-                                                             "public.png" as CFString, 1, nil) else { return }
-            CGImageDestinationAddImage(dest, image, nil)
-            CGImageDestinationFinalize(dest)
-        }
-    }
-
-    /// PROTOTYPE testing: the tall picture, as result.png.
-    static func saveResult(_ image: CGImage) {
-        queue.async {
-            guard let folder, let dest = CGImageDestinationCreateWithURL(folder.appendingPathComponent("result.png") as CFURL,
-                                                                         "public.png" as CFString, 1, nil) else { return }
-            CGImageDestinationAddImage(dest, image, nil)
-            CGImageDestinationFinalize(dest)
-        }
-    }
-
-    static func end() {
-        ScrollStitcher.trace = nil
-        line("end")
-        queue.async {
-            try? file?.close()
-            file = nil
-        }
     }
 }

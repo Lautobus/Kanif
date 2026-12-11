@@ -154,6 +154,8 @@ To check the selector (area, window, loupe) without opening it: `.build/release/
 | `KanifGlyph.swift` | Kanif's knife: menu bar icon and app icon |
 | `Capture.swift` | The capture tools: areas from the frozen screen (the screen's own pixels and colour profile, the same file as ⇧⌘4); windows, screens and videos through `screencapture`, with macOS's own thumbnail |
 | `ZoneSelector.swift` | The one selector for areas, windows and pixels, on the frozen screen: loupe and crosshair, an area to adjust (handles, move, click inside); `--snapshot-selection` draws its states |
+| `ScrollCapture.swift` | Scrolling Capture: scrolls the chosen window (its scroll bar through Accessibility, or the wheel), takes its pictures (ScreenCaptureKit), asks every few screens (a macOS alert that doesn't block), puts the window back where it was; its capsule and preview, which `--snapshot-scroll-hud` draws. Its rules are written in `Kanif-atelier/capture-defilante/conception.md`, beside the repository |
+| `ScrollStitcher.swift` | Joins a scrolling capture's pictures into one: where each picture goes (fingerprinted cells that vote), fixed bars, pinned boxes (cookie banners), side panels, columns that move their own way (a minimap) |
 | `ScreenshotUI.swift` | Kanif's own pictures to macOS's floating thumbnail (its undocumented service, as Parallels Toolbox does; Kanif saves the file itself if macOS doesn't take it), or to the clipboard |
 | `ColorPicker.swift` | The Color Picker window: codes, harmonies, tones, contrast, history, settings; Kanif's menus |
 | `RecordingHUD.swift` | The floating capsule with the Stop button while recording |
@@ -170,7 +172,7 @@ To check the selector (area, window, loupe) without opening it: `.build/release/
 
 ## Permissions
 
-Only one: **Screen Recording** for "Kanif" (System Settings › Privacy & Security). For macOS to keep it from one update to the next, the app must be signed with the same certificate every time: the Developer ID certificate, or for a personal build the one `./scripts/make-signing-cert.sh` creates once in the login keychain. After a change of certificate (to Developer ID, for instance), macOS asks for the permission once more.
+**Screen Recording** for "Kanif" (System Settings › Privacy & Security), to capture. **Accessibility**, for Scrolling Capture only: to find the part of a window that scrolls and scroll it by itself; macOS asks the first time, and without it you scroll and the pictures follow. For macOS to keep them from one update to the next, the app must be signed with the same certificate every time: the Developer ID certificate, or for a personal build the one `./scripts/make-signing-cert.sh` creates once in the login keychain. After a change of certificate (to Developer ID, for instance), macOS asks for the permissions once more.
 
 ## Security
 
