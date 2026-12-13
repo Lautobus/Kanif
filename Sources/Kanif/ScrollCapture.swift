@@ -1344,7 +1344,7 @@ struct ScrollCaptureHUDView: View {
             .foregroundStyle(.white)
             .padding(.horizontal, primary ? 12 : 10)
             .padding(.vertical, 5)
-            .background(Capsule().fill(primary ? KanifColor.blue.color : Color.white.opacity(0.14)))
+            .background(Capsule().fill(primary ? KanifUI.blueColor : Color.white.opacity(0.14)))
         }
         .buttonStyle(.plain)
     }

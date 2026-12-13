@@ -492,6 +492,9 @@ final class VideoDownloader: ObservableObject {
         job.task = Task { await resolve(job) }
     }
 
+    /// Developer aid (see DemoLists).
+    func show(_ jobs: [DownloadJob]) { self.jobs = jobs }
+
     func clearFinished() {
         jobs.filter { !$0.isActive }.forEach { history.forget($0.id) }
         jobs.removeAll { !$0.isActive }
@@ -659,7 +662,7 @@ struct DownloaderWindow: View {
     @State private var targeted = false
     @State private var preferences = DownloadPreferences.current()
     @FocusState private var fieldFocused: Bool
-    /// The head's band, empty while the settings show (see BandStage).
+    /// The zone under the title, empty while the settings show (see BandStage).
     @State private var band = BandStage(empty: ToolSettings.shared.showing)
 
     private var links: [String] { VideoDownloader.links(in: text) }
@@ -670,22 +673,18 @@ struct DownloaderWindow: View {
                 HStack(spacing: 8) {
                     field
                     Button(links.count > 1 ? "Download \(links.count)" : "Download", action: submit)
-                        .buttonStyle(KanifButtonStyle())
+                        .buttonStyle(KanifButtonStyle(minWidth: 100))
                         .keyboardShortcut(.defaultAction)
                         .disabled(links.isEmpty)
-                        .opacity(links.isEmpty ? 0.45 : 1)
                 }
             }
             SettingsSwap(showing: settings.showing, band: $band) {
-                CappedScroll(maxHeight: 520) { DownloadSettings() }
+                DownloadSettings()
             } content: {
                 list
             }
         }
-        .frame(width: KanifUI.width)
-        .background(KanifUI.bodyColor)
-        .background(KanifWindowStyle())
-        .toolbar { ToolbarItem(placement: .primaryAction) { GearButton() } }
+        .toolWindow("Download Video", settingsTitle: "Download Settings", width: KanifUI.Width.download)
         .onDrop(of: [.url, .fileURL, .plainText], isTargeted: $targeted, perform: receive)
         // New links (typed, dropped, sent to the Dock icon): back from the settings to the list.
         .onChange(of: downloader.jobs.count) { old, new in if new > old { settings.showing = false } }
@@ -700,45 +699,47 @@ struct DownloaderWindow: View {
     }
 
     /// The links at work, or the instructions while there are none.
-    @ViewBuilder private var list: some View {
-        if downloader.jobs.isEmpty {
-            EmptyDropState(symbol: "arrow.down.circle", title: "Paste a link above",
-                           message: "One link, a list of links or a playlist. You can also drop links or a text file here, or on this tool's Dock icon.",
-                           linkTitle: "Paste from the Clipboard", targeted: targeted) { pasteFromClipboard() }
-                .padding(.vertical, 12)
-        } else {
-            CappedScroll(maxHeight: 392) {
-                GlideList(items: downloader.jobs) { DownloadRow(job: $0) }
-                    .padding(.vertical, 8)
+    private var list: some View {
+        VStack(spacing: 0) {
+            if downloader.jobs.isEmpty {
+                DropZone(symbol: "link", title: "Drop video links here", targeted: targeted, framed: false, height: 118) {
+                    Button("Paste from the Clipboard", action: pasteFromClipboard)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(KanifUI.accentColor)
+                }
+                .help("One link, a list of links or a playlist. Links and text files also drop on this tool's Dock icon.")
+                .padding(.horizontal, 10)
+            } else {
+                CappedScroll(maxHeight: 428) {
+                    JobList(items: downloader.jobs) { DownloadRow(job: $0) }
+                }
             }
-            StatusLine(text: statusText, actionTitle: downloader.hasFinishedJobs ? "Clear finished" : nil) {
-                downloader.clearFinished()
-            }
+            FolderLine(text: folderText, folder: preferences.folder,
+                       clearTitle: downloader.hasFinishedJobs ? "Clear finished" : nil) { downloader.clearFinished() }
         }
     }
 
     private var field: some View {
         HStack(spacing: 6) {
-            TextField("Paste one or more video links", text: $text)
+            TextField("Video links", text: $text, prompt: Text(""))
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .placeholder("Paste one or more video links", shown: text.isEmpty)
+                .font(.system(size: 12))
                 .focused($fieldFocused)
                 .onSubmit(submit)
             if let tag {
                 Text(tag)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(KanifUI.hover))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(KanifUI.secondaryColor)
                     .fixedSize()
             }
         }
         .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(KanifUI.bodyColor))
+        .frame(height: 29)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(KanifUI.softColor))
         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .strokeBorder(fieldFocused ? Color.primary.opacity(0.35) : KanifUI.lineColor, lineWidth: 1))
+            .strokeBorder(KanifUI.blueColor.opacity(fieldFocused ? 0.7 : 0), lineWidth: 1.5))
         .animation(KanifUI.fast, value: fieldFocused)
     }
 
@@ -748,17 +749,10 @@ struct DownloaderWindow: View {
         return nil
     }
 
-    private var statusText: String {
-        let jobs = downloader.jobs
-        let running = jobs.filter { switch $0.state { case .running, .updating: true; default: false } }.count
-        let waiting = jobs.filter { switch $0.state { case .waiting, .resolving: true; default: false } }.count
-        var parts = [counted(jobs.count, "video")]
-        if running > 0 { parts.append("\(running) downloading") }
-        if waiting > 0 { parts.append("\(waiting) waiting") }
-        if running == 0 && waiting == 0 {
-            parts.append("saved to \(FileManager.default.displayName(atPath: preferences.folder.path))")
-        }
-        return parts.joined(separator: " · ")
+    /// "2 videos · Downloads".
+    private var folderText: String {
+        let folder = FileManager.default.displayName(atPath: preferences.folder.path)
+        return downloader.jobs.isEmpty ? folder : counted(downloader.jobs.count, "video") + "  ·  " + folder
     }
 
     /// Offers the copied link(s), without overwriting what the user typed.
@@ -815,6 +809,9 @@ struct DownloaderWindow: View {
 /// choices (quality, subtitles, audio), before, during and after the download.
 struct DownloadRow: View {
     @ObservedObject var job: DownloadJob
+    @State private var hovering = false
+    /// What is under the title starts after the picture: 60 + 13.
+    private static let indent: CGFloat = 73
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -823,18 +820,19 @@ struct DownloadRow: View {
                 Button("Sign In to \(site)…") {
                     SignIns.open(job.link) { VideoDownloader.shared.retry(job) }
                 }
-                .buttonStyle(.link)
-                .font(.system(size: 12))
-                .padding(.leading, 68)
-                .padding(.bottom, 10)
+                .buttonStyle(KanifButtonStyle())
+                .padding(.leading, Self.indent)
+                .padding(.bottom, 12)
             }
             if showsChoices {
                 ChoiceBar(job: job)
-                    .padding(.leading, 68) // under the title: thumbnail 56 + 12
-                    .padding(.bottom, 10)
+                    .padding(.leading, Self.indent)
+                    .padding(.bottom, 16)
                     .transition(.opacity)
             }
         }
+        .padding(.top, 4)
+        .onHover { hovering = $0 }
         .animation(KanifUI.moderate, value: showsChoices)
         .contextMenu {
             if let file = job.file {
@@ -865,39 +863,54 @@ struct DownloadRow: View {
         }
     }
 
-    private var cancel: (symbol: String, help: String, run: () -> Void) {
-        ("xmark.circle.fill", "Cancel", { VideoDownloader.shared.cancel(job) })
+    private var cancel: some View {
+        SymbolButton(symbol: "xmark.circle", help: "Cancel") { VideoDownloader.shared.cancel(job) }
     }
 
-    /// The same cross once it's over: the row leaves the list, the file stays.
-    private var remove: (symbol: String, help: String, run: () -> Void) {
-        ("xmark.circle.fill", "Remove from List", { VideoDownloader.shared.remove(job) })
+    /// Once it's over: the row leaves the list, the file stays. Only under the pointer, so that
+    /// the row keeps one action in sight.
+    private var remove: some View {
+        SymbolButton(symbol: "xmark", help: "Remove from List", size: 11) { VideoDownloader.shared.remove(job) }
+            .opacity(hovering ? 1 : 0)
+            .animation(KanifUI.fast, value: hovering)
     }
 
     @ViewBuilder private var content: some View {
         switch job.state {
         case .resolving:
-            JobRowView(title: job.title, status: "Looking for the video…", indeterminate: true, action: cancel) { thumb }
+            row("Looking for the video…", indeterminate: true) { cancel }
         case .waiting:
-            JobRowView(title: job.title, status: job.playlistTitle.map { "Waiting · \($0)" } ?? "Waiting", action: cancel) { thumb }
+            row(job.playlistTitle.map { "Waiting · \($0)" } ?? "Waiting", dimmed: true) { cancel }
         case .running, .updating:
-            if let progress = job.progress {
-                JobRowView(title: job.title, status: job.detail, progress: progress, action: cancel) { thumb }
-            } else {
-                JobRowView(title: job.title, status: job.detail, indeterminate: true, action: cancel) { thumb }
-            }
+            row(job.detail, progress: job.progress, indeterminate: job.progress == nil) { cancel }.help(job.detail)
         case .done(let file):
-            JobRowView(title: job.title, status: job.note ?? "Saved to \(FileManager.default.displayName(atPath: file.deletingLastPathComponent().path))",
-                       tone: job.note == nil ? .done : .normal, action: remove) { thumb }
-                .onDrag { NSItemProvider(contentsOf: file) ?? NSItemProvider() }
+            row(job.note ?? "Saved to \(FileManager.default.displayName(atPath: file.deletingLastPathComponent().path))",
+                tone: job.note == nil ? .done : .normal) {
+                HStack(spacing: 0) {
+                    remove
+                    SymbolButton(symbol: "folder", help: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                }
+            }
+            .onDrag { NSItemProvider(contentsOf: file) ?? NSItemProvider() }
         case .failed(let message):
-            JobRowView(title: job.title, status: message, tone: .failed, action: remove) { thumb }
+            row(message, tone: .failed, dimmed: true) {
+                HStack(spacing: 4) {
+                    remove
+                    Button("Retry") { VideoDownloader.shared.retry(job) }.buttonStyle(KanifButtonStyle(prominent: false, minWidth: 58))
+                }
+            }
         case .cancelled:
-            JobRowView(title: job.title, status: "Canceled", action: remove) { thumb }
+            row("Canceled", dimmed: true) { remove }
         }
     }
 
-    private var thumb: some View { RemoteThumbnail(url: job.thumbnail) }
+    private func row<Action: View>(_ status: String, tone: JobTone = .normal, progress: Double? = nil, indeterminate: Bool = false,
+                                   dimmed: Bool = false, @ViewBuilder action: () -> Action) -> some View {
+        JobRowView(title: job.title, status: status, tone: tone, progress: progress, indeterminate: indeterminate, dimmed: dimmed,
+                   thumbnailSize: CGSize(width: 60, height: 40), titleWeight: .semibold) {
+            RemoteThumbnail(url: job.thumbnail)
+        } action: { action() }
+    }
 }
 
 /// The menus of a video's row: quality, subtitles, audio. What the video offers, its sizes,
@@ -907,13 +920,11 @@ struct ChoiceBar: View {
 
     var body: some View {
         if let offer = job.offer, let choice = job.choice {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if !offer.qualities.isEmpty { quality(offer, choice) }
                 if !offer.subtitles.isEmpty { subtitles(offer, choice) }
                 audio(offer, choice)
             }
-            .controlSize(.small)
-            .font(.system(size: 11.5))
         }
     }
 
@@ -940,11 +951,10 @@ struct ChoiceBar: View {
                 }
             }
         } label: {
-            Text(choice.height.map { "\($0)p" } ?? "Best")
+            ChoiceLabel(text: choice.height.map { "\($0)p" } ?? "Best", symbol: nil)
         }
         .accessibilityLabel("Quality")
-        .menuStyle(.button)
-        .fixedSize()
+        .kanifMenu()
         .help("Quality")
     }
 
@@ -973,11 +983,9 @@ struct ChoiceBar: View {
                 }
             }
         } label: {
-            Label(choice.subtitle.flatMap { offer.subtitle($0)?.shortName } ?? "Off", systemImage: "captions.bubble")
-                .labelStyle(.titleAndIcon)
+            ChoiceLabel(text: choice.subtitle.flatMap { offer.subtitle($0)?.shortName } ?? "Off", symbol: "captions.bubble")
         }
-        .menuStyle(.button)
-        .fixedSize()
+        .kanifMenu()
         .help("Shown when the video opens. All \(offer.subtitles.count) subtitles are in the file, to pick in the player.")
         .accessibilityLabel("Subtitles shown")
     }
@@ -996,17 +1004,13 @@ struct ChoiceBar: View {
                     }
                 }
             } label: {
-                Label(audioTitle(offer, choice), systemImage: "speaker.wave.2")
-                    .labelStyle(.titleAndIcon)
+                ChoiceLabel(text: audioTitle(offer, choice), symbol: "speaker.wave.2")
             }
-            .menuStyle(.button)
-            .fixedSize()
+            .kanifMenu()
             .help("Audio")
             .accessibilityLabel("Audio")
         } else if let only = offer.audios.first {
-            Label(only.shortName, systemImage: "speaker.wave.2")
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(.secondary)
+            ChoiceLabel(text: only.shortName, symbol: "speaker.wave.2", opens: false)
                 .help("The only audio track")
         }
     }
@@ -1018,11 +1022,47 @@ struct ChoiceBar: View {
     }
 }
 
+/// A menu of the row: what is chosen, on a soft tile.
+private struct ChoiceLabel: View {
+    let text: String
+    let symbol: String?
+    /// A single track has nothing to choose: no tile, no chevron.
+    var opens = true
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .light)).foregroundStyle(KanifUI.secondaryColor) }
+            Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(opens ? KanifUI.inkColor : KanifUI.secondaryColor).lineLimit(1)
+            if opens {
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(KanifUI.secondaryColor).padding(.leading, 6)
+            }
+        }
+        .padding(.horizontal, opens ? 9 : 2)
+        .frame(height: 25)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(opens ? KanifUI.softColor : .clear))
+        .contentShape(Rectangle())
+    }
+}
+
 // MARK: - Settings
 
-/// Download Video's settings, in its window (the gear or ⌘,).
+/// Download Video's settings, in its window (the gear or ⌘,): what new videos are, their
+/// languages, and the rest. The three tabs have the same height, so the window stays still.
 struct DownloadSettings: View {
     private typealias Key = DownloadPreferences.Key
+
+    private enum Page: String, CaseIterable {
+        case videos, languages, general
+        var title: String {
+            switch self {
+            case .videos: "New Videos"
+            case .languages: "Languages"
+            case .general: "General"
+            }
+        }
+    }
+
+    @State private var page = Page.allCases.first { DeveloperAids.arguments.contains("--page-\($0.rawValue)") } ?? .videos
     @AppStorage(Key.kind) private var kind: DownloadKind = .video
     @AppStorage(Key.quality) private var quality: DownloadQuality = .fullHD
     @AppStorage(Key.compatible) private var compatible = true
@@ -1045,106 +1085,97 @@ struct DownloadSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingSection("New Videos")
-            SettingRow("Start with", detail: "What a new video uses, until you change it on its row.") {
-                Picker("Start with", selection: $start) {
-                    ForEach(DownloadStart.allCases) { Text($0.title).tag($0) }
+            SegmentTabs(tabs: Page.allCases, selection: page, title: \.title) { page = $0 }
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
+            SameHeightPages(pages: Page.allCases, showing: page) { page in
+                switch page {
+                case .videos: newVideos
+                case .languages: languages
+                case .general: general
                 }
             }
-
-            SettingSection("Video")
-            SettingRow("Download") {
-                Picker("Download", selection: $kind) {
-                    ForEach(DownloadKind.allCases) { Text($0.title).tag($0) }
-                }
-            }
-            RowDivider()
-            Group {
-                SettingRow("Maximum quality") {
-                    Picker("Maximum quality", selection: $quality) {
-                        ForEach(DownloadQuality.allCases) { Text($0.title).tag($0) }
-                    }
-                }
-                RowDivider()
-                SettingRow("Prefer compatibility",
-                           detail: "H.264 and AAC, which play everywhere. On YouTube this often caps quality at 1080p.") {
-                    Toggle("Prefer compatibility", isOn: $compatible).toggleStyle(.switch).controlSize(.small)
-                }
-            }
-            .disabled(kind == .audio)
-
-            SettingSection("Audio")
-            SettingRow("Preferred language",
-                       detail: "When the video offers several audio tracks; otherwise the only track is kept.") {
-                Picker("Preferred language", selection: $language) {
-                    ForEach(AudioLanguage.allCases) { Text($0.title).tag($0) }
-                }
-            }
-
-            SettingSection("Subtitles")
-            Group {
-                SettingRow("Shown by default",
-                           detail: "Every subtitle of the video comes in its file; this one shows when it opens.") {
-                    Picker("Shown by default", selection: $defaultSubtitle) {
-                        ForEach(DefaultSubtitle.allCases) { Text($0.title).tag($0) }
-                    }
-                }
-                RowDivider()
-                SettingRow("Include automatic subtitles",
-                           detail: "Generated by the site, in French, English and the original language, when it has no others.") {
-                    Toggle("Include automatic subtitles", isOn: $autoSubtitles).toggleStyle(.switch).controlSize(.small)
-                }
-                RowDivider()
-                SettingRow("Format") {
-                    Picker("Format", selection: $subtitleMode) {
-                        ForEach(SubtitleMode.allCases) { Text($0.title).tag($0) }
-                    }
-                }
-            }
-            .disabled(kind == .audio)
-
-            SettingSection("Sign-ins")
-            SignInsSettings()
-
-            SettingSection("Saving")
-            SettingRow("Folder", detail: (folder.path as NSString).abbreviatingWithTildeInPath) {
-                Button("Choose…", action: chooseFolder).controlSize(.small)
-            }
-            RowDivider()
-            SettingRow("Whole playlist",
-                       detail: "When the link is part of a playlist. Otherwise only the linked video is downloaded.") {
-                Toggle("Whole playlist", isOn: $playlist).toggleStyle(.switch).controlSize(.small)
-            }
-            RowDivider()
-            SettingRow("Keep the list", detail: "To change a video later, even after quitting.") {
-                Picker("Keep the list", selection: $keepList) {
-                    Text("Until I Clear It").tag(true)
-                    Text("Until the App Quits").tag(false)
-                }
-            }
-
-            SettingSection("Downloader")
-            SettingRow("yt-dlp \(ytDlpVersion)", detail: updateMessage) {
-                HStack(spacing: 8) {
-                    if updating { ProgressView().controlSize(.small) }
-                    Button("Check for Updates") {
-                        updating = true
-                        updateMessage = nil
-                        Task {
-                            updateMessage = await BundledTools.updateYtDlp()
-                            ytDlpVersion = await BundledTools.ytDlpVersion()
-                            updating = false
-                        }
-                    }
-                    .controlSize(.small)
-                    .disabled(updating)
-                }
-            }
+            DoneBar { ToolSettings.shared.showing = false }.padding(.top, 10)
         }
-        .padding(.bottom, 8)
         .task(id: onScreen) {
             guard onScreen else { return }
             ytDlpVersion = await BundledTools.ytDlpVersion()
+        }
+    }
+
+    @ViewBuilder private var newVideos: some View {
+        SettingRow("Start with", detail: "Each video can be adjusted in the list.") {
+            ValuePicker("Start with", selection: $start, options: DownloadStart.allCases, title: \.title)
+        }
+        RowDivider()
+        SettingRow("Download") {
+            ValuePicker("Download", selection: $kind, options: DownloadKind.allCases, title: \.title)
+        }
+        Group {
+            SettingRow("Maximum quality") {
+                ValuePicker("Maximum quality", selection: $quality, options: DownloadQuality.allCases, title: \.title)
+            }
+            SwitchRow("Prefer compatibility", detail: "H.264 and AAC may limit YouTube videos to 1080p.", isOn: $compatible)
+        }
+        .disabled(kind == .audio)
+    }
+
+    @ViewBuilder private var languages: some View {
+        SettingRow("Audio track", detail: "If the video has it; otherwise its own track.") {
+            ValuePicker("Audio track", selection: $language, options: AudioLanguage.allCases, title: \.title)
+        }
+        RowDivider()
+        SettingSection("Subtitles")
+        Group {
+            SettingRow("Shown by default", detail: "All available subtitles are kept.") {
+                ValuePicker("Shown by default", selection: $defaultSubtitle, options: DefaultSubtitle.allCases, title: \.title)
+            }
+            SwitchRow("Include automatic subtitles", detail: "If none exist, use French, English and the original language.",
+                      isOn: $autoSubtitles)
+            SettingRow("Format") {
+                ValuePicker("Format", selection: $subtitleMode, options: SubtitleMode.allCases, title: \.title)
+            }
+        }
+        .disabled(kind == .audio)
+    }
+
+    @ViewBuilder private var general: some View {
+        HStack(spacing: 12) {
+            Text("Save to").font(.system(size: 13))
+            Text((folder.path as NSString).abbreviatingWithTildeInPath)
+                .font(.system(size: 12))
+                .foregroundStyle(KanifUI.secondaryColor)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(folder.path)
+            Spacer(minLength: 4)
+            Button("Choose…", action: chooseFolder).buttonStyle(KanifButtonStyle(prominent: false))
+        }
+        .padding(.horizontal, KanifUI.margin)
+        .frame(height: 32)
+        SwitchRow("Whole playlist", detail: "When the link is part of one. Off: only its video.", isOn: $playlist)
+        SettingRow("Keep the list") {
+            ValuePicker("Keep the list", selection: $keepList, options: [true, false]) { $0 ? "Until I Clear It" : "Until the App Quits" }
+        }
+        RowDivider()
+        SignInsSettings()
+        RowDivider()
+        SettingRow("yt-dlp \(ytDlpVersion)", detail: updateMessage) {
+            HStack(spacing: 8) {
+                if updating { ProgressView().controlSize(.small) }
+                Button("Check for Updates") {
+                    updating = true
+                    updateMessage = nil
+                    Task {
+                        updateMessage = await BundledTools.updateYtDlp()
+                        ytDlpVersion = await BundledTools.ytDlpVersion()
+                        updating = false
+                    }
+                }
+                .buttonStyle(KanifButtonStyle(prominent: false))
+                .disabled(updating)
+            }
         }
     }
 

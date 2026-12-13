@@ -76,6 +76,7 @@ final class ToolAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         launched = true
+        KanifTheme.follow()
         if Self.backgroundRun { DispatchQueue.main.async { self.goToBackground() } }
         if let snapshot = WindowSnapshot.request {
             WindowSnapshot.take({ Self.mainWindow }, to: snapshot.path, dark: snapshot.dark)
@@ -142,6 +143,7 @@ struct DownloaderApp: App {
 
     init() {
         _ = DownloadPreferences.current() // registers the default choices, once
+        DemoLists.fillIfAsked("download-video")
         ToolAppDelegate.hasRunningWork = { VideoDownloader.shared.hasRunningJobs }
         ToolAppDelegate.stopAllWork = { VideoDownloader.shared.cancelAll() }
         ToolAppDelegate.openFiles = { _ = VideoDownloader.shared.add(VideoDownloader.links(inFiles: $0)) }
@@ -169,7 +171,7 @@ struct DownloaderApp: App {
             DownloaderWindow().fitsWindow()
         }
         .windowResizability(.contentSize)
-        .windowToolbarStyle(.unified)
+        .windowToolbarStyle(.unifiedCompact)
         .commands { ToolSettingsCommands() }
     }
 }
@@ -181,6 +183,7 @@ struct ConverterApp: App {
         ToolAppDelegate.hasRunningWork = { VideoConverter.shared.hasRunningJobs }
         ToolAppDelegate.stopAllWork = { VideoConverter.shared.cancelAll() }
         ToolAppDelegate.openFiles = { VideoConverter.shared.add($0) }
+        DemoLists.fillIfAsked("convert-video")
     }
 
     var body: some Scene {
@@ -188,7 +191,7 @@ struct ConverterApp: App {
             ConverterWindow().fitsWindow()
         }
         .windowResizability(.contentSize)
-        .windowToolbarStyle(.unified)
+        .windowToolbarStyle(.unifiedCompact)
         .commands { ToolSettingsCommands() }
     }
 }

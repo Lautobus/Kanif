@@ -1,9 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Kanif's colors: the anthracite tile and the steel of the Kanif icon, plus one bright accent per
-/// category, which also gives the tile a slight cast. Red (Capture), yellow (Pick), turquoise (Media)
-/// and green (System) are in use; orange, blue and magenta are kept for new categories.
+/// The colors of the Dock icons: the anthracite tile and the steel of the Kanif icon, plus one
+/// bright accent, which also gives the tile a slight cast. The windows have theirs (KanifUI).
 enum KanifColor: CaseIterable {
     case red, orange, green, blue, magenta, turquoise, yellow
 
@@ -146,9 +145,9 @@ struct ToolIcon: View {
 /// `Kanif --render-icon download-video icon.png`, used by build.sh.
 enum AppIconRenderer {
     @MainActor static func render(toolID: String, to path: String) {
-        guard let tool = ToolCatalog.all.first(where: { $0.id == toolID }) else { return }
+        guard let tile = ToolTiles.all[toolID] else { return }
         // A 48 pt tile in a 60 pt square: the tile covers 80 % of the icon, like Apple's.
-        let content = ToolIcon(spec: tool.icon, color: tool.category.accent)
+        let content = ToolIcon(spec: tile.icon, color: tile.color)
             .frame(width: 60, height: 60)
         let renderer = ImageRenderer(content: content)
         renderer.scale = 1024 / 60
@@ -158,26 +157,45 @@ enum AppIconRenderer {
     }
 }
 
-/// Developer aid: every tool, light and dark, rendered to a PNG (`Kanif --snapshot file.png`).
+/// The tiles: the Dock icons of the tool apps, and the pictures of the website (which still shows
+/// every tool of Kanif 2.5). The panel doesn't use them: its list has its own pictograms.
+enum ToolTiles {
+    static let all: [String: (icon: IconSpec, color: KanifColor)] = [
+        "zone": (IconSpec(pictogram: .area, mark: .crosshair), .red),
+        "window": (IconSpec(pictogram: .window, mark: .closeButton), .red),
+        "screen": (IconSpec(pictogram: .display(.accent)), .red), // the whole screen surface
+        "scroll-capture": (IconSpec(pictogram: .window, badge: .download), .red),
+        "clip": (IconSpec(pictogram: .area, mark: .paperclip), .red),
+        "clip-window": (IconSpec(pictogram: .window, mark: .paperclip), .red),
+        "clip-screen": (IconSpec(pictogram: .display(.faint), mark: .paperclip), .red),
+        "video-zone": (IconSpec(pictogram: .area, badge: .record), .red),
+        "video-window": (IconSpec(pictogram: .window, badge: .record), .red),
+        "video-screen": (IconSpec(pictogram: .display(.faint), badge: .record), .red),
+        "text-zone": (IconSpec(pictogram: .area, mark: .textLines), .yellow),
+        "color-picker": (IconSpec(pictogram: .eyedropper), .yellow),
+        "download-video": (IconSpec(pictogram: .video, badge: .download), .turquoise),
+        "convert-video": (IconSpec(pictogram: .video, badge: .convert), .turquoise),
+        "convert-image": (IconSpec(pictogram: .photo, badge: .convert), .turquoise),
+        "awake": (IconSpec(pictogram: .cup), .green),
+        "hidden": (IconSpec(pictogram: .eye), .green),
+        "sleep": (IconSpec(pictogram: .moon), .green),
+    ]
+}
+
+/// Developer aid: every tile rendered to a PNG (`Kanif --snapshot file.png`).
 struct IconSheet: View {
-    @ObservedObject var model: ToolboxModel
-
     var body: some View {
-        HStack(spacing: 0) {
-            sheet.environment(\.colorScheme, .light).background(Color(white: 0.96))
-            sheet.environment(\.colorScheme, .dark).background(Color(white: 0.17))
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(72), spacing: 2), count: 6), spacing: 14) {
+            ForEach(ToolTiles.all.keys.sorted(), id: \.self) { id in
+                if let tile = ToolTiles.all[id] { ToolIcon(spec: tile.icon, color: tile.color) }
+            }
         }
-    }
-
-    private var sheet: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(104), spacing: 2), count: 3), spacing: 2) {
-            ForEach(model.tools) { ToolTile(tool: $0, model: model) }
-        }
-        .padding(12)
+        .padding(16)
+        .background(Color(white: 0.96))
     }
 
     @MainActor static func render(to path: String) {
-        let renderer = ImageRenderer(content: IconSheet(model: ToolboxModel()))
+        let renderer = ImageRenderer(content: IconSheet())
         renderer.scale = 2
         guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }

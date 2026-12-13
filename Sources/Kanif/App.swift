@@ -43,6 +43,11 @@ enum Entry {
             return
         }
 
+        if let path = value(after: "--snapshot-toast") {
+            ToastHUD.render(to: path)
+            return
+        }
+
         let tool = Bundle.main.object(forInfoDictionaryKey: "KanifTool") as? String ?? value(after: "--tool")
         switch tool {
         case "download-video": DownloaderApp.main()
@@ -75,32 +80,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panelSnapshotWindow: NSWindow?
     private var updates: Updates!
 
-    /// Set by the panel's "Quit Kanif": any other quit (⌘Q, the Dock) only closes the Color Picker.
+    /// Set by the settings' "Quit Kanif": any other quit (⌘Q, the Dock) only closes Kanif's windows.
     private static var quitting = false
 
     static func quit() {
         quitting = true
         NSApp.terminate(nil)
+        quitting = false // the quit was called off (a recording, see applicationShouldTerminate)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if Self.quitting { return .terminateNow }
         // Logging out, restarting or shutting down: always quit.
         let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))
-        if reason == nil, ColorWindow.shared.isInDock {
-            ColorWindow.shared.closeColorPicker(nil)
+        if reason == nil, !Self.quitting, KanifWindows.shared.isAnyOpen {
+            KanifWindows.shared.closeAll()
             return .terminateCancel
         }
-        return .terminateNow
+        guard reason == nil, model.isRecording else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Quit Kanif?"
+        alert.informativeText = "A recording is in progress. Stop and save it before quitting."
+        alert.addButton(withTitle: "Save & Quit")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        // The recording may have ended while the question was up.
+        guard model.isRecording else { return .terminateNow }
+        model.whenRecordingEnds = { NSApp.reply(toApplicationShouldTerminate: true) }
+        _ = model.stopRecordingIfRunning()
+        return .terminateLater
     }
 
-    /// Kanif › Settings… (⌘,) when the Color Picker isn't in front (it takes it otherwise): the
-    /// panel opens on its settings.
-    @objc func openSettings(_ sender: Any?) {
-        let wasShown = popover.isShown
-        if !wasShown { showPanel() }
-        model.openSettings(animated: wasShown) // a panel that just opened shows them at once
-    }
+    /// Kanif › Settings… (⌘,) when the Color Picker isn't in front (it takes it otherwise).
+    @objc func openSettings(_ sender: Any?) { model.openSettings() }
 
     /// Kanif › Check for Updates…
     @objc func checkForUpdates(_ sender: Any?) {
@@ -108,12 +120,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        ColorWindow.shared.reopen()
+        KanifWindows.shared.reopen()
         return true
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.make()
+        KanifTheme.follow()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             // Filled, like most menu bar icons: the outline version reads poorly at this size.
@@ -133,10 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         host.sizingOptions = []
         popover.contentViewController = host
         popover.behavior = .transient
-        popover.hasFullSizeContent = true // the head's gray reaches into the arrow
+        popover.hasFullSizeContent = true // the background reaches into the arrow
         panelFit.attach(popover)
-        // The panel gets ready for its next opening as soon as it closes (no settings, the tab it
-        // opens on), so these changes happen while it is away, never as it opens.
+        // The panel gets ready for its next opening as soon as it closes (at the top,
+        // nothing highlighted), so these changes happen while it is away, never as it opens.
         _ = NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification, object: popover,
                                                    queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.model.panelWillOpen() }
@@ -151,33 +164,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         model.closePanel = { [weak self] in self?.popover.performClose(nil) }
+        CodeWindow.shared.askForPermission = { [model] in _ = Capture.hasPermission(model) }
         model.setMenuBarTitle = { [weak self] title in
             self?.statusItem.button?.attributedTitle = title ?? NSAttributedString(string: "")
         }
 
-        // Developer aids: `open Kanif.app --args --open <tool id>` runs a tool at launch,
-        // `--show-panel` opens the panel (to check it on screen), `--settings [tools]` the panel on
-        // its settings.
+        // Developer aids: `--open <tool id>` runs a tool at launch, `--show-panel` opens the panel
+        // (to check it on screen), `--settings [capture|tools|dock]` Kanif's settings or Tools
+        // in Dock, `--qr create|read [text or picture]` the QR Code window. With `--snapshot-window
+        // file.png`, they are drawn off screen into a PNG instead (see WindowSnapshot).
         let arguments = DeveloperAids.arguments
-        let settingsIndex = arguments.firstIndex(of: "--settings")
-        let settingsAtTools = settingsIndex.map { $0 + 1 < arguments.count && arguments[$0 + 1] == "tools" } ?? false
-        let showPanelAtLaunch = arguments.contains("--show-panel") || settingsIndex != nil
-        // `--show-panel --snapshot-window file.png`: the panel drawn off screen into a PNG.
-        if showPanelAtLaunch, let snapshot = WindowSnapshot.request {
-            model.panelWillOpen()
-            if settingsIndex != nil { model.openSettings(atTools: settingsAtTools) }
-            let window = NSWindow(contentRect: NSRect(x: -6000, y: -6000, width: KanifUI.width, height: 400),
-                                  styleMask: [.borderless], backing: .buffered, defer: false)
-            window.contentView = NSHostingView(rootView: ToolsPanel(model: model))
-            window.backgroundColor = .windowBackgroundColor
-            window.orderFrontRegardless()
-            panelSnapshotWindow = window
-            WindowSnapshot.take({ [weak self] in self?.panelSnapshotWindow }, to: snapshot.path, dark: snapshot.dark)
-        } else if showPanelAtLaunch {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                self?.showPanel()
-                if settingsIndex != nil { self?.model.openSettings(atTools: settingsAtTools, animated: false) }
+        func value(after flag: String, offset: Int = 1) -> String? {
+            guard let index = arguments.firstIndex(of: flag), index + offset < arguments.count,
+                  !arguments[index + offset].hasPrefix("--") else { return nil }
+            return arguments[index + offset]
+        }
+        if arguments.contains("--show-panel") {
+            if let snapshot = WindowSnapshot.request {
+                model.panelWillOpen()
+                let window = NSWindow(contentRect: NSRect(x: -6000, y: -6000, width: KanifUI.Width.panel, height: 400),
+                                      styleMask: [.borderless], backing: .buffered, defer: false)
+                window.contentView = NSHostingView(rootView: ToolsPanel(model: model, row: value(after: "--highlight")))
+                window.orderFrontRegardless()
+                panelSnapshotWindow = window
+                WindowSnapshot.take({ [weak self] in self?.panelSnapshotWindow }, to: snapshot.path, dark: snapshot.dark)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.showPanel() }
             }
+        }
+        if arguments.contains("--settings") {
+            let page = value(after: "--settings")
+            let window = page == "dock" ? DockWindow.shared.prepare(model)
+                : SettingsWindow.shared.prepare(model, page.flatMap(SettingsPage.init(rawValue:)) ?? .general)
+            WindowSnapshot.takeOrShow(window)
+        }
+        if arguments.contains("--qr") {
+            WindowSnapshot.takeOrShow(CodeWindow.shared.demo(value(after: "--qr") ?? "create", value(after: "--qr", offset: 2)))
         }
         // `--demo-recording-hud`: the recording capsule with a running timer, without recording anything.
         if arguments.contains("--demo-recording-hud") {
@@ -188,16 +210,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             RecordingHUD.shared.show(model: model, avoiding: nil)
         }
-        // `--demo-color "#3A7BD5" [codes|harmonies|tones|contrast|history|settings] [dark]`: the Color Picker window.
+        // `--demo-color "#3A7BD5" [scale|tints|shades|tones|harmony|history|settings] [dark]`: the Color Picker window.
         if let index = arguments.firstIndex(of: "--demo-color"), index + 1 < arguments.count,
            let color = RGBColor(parsing: arguments[index + 1]) {
             let view = index + 2 < arguments.count ? arguments[index + 2] : nil
             ColorWindow.shared.demo(color, view: view, dark: arguments.contains("dark"))
-            DeveloperAids.pressGearRepeatedly { ColorWindow.shared.toggleSettings(nil) }
-        } else if showPanelAtLaunch {
-            DeveloperAids.pressGearRepeatedly { [model] in
-                if model.showingSettings { model.closeSettings() } else { model.openSettings() }
-            }
         }
         // `--demo-update 2.1.0`: the panel and the icon as when a new version is waiting.
         if let index = arguments.firstIndex(of: "--demo-update"), index + 1 < arguments.count {
@@ -239,6 +256,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.panelWillOpen()
         // The panel is laid out first and the popover opens at that size, the first time too.
         panelFit.popoverWillOpen()
+        // A chosen theme; with macOS's, the popover follows the menu bar icon as before.
+        popover.appearance = KanifTheme.current.appearance
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         NSApp.activate(ignoringOtherApps: true)
         popover.contentViewController?.view.window?.makeKey()

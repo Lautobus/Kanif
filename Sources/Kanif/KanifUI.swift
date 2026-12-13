@@ -1,25 +1,53 @@
 import AppKit
 import SwiftUI
 
-// Kanif's window base (see DESIGN.md): every tool window is 380 pt wide and as tall as
-// its content; a light gray head where you set things (title and gear, then one strip of tabs,
-// settings or a field), a white body where you get results. Modules below are combined by each
-// tool; a new tool is a new combination.
+// Kanif's window base (see DESIGN.md): one background, white or dark gray, hairlines between the
+// zones, blue for what is chosen or at work, and every window as tall as its content. Modules below
+// are combined by each tool; a new tool is a new combination.
 
 enum KanifUI {
-    static let width: CGFloat = 380
+    /// Each window has its width; the height follows the content.
+    enum Width {
+        static let panel: CGFloat = 248
+        static let settings: CGFloat = 368
+        static let download: CGFloat = 416
+        static let convert: CGFloat = 402
+        static let color: CGFloat = 630
+        static let code: CGFloat = 370
+        static let dock: CGFloat = 402
+    }
+
     static let margin: CGFloat = 16
 
-    static let head = dynamic(light: NSColor(white: 0.973, alpha: 1), dark: NSColor(red: 0.165, green: 0.165, blue: 0.176, alpha: 1))
-    static let body = dynamic(light: .white, dark: NSColor(red: 0.118, green: 0.118, blue: 0.129, alpha: 1))
-    static let line = dynamic(light: NSColor(red: 0.902, green: 0.902, blue: 0.918, alpha: 1), dark: NSColor(red: 0.22, green: 0.22, blue: 0.24, alpha: 1))
-    static let anthracite = dynamic(light: NSColor(red: 0.208, green: 0.231, blue: 0.282, alpha: 1), dark: NSColor(red: 0.79, green: 0.8, blue: 0.83, alpha: 1))
-    static let hover = Color.primary.opacity(0.05)
+    /// The background of every window and of the panel.
+    static let body = dynamic(light: hex(0xFFFFFF), dark: hex(0x303135))
+    static let ink = dynamic(light: hex(0x222222), dark: hex(0xF8F8F6))
+    static let secondaryInk = dynamic(light: hex(0x676767), dark: hex(0xC5C6CB))
+    static let line = dynamic(light: hex(0x222222, 0.13), dark: hex(0xF8F8F6, 0.13))
+    /// Behind a control: a field, a menu, a plain button.
+    static let soft = dynamic(light: hex(0x222222, 0.045), dark: hex(0xF8F8F6, 0.055))
+    static let hover = dynamic(light: hex(0x222222, 0.08), dark: hex(0xF8F8F6, 0.10))
+    /// The panel's highlighted row, under white text.
+    static let selection = dynamic(light: hex(0x315CE8), dark: hex(0x3662ED))
+    /// Blue text and pictograms on the background: what can be changed.
+    static let accent = dynamic(light: hex(0x3057D9), dark: hex(0xA5BAFF))
+    /// The main button, switches and progress.
+    static let blue = hex(0x345FE9)
+    static let error = dynamic(light: hex(0xC24021), dark: hex(0xFF8468))
+    /// The chosen tab, on its soft track.
+    static let chosenTab = dynamic(light: hex(0xFFFFFF), dark: hex(0x50535A))
+    static let record = hex(0xF44742)
 
-    static var headColor: Color { Color(nsColor: head) }
     static var bodyColor: Color { Color(nsColor: body) }
+    static var inkColor: Color { Color(nsColor: ink) }
+    static var secondaryColor: Color { Color(nsColor: secondaryInk) }
     static var lineColor: Color { Color(nsColor: line) }
-    static var anthraciteColor: Color { Color(nsColor: anthracite) }
+    static var softColor: Color { Color(nsColor: soft) }
+    static var hoverColor: Color { Color(nsColor: hover) }
+    static var selectionColor: Color { Color(nsColor: selection) }
+    static var accentColor: Color { Color(nsColor: accent) }
+    static var blueColor: Color { Color(nsColor: blue) }
+    static var errorColor: Color { Color(nsColor: error) }
 
     /// Three springs only: the bigger what moves, the slower (from Fluid Functionalism).
     static let fast = Animation.spring(duration: 0.08, bounce: 0)
@@ -30,14 +58,17 @@ enum KanifUI {
         NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
     }
 
-    /// Gives a window Kanif's head: native title and traffic lights over the light gray, no line
-    /// under the title bar (the strip below continues the gray).
+    private static func hex(_ value: Int, _ alpha: CGFloat = 1) -> NSColor {
+        NSColor(srgbRed: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: alpha)
+    }
+
+    /// Gives a window Kanif's background up to its title; the content draws the line under it.
     static func style(_ window: NSWindow) {
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        window.backgroundColor = head
+        window.backgroundColor = body
         window.titleVisibility = .visible
-        window.toolbarStyle = .unified
+        window.toolbarStyle = .unifiedCompact
     }
 }
 
@@ -51,104 +82,261 @@ struct KanifWindowStyle: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 }
 
-/// The strip under the title: tabs, settings or a field. Gray, ends with the window's only line.
-/// While the settings show it holds nothing: they take the whole window under the title, so
-/// nothing there does anything but set. Empty, it is only its line, `emptyHeight` under the title.
-/// A band that empties and fills again follows the window's PageSwap (see BandStage).
+extension View {
+    /// Kanif's text colour and its blue, for everything inside that doesn't set its own.
+    func kanifInk() -> some View {
+        foregroundStyle(KanifUI.inkColor).tint(KanifUI.blueColor)
+    }
+}
+
+// MARK: - Zones of a window
+
+/// The zone under the title: the line under the title, then a field or the menus that set the
+/// work, and a line below when asked. While the settings show it holds nothing: they take the
+/// whole window under the title. It follows the window's PageSwap (see BandStage).
 struct HeadStrip<Content: View>: View {
-    var top: CGFloat = 2
-    /// Given by the window's PageSwap: whether the band is empty, and its fade.
+    /// Given by the window's PageSwap: whether the zone is empty, and its fade.
     var stage = BandStage()
-    /// The gray left above the line when the band is empty (the panel's own title needs a little).
-    var emptyHeight: CGFloat = 0
+    var lineBelow = true
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 0) {
-            if stage.empty {
-                Color.clear.frame(height: emptyHeight)
-            } else {
-                content
-                    .padding(.horizontal, KanifUI.margin)
-                    .padding(.top, top)
-                    .padding(.bottom, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .opacity(stage.visible ? 1 : 0)
-                    .transition(.identity) // it has faded out already: the band only closes up
+            KanifUI.lineColor.frame(height: 1)
+            if !stage.empty {
+                VStack(spacing: 0) {
+                    content
+                        .padding(.horizontal, KanifUI.margin)
+                        .padding(.vertical, 13)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if lineBelow { KanifUI.lineColor.frame(height: 1) }
+                }
+                .opacity(stage.visible ? 1 : 0)
+                .transition(.identity) // it has faded out already: the zone only closes up
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
         .clipped()
-        .background(KanifUI.headColor)
-        .overlay(alignment: .bottom) { KanifUI.lineColor.frame(height: 1) }
     }
 }
 
-/// The head's band as the window's PageSwap drives it, so that it changes with the pages and at
-/// the same moments: its tabs or field fade out with the page, the band closes up (or opens) as
+/// The zone under the title as the window's PageSwap drives it, so that it changes with the pages
+/// and at the same moments: its field fades out with the page, the zone closes up (or opens) as
 /// the window takes the next page's height, in the same move and with the same curve, and what
-/// it shows fades in with the next page. Between two tabs it doesn't move.
+/// it shows fades in with the next page.
 struct BandStage: Equatable {
-    /// Nothing in the band (the settings, or the panel with all its tools on one page): only its line.
+    /// Nothing in the zone (the settings show): only the line under the title.
     var empty = false
     var visible = true
 }
 
-/// A setting shown as plain text with a chevron; a click opens the choices.
-struct SettingMenu<Value: Hashable>: View {
-    let label: String
-    @Binding var selection: Value
-    let options: [Value]
-    let title: (Value) -> String
+/// The bottom of a settings page: the way back.
+struct DoneBar: View {
+    let action: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer()
+            Button("Done", action: action)
+                .buttonStyle(KanifButtonStyle(prominent: true, minWidth: 72))
+        }
+        .padding(.horizontal, KanifUI.margin)
+        .padding(.vertical, 11)
+        .overlay(alignment: .top) { KanifUI.lineColor.frame(height: 1) }
+    }
+}
+
+// MARK: - Controls
+
+/// A button: blue for what the window is for, a soft gray for the others. Pressing it darkens it.
+/// Unavailable, it loses its fill and keeps a line around a gray name, as easy to read as any
+/// secondary text: never a paler version of itself.
+struct KanifButtonStyle: ButtonStyle {
+    var prominent = true
+    var minWidth: CGFloat? = nil
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .lineLimit(1)
+            .foregroundStyle(!enabled ? KanifUI.secondaryColor : prominent ? Color.white : KanifUI.inkColor)
+            .padding(.horizontal, 12)
+            .frame(minWidth: minWidth, minHeight: 26)
+            .background(shape.fill(!enabled ? .clear : prominent ? KanifUI.blueColor : KanifUI.softColor))
+            .overlay { if !enabled { shape.strokeBorder(KanifUI.lineColor, lineWidth: 1) } }
+            .overlay(shape.fill(Color.black.opacity(configuration.isPressed ? 0.12 : 0)))
+            .contentShape(shape)
+            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.18), value: configuration.isPressed)
+    }
+}
+
+/// A small pictogram button: grayed until the pointer is on it.
+struct SymbolButton: View {
+    let symbol: String
+    let help: String
+    var size: CGFloat = 14
+    let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        Menu {
-            ForEach(options, id: \.self) { option in
-                Button {
-                    selection = option
-                } label: {
-                    if option == selection { Label(title(option), systemImage: "checkmark") } else { Text(title(option)) }
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Text(label).foregroundStyle(.secondary).font(.system(size: 12))
-                Text(title(selection)).font(.system(size: 13))
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovering ? KanifUI.hover : .clear))
-            .contentShape(Rectangle())
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .light))
+                .foregroundStyle(hovering ? KanifUI.inkColor : KanifUI.secondaryColor)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .help(help)
+        .accessibilityLabel(help)
         .onHover { hovering = $0 }
         .animation(KanifUI.fast, value: hovering)
     }
 }
 
-/// The primary button: Kanif's anthracite, pressing in by 1 pt instead of scaling.
-struct KanifButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(KanifUI.bodyColor)
-            .padding(.horizontal, 14)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(KanifUI.anthraciteColor).padding(configuration.isPressed ? 1 : 0))
-            .animation(.easeOut(duration: configuration.isPressed ? 0.08 : 0.18), value: configuration.isPressed)
+/// The tabs of a window: a soft track, the chosen one on its own tile. Arrow keys move between
+/// them when the track has the keyboard.
+struct SegmentTabs<Tab: Hashable>: View {
+    let tabs: [Tab]
+    let selection: Tab
+    let title: (Tab) -> String
+    let select: (Tab) -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(tabs, id: \.self) { tab in
+                let chosen = tab == selection
+                Button { select(tab) } label: {
+                    Text(title(tab))
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .foregroundStyle(chosen ? KanifUI.inkColor : KanifUI.secondaryColor)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 24)
+                        .background {
+                            if chosen {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Color(nsColor: KanifUI.chosenTab))
+                                    .shadow(color: .black.opacity(0.08), radius: 1, y: 0.5)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.softColor))
+        .focusable()
+        .focused($focused)
+        .onKeyPress(.leftArrow) { move(-1) }
+        .onKeyPress(.rightArrow) { move(1) }
+    }
+
+    private func move(_ step: Int) -> KeyPress.Result {
+        guard let index = tabs.firstIndex(of: selection), tabs.indices.contains(index + step) else { return .ignored }
+        select(tabs[index + step])
+        return .handled
     }
 }
+
+/// A value that opens its choices: blue text and two chevrons, at the right of its setting.
+struct ValuePicker<Value: Hashable>: View {
+    let label: String
+    @Binding var selection: Value
+    let options: [Value]
+    let title: (Value) -> String
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ label: String, selection: Binding<Value>, options: [Value], title: @escaping (Value) -> String) {
+        self.label = label
+        _selection = selection
+        self.options = options
+        self.title = title
+    }
+
+    var body: some View {
+        if enabled {
+            Menu {
+                Picker(label, selection: $selection) {
+                    ForEach(options, id: \.self) { Text(title($0)).tag($0) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                ValueLabel(text: title(selection))
+            }
+            .kanifMenu()
+            .accessibilityLabel(label)
+            .accessibilityValue(title(selection))
+        } else {
+            UnavailableValue(text: title(selection)).accessibilityLabel(label)
+        }
+    }
+}
+
+/// The value of a setting that doesn't apply right now: its text alone, gray and readable. macOS
+/// would draw its menu or its switch in a pale ghost of itself.
+struct UnavailableValue: View {
+    let text: String
+
+    var body: some View {
+        Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(KanifUI.secondaryColor).lineLimit(1)
+    }
+}
+
+/// What such a menu shows, for the ones that don't just pick a value.
+struct ValueLabel: View {
+    let text: String
+    var symbol = "chevron.up.chevron.down"
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(text).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+            Image(systemName: symbol).font(.system(size: 9, weight: .regular))
+        }
+        .foregroundStyle(KanifUI.accentColor)
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    /// What a field says while it is empty, for a TextField without a prompt. macOS draws its own
+    /// prompts too pale to read (1.8:1 on white), whatever colour they are given.
+    func placeholder(_ text: String, shown: Bool) -> some View {
+        overlay(alignment: .leading) {
+            if shown {
+                Text(text).foregroundStyle(KanifUI.secondaryColor).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+    }
+
+    /// A menu drawn by its own label only.
+    func kanifMenu() -> some View {
+        menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    }
+
+    /// An on/off setting.
+    func kanifSwitch(tint: Color = KanifUI.blueColor) -> some View {
+        toggleStyle(.switch).controlSize(.mini).tint(tint).labelsHidden()
+    }
+}
+
+// MARK: - Settings
 
 /// A setting: its name (and what it does) on the left, its control on the right.
 struct SettingRow<Control: View>: View {
     let title: String
     var detail: String?
     @ViewBuilder let control: Control
+    /// A setting that doesn't apply right now: its name turns gray, and stays readable.
+    @Environment(\.isEnabled) private var enabled
 
     init(_ title: String, detail: String? = nil, @ViewBuilder control: () -> Control) {
         self.title = title
@@ -157,49 +345,97 @@ struct SettingRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13))
-                if let detail {
-                    Text(detail)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 12) {
+                Text(title).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(enabled ? KanifUI.inkColor : KanifUI.secondaryColor)
+                Spacer(minLength: 8)
+                control
             }
-            Spacer(minLength: 8)
-            control
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .fixedSize()
+            .frame(minHeight: 26)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(KanifUI.secondaryColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.trailing, 24)
+            }
         }
         .padding(.horizontal, KanifUI.margin)
-        .padding(.vertical, 11)
+        .padding(.vertical, 3)
     }
 }
 
-/// A hairline between rows, inside the margins.
-struct RowDivider: View {
+/// An on/off setting.
+struct SwitchRow: View {
+    let title: String
+    var detail: String? = nil
+    @Binding var isOn: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ title: String, detail: String? = nil, isOn: Binding<Bool>) {
+        self.title = title
+        self.detail = detail
+        _isOn = isOn
+    }
+
     var body: some View {
-        KanifUI.lineColor.frame(height: 1).padding(.horizontal, KanifUI.margin)
+        SettingRow(title, detail: detail) {
+            if enabled {
+                Toggle(title, isOn: $isOn).kanifSwitch()
+            } else {
+                UnavailableValue(text: isOn ? "On" : "Off").accessibilityLabel(title)
+            }
+        }
     }
 }
 
-/// The title of a group of settings rows, when a settings page has several.
+/// A hairline between groups, inside the margins.
+struct RowDivider: View {
+    var spacing: CGFloat = 8
+
+    var body: some View {
+        KanifUI.lineColor.frame(height: 1).padding(.horizontal, KanifUI.margin).padding(.vertical, spacing)
+    }
+}
+
+/// The title of a group of settings rows.
 struct SettingSection: View {
     let title: String
     init(_ title: String) { self.title = title }
 
     var body: some View {
         Text(title)
-            .font(.system(size: 11.5, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(KanifUI.secondaryColor)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, KanifUI.margin)
-            .padding(.top, 16)
-            .padding(.bottom, 2)
+            .padding(.top, 4)
+            .padding(.bottom, 3)
     }
 }
+
+/// Pages of the same height, one at a time: the window doesn't move between them.
+struct SameHeightPages<Page: Hashable, Content: View>: View {
+    let pages: [Page]
+    let showing: Page
+    @ViewBuilder let content: (Page) -> Content
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            ForEach(pages, id: \.self) { page in
+                let current = page == showing
+                VStack(spacing: 0) { content(page) }
+                    .opacity(current ? 1 : 0)
+                    .allowsHitTesting(current)
+                    .disabled(!current)
+                    .accessibilityHidden(!current)
+            }
+        }
+    }
+}
+
+// MARK: - Pages
 
 /// Pages that take turns in the same place of a window (a window's content and its settings, the
 /// panel's categories), in three steps, each started by the real end of the one before: the page
@@ -652,193 +888,115 @@ private struct WindowReader: NSViewRepresentable {
         }
     }
 }
-
-/// Text tabs spread across the width: the first on the left margin, the last on the right one.
-/// The same in every window that has tabs.
-struct TabStrip<Tab: Identifiable & Hashable>: View {
-    let tabs: [Tab]
-    /// nil: no tab active.
-    let selection: Tab?
-    let title: (Tab) -> String
-    let select: (Tab) -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
-                if index > 0 { Spacer(minLength: 8) }
-                TabTitleButton(title: title(tab), active: tab == selection) { select(tab) }
-            }
-        }
-        .padding(.top, 2)
-    }
-}
-
-/// A text tab: dark semibold when active; keeps the semibold width so nothing shifts.
-struct TabTitleButton: View {
-    let title: String
-    let active: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 13, weight: .semibold)).hidden()
-                .overlay {
-                    Text(title)
-                        .font(.system(size: 13, weight: active ? .semibold : .regular))
-                        .foregroundStyle(active || hovering ? Color.primary : Color.secondary)
-                }
-                .padding(.vertical, 3)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .animation(KanifUI.fast, value: hovering)
-        .animation(KanifUI.fast, value: active)
-    }
-}
-
-// MARK: - Gliding hover list
-
-/// Rows with one hover highlight that glides from row to row instead of blinking, fades in fresh
-/// when the pointer arrives from outside and out when it leaves (Fluid Functionalism's hover).
-struct GlideList<Item: Identifiable, Row: View>: View {
-    let items: [Item]
-    var spacing: CGFloat = 2
-    @ViewBuilder let row: (Item) -> Row
-    @State private var hovered: Item.ID?
-    @Namespace private var glide
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(spacing: spacing) {
-            ForEach(items) { item in
-                row(item)
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .background {
-                        if hovered == item.id {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(KanifUI.hover)
-                                .matchedGeometryEffect(id: "hover", in: glide)
-                                .transition(.opacity)
-                        }
-                    }
-                    .onHover { inside in hover(item.id, inside) }
-            }
-        }
-        .padding(.horizontal, 6)
-    }
-
-    private func hover(_ id: Item.ID, _ inside: Bool) {
-        if inside {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.08) : KanifUI.moderate) { hovered = id }
-        } else {
-            // Leaving one row usually means entering the next: wait a beat so the highlight glides.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                if hovered == id { withAnimation(.easeOut(duration: 0.08)) { hovered = nil } }
-            }
-        }
-    }
-}
-
 // MARK: - Job row
 
 enum JobTone { case normal, done, failed }
 
-/// One file at work: thumbnail, name, one status line, a 3 pt progress line in the tool's
-/// category color; the action shows on hover. Shared by every file tool.
-struct JobRowView<Thumbnail: View>: View {
+/// The rows of a list of files at work, a hairline between them.
+struct JobList<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    @ViewBuilder let row: (Item) -> Row
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                if index > 0 { RowDivider(spacing: 0) }
+                row(item).padding(.horizontal, KanifUI.margin)
+            }
+        }
+    }
+}
+
+/// One file at work: thumbnail, name, one status line with its progress, and its action on the
+/// right, always in sight. Shared by every file tool.
+struct JobRowView<Thumbnail: View, Action: View>: View {
     let title: String
     let status: String
     var tone: JobTone = .normal
     /// 0…1, or nil for no line. Use `indeterminate` while the length is unknown.
     var progress: Double? = nil
     var indeterminate = false
-    var accent: Color = KanifColor.turquoise.color
-    var action: (symbol: String, help: String, run: () -> Void)? = nil
+    /// Waiting, failed or canceled: the picture steps back.
+    var dimmed = false
+    var thumbnailSize = CGSize(width: 55, height: 36)
+    var titleWeight: Font.Weight = .medium
     @ViewBuilder let thumbnail: Thumbnail
-    @State private var hovering = false
+    @ViewBuilder let action: Action
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 13) {
             thumbnail
-                .frame(width: 56, height: 36)
-                .background(Color.primary.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
-            VStack(alignment: .leading, spacing: 3) {
+                .frame(width: thumbnailSize.width, height: thumbnailSize.height)
+                .background(KanifUI.softColor)
+                .opacity(dimmed ? 0.55 : 1)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13, weight: titleWeight))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(title)
                 statusLine
-                if indeterminate {
-                    IndeterminateLine(accent: accent)
-                } else if let progress {
-                    ProgressLine(value: progress, accent: accent)
-                }
             }
-            Spacer(minLength: 6)
-            if let action {
-                Button(action: action.run) {
-                    Image(systemName: action.symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(.tertiary)
-                }
-                .buttonStyle(.borderless)
-                .help(action.help)
-                .opacity(hovering ? 1 : 0)
-                .animation(KanifUI.fast, value: hovering)
-            }
+            Spacer(minLength: 0)
+            action
         }
         .frame(minHeight: 56)
-        .onHover { hovering = $0 }
     }
 
     @ViewBuilder private var statusLine: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             switch tone {
             case .done:
-                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(nsColor: .systemGreen))
-                Text(status).foregroundStyle(.primary)
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(KanifUI.accentColor)
+                Text(status).foregroundStyle(KanifUI.secondaryColor)
             case .failed:
-                Image(systemName: "exclamationmark.circle.fill").font(.system(size: 10)).foregroundStyle(Color(nsColor: .systemRed))
-                Text(status).foregroundStyle(Color(nsColor: .systemRed))
+                // What went wrong is read whole: two lines if it takes them.
+                Text(status).foregroundStyle(KanifUI.errorColor).lineLimit(2).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true).help(status)
             case .normal:
-                Text(status).foregroundStyle(.secondary)
                 if let progress, !indeterminate {
                     // Rolling digits (Magic UI's number ticker, in SwiftUI).
-                    Text("\(Int((progress * 100).rounded())) %")
-                        .foregroundStyle(.primary)
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .foregroundStyle(KanifUI.secondaryColor)
+                        .frame(minWidth: 32, alignment: .leading)
                         .contentTransition(.numericText(value: progress))
                         .animation(KanifUI.moderate, value: progress)
+                    ProgressLine(value: progress)
+                } else if indeterminate {
+                    Text(status).foregroundStyle(KanifUI.secondaryColor).layoutPriority(1)
+                    IndeterminateLine()
+                } else {
+                    Text(status).foregroundStyle(KanifUI.secondaryColor)
                 }
             }
         }
         .font(.system(size: 12).monospacedDigit())
         .lineLimit(1)
+        .truncationMode(.middle)
     }
 }
 
 struct ProgressLine: View {
     let value: Double
-    var accent: Color
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule().fill(KanifUI.lineColor)
-                Capsule().fill(accent).frame(width: max(3, geometry.size.width * min(max(value, 0), 1)))
+                Capsule().fill(KanifUI.blueColor).frame(width: max(4, geometry.size.width * min(max(value, 0), 1)))
                     .animation(.linear(duration: 0.16), value: value)
             }
         }
-        .frame(height: 3)
+        .frame(height: 4)
+        .accessibilityElement()
+        .accessibilityLabel("Progress")
+        .accessibilityValue("\(Int(value * 100)) %")
     }
 }
 
 /// A short segment sweeping the line while the length of the work is unknown.
 struct IndeterminateLine: View {
-    var accent: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -848,90 +1006,88 @@ struct IndeterminateLine: View {
                 let width = geometry.size.width
                 ZStack(alignment: .leading) {
                     Capsule().fill(KanifUI.lineColor)
-                    Capsule().fill(accent.opacity(0.8)).frame(width: width * 0.3)
+                    Capsule().fill(KanifUI.blueColor).frame(width: width * 0.3)
                         .offset(x: reduceMotion ? 0 : (width * 1.3) * phase - width * 0.3)
                 }
                 .clipShape(Capsule())
             }
         }
-        .frame(height: 3)
+        .frame(height: 4)
     }
 }
 
-// MARK: - Status line, empty state
+// MARK: - Bottom line, empty state
 
-/// Only with a list: what is going on, a hint, and the one cleanup action.
-struct StatusLine: View {
+/// The bottom of a file tool: where the results go (a click opens it), and the one cleanup action.
+struct FolderLine: View {
     let text: String
-    var actionTitle: String? = nil
-    var action: () -> Void = {}
-    @State private var hovering = false
+    /// nil: nowhere in particular (next to each original).
+    let folder: URL?
+    var clearTitle: String? = nil
+    var clear: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(text)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 8)
-            if let actionTitle {
-                Button(action: action) {
-                    Text(actionTitle)
-                        .foregroundStyle(.primary)
-                        .fontWeight(.medium)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? KanifUI.hover : .clear))
-                        .contentShape(Rectangle())
+            Button { if let folder { NSWorkspace.shared.open(folder) } } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "folder").font(.system(size: 13, weight: .light))
+                    Text(text).lineLimit(1).truncationMode(.middle)
                 }
-                .buttonStyle(.plain)
-                .padding(.trailing, -7)
-                .onHover { hovering = $0 }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .allowsHitTesting(folder != nil)
+            .help(folder.map { "Show \($0.path) in the Finder" } ?? "")
+            Spacer(minLength: 8)
+            if let clearTitle {
+                Button(clearTitle, action: clear).buttonStyle(.plain)
             }
         }
-        .font(.system(size: 12).monospacedDigit())
+        .font(.system(size: 12, weight: .medium).monospacedDigit())
+        .foregroundStyle(KanifUI.secondaryColor)
         .padding(.horizontal, KanifUI.margin)
-        .padding(.vertical, 9)
+        .frame(height: 40)
         .overlay(alignment: .top) { KanifUI.lineColor.frame(height: 1) }
     }
 }
 
-/// The instructions when there is nothing yet: one icon, one sentence, one link. Tints in the
-/// category color while files are dragged over the window.
-struct EmptyDropState: View {
+/// Where files are dropped when there is nothing yet: a pictogram, what to do, and a way to do it
+/// without dragging. Turns blue while something is dragged over the window.
+struct DropZone<Extra: View>: View {
     let symbol: String
     let title: String
-    let message: String
-    let linkTitle: String
+    var message: String? = nil
     var targeted = false
-    var accent: Color = KanifColor.turquoise.color
-    let action: () -> Void
+    /// The soft frame around it (a window made only for a list of links does without).
+    var framed = true
+    var height: CGFloat = 222
+    var tint: Color? = nil
+    @ViewBuilder let extra: Extra
 
     var body: some View {
-        VStack(spacing: 6) {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(spacing: 8) {
             Image(systemName: symbol)
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(targeted ? accent : Color.secondary.opacity(0.7))
+                .font(.system(size: framed ? 34 : 24, weight: .light))
+                .foregroundStyle(targeted ? KanifUI.accentColor : tint ?? KanifUI.secondaryColor)
                 .padding(.bottom, 6)
-            Text(title).font(.system(size: 14, weight: .semibold))
-            Text(message)
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 240)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(linkTitle, action: action)
-                .buttonStyle(.plain)
-                .font(.system(size: 12.5))
-                .underline()
-                .padding(.top, 6)
+            Text(title)
+                .font(.system(size: framed ? 15 : 13, weight: framed ? .semibold : .medium))
+                .foregroundStyle(framed ? KanifUI.inkColor : KanifUI.secondaryColor)
+            if let message {
+                Text(message)
+                    .font(.system(size: 12))
+                    .foregroundStyle(KanifUI.secondaryColor)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 280)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            extra
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 44)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(targeted ? accent.opacity(0.12) : .clear))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(targeted ? accent : .clear, style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
-        .padding(.horizontal, 10)
+        .frame(height: height)
+        .background(shape.fill(targeted ? KanifUI.blueColor.opacity(0.10) : framed ? KanifUI.softColor : .clear))
+        .overlay(shape.strokeBorder(KanifUI.blueColor, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])).opacity(targeted ? 1 : 0))
         .animation(KanifUI.moderate, value: targeted)
     }
 }
@@ -988,6 +1144,17 @@ enum WindowSnapshot {
         let arguments = DeveloperAids.arguments
         guard let index = arguments.firstIndex(of: "--snapshot-window"), index + 1 < arguments.count else { return nil }
         return (arguments[index + 1], arguments.contains("--dark"))
+    }
+
+    /// A window of Kanif: drawn into the PNG asked for, or shown.
+    static func takeOrShow(_ window: NSWindow) {
+        guard let request else {
+            KanifWindows.shared.show(window)
+            return
+        }
+        window.setFrameOrigin(NSPoint(x: -6000, y: -6000))
+        window.orderFrontRegardless()
+        take({ window }, to: request.path, dark: request.dark)
     }
 
     /// Moves the window off screen, waits for it to settle, saves it, then quits.

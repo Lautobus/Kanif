@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 import XPC
 
 /// Pictures Kanif takes itself (the frozen screen inside an area): to macOS's screenshot thumbnail,
@@ -13,14 +15,15 @@ import XPC
 @MainActor
 enum ScreenshotUI {
     static func show(_ image: CGImage, scale: CGFloat, folder: URL) {
-        guard let png = pngData(image, scale: scale) else { return }
+        let format = Screenshots.format
+        guard let data = data(image, scale: scale, format: format) else { return }
         let points = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let sent = Date()
-        let delivery = send(png, points: points)
+        let delivery = send(data, as: format, points: points)
         Task {
             let taken = await macOSTookIt(delivery, since: sent, folder: folder)
             xpc_connection_cancel(delivery.connection)
-            if !taken { save(png, in: folder, date: sent) }
+            if !taken { save(data, as: format, in: folder, date: sent) }
         }
     }
 
@@ -54,6 +57,17 @@ enum ScreenshotUI {
         return rep.representation(using: .png, properties: [:])
     }
 
+    /// The picture in the format chosen for screenshots, its size in points with it.
+    static func data(_ image: CGImage, scale: CGFloat, format: ScreenshotFormat) -> Data? {
+        guard format != .png else { return pngData(image, scale: scale) }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, format.type.identifier as CFString, 1, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale,
+                                        kCGImageDestinationLossyCompressionQuality: 0.9]
+        CGImageDestinationAddImage(destination, image, options as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+
     // MARK: The thumbnail's service
 
     /// Whether the connection broke before Kanif closed it (the service is gone).
@@ -66,9 +80,9 @@ enum ScreenshotUI {
         func markFailed() { lock.withLock { brokeEarly = true } }
     }
 
-    /// The message Parallels Toolbox sends (read from its code): the picture as PNG, its size in
-    /// points, "display" as the kind of capture, no shadow.
-    private static func send(_ png: Data, points: CGSize) -> Delivery {
+    /// The message Parallels Toolbox sends (read from its code): the picture and its type (PNG
+    /// there), its size in points, "display" as the kind of capture, no shadow.
+    private static func send(_ data: Data, as format: ScreenshotFormat, points: CGSize) -> Delivery {
         let connection = xpc_connection_create_mach_service("com.apple.screencaptureui", nil, 0)
         let delivery = Delivery(connection)
         xpc_connection_set_event_handler(connection) { event in
@@ -77,15 +91,15 @@ enum ScreenshotUI {
         xpc_connection_resume(connection)
 
         let message = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_string(message, "uti", "public.png")
+        xpc_dictionary_set_string(message, "uti", format.type.identifier)
         xpc_dictionary_set_double(message, "tim", CFAbsoluteTimeGetCurrent())
         xpc_dictionary_set_string(message, "cpt", "display")
         xpc_dictionary_set_uint64(message, "msg", 0x14)
         xpc_dictionary_set_bool(message, "shd", false)
         xpc_dictionary_set_bool(message, "tbr", false)
         let picture = xpc_dictionary_create(nil, nil, 0)
-        png.withUnsafeBytes { bytes in
-            if let base = bytes.baseAddress { xpc_dictionary_set_data(picture, "dta", base, png.count) }
+        data.withUnsafeBytes { bytes in
+            if let base = bytes.baseAddress { xpc_dictionary_set_data(picture, "dta", base, data.count) }
         }
         xpc_dictionary_set_double(picture, "sca", 1)
         let frame = xpc_array_create(nil, 0)
@@ -127,23 +141,23 @@ enum ScreenshotUI {
     }
 
     /// When macOS didn't take the picture: "Kanif Screenshot 2026-12-10 at 10.19.35.png".
-    private static func save(_ png: Data, in folder: URL, date: Date) {
+    private static func save(_ data: Data, as format: ScreenshotFormat, in folder: URL, date: Date) {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
         let base = "Kanif Screenshot \(formatter.string(from: date))"
-        var url = folder.appendingPathComponent(base + ".png")
+        var url = folder.appendingPathComponent(base + ".\(format.rawValue)")
         var number = 2
         // A name already taken, symbolic link included (even a broken one), moves to the next number.
         while (try? url.checkResourceIsReachable()) == true || (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil {
-            url = folder.appendingPathComponent("\(base) (\(number)).png")
+            url = folder.appendingPathComponent("\(base) (\(number)).\(format.rawValue)")
             number += 1
         }
         do {
-            try png.write(to: url, options: .withoutOverwriting)
-            ToastHUD.shared.show("Screenshot saved in \(FileManager.default.displayName(atPath: folder.path))")
+            try data.write(to: url, options: .withoutOverwriting)
+            ToastHUD.shared.show("Saved to \(FileManager.default.displayName(atPath: folder.path))")
         } catch {
-            ToastHUD.shared.show("The screenshot couldn't be saved: \(error.localizedDescription)")
+            ToastHUD.shared.show("The screenshot couldn't be saved: \(error.localizedDescription)", symbol: "exclamationmark.circle")
         }
     }
 }

@@ -113,7 +113,7 @@ private struct SignInView: View {
             HStack(spacing: 12) {
                 Text("Sign in to \(site) on this page, then click Done: the download starts again with your account.")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(KanifUI.secondaryColor)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Button("Done", action: close)
@@ -122,7 +122,7 @@ private struct SignInView: View {
             }
             .padding(.horizontal, KanifUI.margin)
             .padding(.vertical, 12)
-            .background(KanifUI.headColor)
+            .background(KanifUI.bodyColor)
             .overlay(alignment: .top) { KanifUI.lineColor.frame(height: 1) }
         }
         .frame(minWidth: 640, minHeight: 480)
@@ -163,13 +163,10 @@ struct SignInsSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if sites.isEmpty {
-                SettingRow("No site yet", detail: "A video that needs an account offers to sign in to its site, in a window of Download Video.") {
-                    EmptyView()
-                }
+            SettingRow("Sign-ins", detail: "Videos that require an account will prompt you to sign in.") {
+                if sites.isEmpty { Text("No sites yet").font(.system(size: 12, weight: .medium)).foregroundStyle(KanifUI.secondaryColor) }
             }
-            ForEach(Array(sites.enumerated()), id: \.element) { index, site in
-                if index > 0 { RowDivider() }
+            ForEach(sites, id: \.self) { site in
                 SettingRow(site) {
                     Button("Sign Out") {
                         Task {
@@ -177,7 +174,7 @@ struct SignInsSettings: View {
                             sites = await SignIns.sites()
                         }
                     }
-                    .controlSize(.small)
+                    .buttonStyle(KanifButtonStyle(prominent: false))
                 }
             }
         }

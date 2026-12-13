@@ -99,38 +99,6 @@ extension Updates: SPUStandardUserDriverDelegate {
     }
 }
 
-// MARK: - Settings
-
-/// The two update rows of the settings: the daily check, and the version with "Check Now".
-struct UpdateSettings: View {
-    @ObservedObject var updates: Updates
-
-    var body: some View {
-        SettingRow("Check for updates automatically",
-                   detail: "Once a day. A new version shows as a dot on the menu bar icon; nothing installs without your click.") {
-            Toggle("Check for updates automatically", isOn: Binding(
-                get: { updates.automaticChecks },
-                set: { updates.automaticChecks = $0 }
-            ))
-            .toggleStyle(.switch).controlSize(.small)
-        }
-        RowDivider()
-        SettingRow("Kanif \(PanelSettings.version)", detail: lastCheckText) {
-            Button("Check Now") { updates.checkNow() }
-                .controlSize(.small)
-        }
-    }
-
-    private var lastCheckText: String {
-        guard let date = updates.lastCheck else { return "Not checked yet." }
-        let calendar = Calendar.current
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDateInToday(date) { return "Last checked today at \(time)." }
-        if calendar.isDateInYesterday(date) { return "Last checked yesterday at \(time)." }
-        return "Last checked \(date.formatted(date: .abbreviated, time: .omitted))."
-    }
-}
-
 // MARK: - In the panel
 
 /// The button left of the gear while a new version waits (with the dot on the menu bar icon). A
@@ -143,11 +111,12 @@ struct UpdatePill: View {
     var body: some View {
         Button(action: action) {
             Text("Update to \(version)")
-                .font(.system(size: 11.5, weight: .semibold))
+                .lineLimit(1)
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color.accentColor.opacity(hovering ? 0.85 : 1)))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(KanifUI.blueColor.opacity(hovering ? 0.85 : 1)))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

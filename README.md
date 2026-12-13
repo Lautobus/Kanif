@@ -8,49 +8,49 @@
 
 <p align="center"><a href="https://kanif.tools/">Website</a> · <a href="https://github.com/Lautobus/Kanif/releases/latest">Download</a></p>
 
-Capture and record the screen, pick text and colors, download and convert video and images, keep the Mac awake. Seventeen tools in one panel under the menu bar, built on what macOS already does. Free and open source, for Macs with Apple silicon on macOS 14 or later.
+Capture and record the screen, pick text and colors, download and convert video and images, make and read QR codes, keep the Mac awake. One short list under the menu bar, built on what macOS already does. Free and open source, for Macs with Apple silicon on macOS 14 or later.
 
 ## Tools
 
-One click on the knife in the menu bar opens the panel: a **Recent** tab, then one tab per category.
+One click on the knife in the menu bar opens the list. The less used tools are further down: scroll. The settings say which ones are always visible.
 
-**Capture**
+**Copy, Save & Record**: choose what to take, then what to do with it: Copy (to the clipboard, without a file), Save… (macOS's thumbnail, to mark up or crop, then a file) or Record (a video, until you press Stop). In the settings, each one can go straight to the same result every time.
 
 | Tool | What it does |
 |---|---|
-| Capture Area | Drag across an area, or click one corner then the other (the loupe helps you aim). Adjust it with the handles, then click inside. Click the thumbnail to mark up or crop. |
-| Capture Window | Click the window to capture. Esc to cancel. |
-| Capture Screen | Captures the screen under the pointer. |
-| Scrolling Capture | Click a window where it scrolls: Kanif scrolls it to the end, makes one tall picture and puts it back where it was. Every 5 screens it asks whether to go on. Return stops there, Esc cancels. |
-| Copy Area | Select an area, adjust it, then click inside: it goes to the clipboard, without creating a file. |
-| Copy Window | Click a window: it goes to the clipboard, without creating a file. Esc to cancel. |
-| Copy Screen | The screen under the pointer goes to the clipboard, without creating a file. |
-| Record Area | Select an area, adjust it, then click inside: recording starts. Stop it with the floating Stop button. |
-| Record Window | Click a window and recording starts on its area (keep the window in place). Stop it with the floating Stop button. |
-| Record Screen | Records the screen under the pointer. Stop it with the floating Stop button. |
+| Select Area | Drag across an area, or click one corner then the other (the loupe helps you aim), and adjust it with the handles. |
+| Select Window | Click a window. Recorded, it has to stay in place. |
+| Entire Screen | The whole screen under the pointer. |
+| Scrolling Capture | Click a window where it scrolls: Kanif scrolls it to the end, makes one tall picture and puts it back where it was. Every 5 screens it asks whether to go on. Return stops there, Esc cancels. Further down the list. |
 
 **Pick**
 
 | Tool | What it does |
 |---|---|
-| Text from Area | Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline). |
-| Color Picker | Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker window shows it in every format, with its shades, harmonies and contrast. |
+| Pick Color | Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker shows it in every format, with its contrast on any background, its shades and harmonies. |
+| Extract Text | Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline). |
 
 **Media**: small apps of their own, with a Dock icon you can drop files on.
 
 | Tool | What it does |
 |---|---|
 | Download Video | Downloads the video of a web page from its link (copied, pasted or dropped). Every subtitle comes in the file; quality, audio languages and the subtitle shown can be chosen per video, even after the download. |
-| Convert Video | Converts videos to MP4 (H.264 or HEVC) or MOV ProRes, keeping or reducing the size. |
-| Convert Image | Converts images (HEIC from the iPhone, PNG, TIFF…) to JPEG, PNG, HEIC or TIFF, keeping or reducing the size. |
+| Convert Media | Videos to MP4 (H.264 or HEVC) or MOV ProRes; images (HEIC from the iPhone, PNG, TIFF…) to JPEG, PNG, HEIC or TIFF. Keeps or reduces the size. |
+
+**QR codes**
+
+| Tool | What it does |
+|---|---|
+| Create QR Code | Makes the code of a link or a text, to copy or save as a PNG. |
+| Read QR Code | Says what a code holds: one on the screen, or in a picture you drop, paste or choose. A link shows its whole address and opens only if you click Open. |
 
 **System**
 
 | Tool | What it does |
 |---|---|
 | Stay Awake | Keeps the Mac and the display awake until you turn it off. |
-| Hidden Files | Shows or hides hidden files in the Finder. |
-| Sleep Display | Turns the display off right away. |
+| Hidden Files | Shows or hides hidden files in the Finder. Further down the list. |
+| Sleep Display | Turns the display off right away. Further down the list. |
 
 ## Install
 

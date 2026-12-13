@@ -1,18 +1,19 @@
 import AppKit
 import SwiftUI
 
-/// A short confirmation ("Text copied", "#FF5A45 copied") in a capsule under the menu bar, which
-/// fades away by itself. Same style as the recording capsule; clicks go through it.
+/// A short confirmation ("Text copied", "#FF5A45 copied") on a small plate under the menu bar, which
+/// fades away by itself. Same style as the recording one; clicks go through it.
 @MainActor
 final class ToastHUD {
     static let shared = ToastHUD()
     private var panel: NSPanel?
     private var hideWork: DispatchWorkItem?
 
-    func show(_ text: String, swatch: NSColor? = nil, color: KanifColor = .red) {
+    func show(_ text: String, swatch: NSColor? = nil, symbol: String = "checkmark.circle") {
         hide()
-        let host = NSHostingView(rootView: ToastView(text: text, swatch: swatch.map { Color(nsColor: $0) }, color: color))
-        let size = host.fittingSize
+        let host = NSHostingView(rootView: ToastView(text: text, swatch: swatch.map { Color(nsColor: $0) }, symbol: symbol))
+        let fitting = host.fittingSize
+        let size = NSSize(width: fitting.width.rounded(.up), height: fitting.height.rounded(.up))
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
@@ -55,30 +56,64 @@ final class ToastHUD {
 private struct ToastView: View {
     let text: String
     let swatch: Color?
-    let color: KanifColor
+    let symbol: String
+
+    private static let widest: CGFloat = 460
+
+    /// On one line at its own width, whatever the window is given: macOS rounds a window's size, and
+    /// half a point less would send the last word to a second line. Only a message longer than a
+    /// confirmation (an error in macOS's words) takes several.
+    @ViewBuilder private var message: some View {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        let line = Text(text).font(.system(size: 13, weight: .medium).monospacedDigit())
+        if (text as NSString).size(withAttributes: [.font: font]).width <= Self.widest {
+            line.lineLimit(1).fixedSize()
+        } else {
+            line.frame(width: Self.widest, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+        }
+    }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             if let swatch {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(swatch)
                     .frame(width: 16, height: 16)
-                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.white.opacity(0.5), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 1))
             } else {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(color.color)
+                Image(systemName: symbol).font(.system(size: 15, weight: .light)).foregroundStyle(KanifUI.accentColor)
+                    .frame(width: 19)
             }
-            Text(text)
-                .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.white)
+            message
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(
-            Capsule()
-                .fill(LinearGradient(colors: color.tileColors, startPoint: .top, endPoint: .bottom))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
-        )
+        .padding(.vertical, 12)
+        .frame(minHeight: 42)
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(KanifUI.bodyColor))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 0.5))
+        .kanifInk()
         .padding(4) // room for the window shadow
+    }
+}
+
+extension ToastHUD {
+    /// Developer aid: `Kanif --snapshot-toast file.png` draws two confirmations, light and dark.
+    static func render(to path: String) {
+        let both = HStack(spacing: 0) {
+            ForEach([ColorScheme.light, .dark], id: \.self) { scheme in
+                VStack(spacing: 8) {
+                    ToastView(text: "Copied to clipboard", swatch: nil, symbol: "checkmark.circle")
+                    ToastView(text: "Copied #365AE2", swatch: Color(red: 0.21, green: 0.35, blue: 0.89), symbol: "")
+                }
+                .padding(16)
+                .background(Color(white: scheme == .light ? 0.9 : 0.1))
+                .environment(\.colorScheme, scheme)
+            }
+        }
+        let renderer = ImageRenderer(content: both)
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: URL(fileURLWithPath: path))
     }
 }

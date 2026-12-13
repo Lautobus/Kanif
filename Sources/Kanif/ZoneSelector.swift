@@ -1,5 +1,6 @@
 import AppKit
 import ScreenCaptureKit
+import SwiftUI
 
 /// What an area selection gives back.
 struct ZoneShot {
@@ -13,10 +14,14 @@ struct ZoneShot {
 
 /// What a click on the chosen area (or window) does: its verb in the hints, its pictogram on it.
 enum ZoneAction {
-    case capture, copy, record, copyText, scroll
+    case capture, copy, record, copyText, readCode, scroll
+    /// Nothing at once: the bar asks (see CaptureBar), and only the bar acts.
+    case ask
 
     var verb: String {
         switch self {
+        case .ask: "choose"
+        case .readCode: "read its QR code"
         case .capture: "capture"
         case .copy: "copy"
         case .record: "record"
@@ -31,7 +36,21 @@ enum ZoneAction {
         case .copy: "doc.on.clipboard.fill"
         case .record: "record.circle"
         case .copyText: "text.viewfinder"
+        case .readCode: "qrcode.viewfinder"
+        case .ask: "viewfinder"
         case .scroll: "arrow.down.to.line"
+        }
+    }
+}
+
+extension ZoneAction {
+    /// What a setting asks for: one result at once, or the bar.
+    init(_ result: CaptureResult?) {
+        switch result {
+        case .copy: self = .copy
+        case .save: self = .capture
+        case .record: self = .record
+        case nil: self = .ask
         }
     }
 }
@@ -45,11 +64,14 @@ enum ZoneAction {
 /// like a click. Esc cancels.
 /// Pick mode (Color Picker): a single click picks the color of the pixel under the crosshair.
 /// Window mode: the window under the pointer lights up and a click chooses it.
+/// Screen mode: the whole screen is chosen already, only the bar is left.
+/// With the `ask` action, what is chosen stays on screen with a bar beside it (Copy, Save…,
+/// Record): the area can still be adjusted, another window chosen, and only the bar acts.
 @MainActor
 final class ZoneSelector {
     static let shared = ZoneSelector()
 
-    enum Mode { case zone, pick, window }
+    enum Mode { case zone, pick, window, screen }
 
     /// A window on screen when the selector opened: its frame (global AppKit points), id and app.
     struct ScreenWindow {
@@ -63,6 +85,11 @@ final class ZoneSelector {
     private var zoneContinuation: CheckedContinuation<ZoneShot?, Never>?
     private var pickContinuation: CheckedContinuation<NSColor?, Never>?
     private var windowContinuation: CheckedContinuation<ScreenWindow?, Never>?
+    private var screenContinuation: CheckedContinuation<NSScreen?, Never>?
+    /// What the bar was told to do with the last choice (the `ask` action).
+    private(set) var result: CaptureResult?
+    /// Window mode, `ask`: the window clicked, which the bar is about.
+    private(set) var chosenWindow: ScreenWindow?
     private(set) var mode: Mode = .zone
     /// Pointer position set by the arrow keys, until the mouse really moves.
     var pointerOverride: NSPoint?
@@ -91,18 +118,23 @@ final class ZoneSelector {
     /// Window mode: the windows on screen, front to back, and the one under the pointer.
     private(set) var screenWindows: [ScreenWindow] = []
     var hoveredWindow: ScreenWindow? {
+        if let chosenWindow { return chosenWindow }
+        return windowUnderPointer
+    }
+    private var windowUnderPointer: ScreenWindow? {
         let p = pointer
         return screenWindows.first { NSMouseInRect(p, $0.frame, false) }
     }
 
     var pointer: NSPoint { pointerOverride ?? NSEvent.mouseLocation }
-    private var isActive: Bool { zoneContinuation != nil || pickContinuation != nil || windowContinuation != nil }
+    private var isActive: Bool { zoneContinuation != nil || pickContinuation != nil || windowContinuation != nil || screenContinuation != nil }
     private var overlays: [SelectionOverlay] { windows.map(\.overlay) }
 
     /// The chosen area, or nil if cancelled.
     func select(_ action: ZoneAction) async -> ZoneShot? {
         guard !isActive else { return nil }
         self.action = action
+        result = nil
         mode = .zone
         let shots = await Self.captureScreens()
         return await withCheckedContinuation { (continuation: CheckedContinuation<ZoneShot?, Never>) in
@@ -116,6 +148,8 @@ final class ZoneSelector {
     func selectWindow(_ action: ZoneAction) async -> (rect: CGRect, windowID: CGWindowID, app: pid_t)? {
         guard !isActive else { return nil }
         self.action = action
+        result = nil
+        chosenWindow = nil
         mode = .window
         screenWindows = Self.windowsOnScreen() // before the overlay covers them
         let shots = await Self.captureScreens()
@@ -128,6 +162,38 @@ final class ZoneSelector {
         let f = chosen.frame
         return (CGRect(x: f.minX, y: primary.frame.maxY - f.maxY, width: f.width, height: f.height).integral,
                 chosen.windowID, chosen.ownerPID)
+    }
+
+    /// The whole screen, with the bar on each display: the one whose bar is used, or nil if cancelled.
+    func selectScreen() async -> NSScreen? {
+        guard !isActive else { return nil }
+        action = .ask
+        result = nil
+        mode = .screen
+        let shots = await Self.captureScreens()
+        return await withCheckedContinuation { (continuation: CheckedContinuation<NSScreen?, Never>) in
+            screenContinuation = continuation
+            present(shots)
+        }
+    }
+
+    /// Window mode, `ask`: a click on a window makes it the bar's; a click on another one, that one.
+    func chooseWindow() {
+        chosenWindow = nil
+        chosenWindow = windowUnderPointer
+        overlays.forEach { $0.pointerMoved() }
+        refresh()
+    }
+
+    /// A button of the bar, or its key, on one of the overlays.
+    func take(_ result: CaptureResult, from overlay: SelectionOverlay) {
+        self.result = result
+        switch mode {
+        case .zone: overlay.confirm()
+        case .window: if let chosenWindow { finishWindow(chosenWindow) }
+        case .screen: finishScreen(NSScreen.screens.first { $0.frame == overlay.screenFrame })
+        case .pick: break
+        }
     }
 
     /// The color (sRGB) of the pixel the user clicks, or nil if cancelled.
@@ -159,11 +225,19 @@ final class ZoneSelector {
     func finishWindow(_ chosen: ScreenWindow?) {
         windowClick = chosen == nil ? nil : pointer
         windowZone = chosen == nil ? nil : hoveredRect
+        chosenWindow = nil
         zoneCache = nil
         close()
         let continuation = windowContinuation
         windowContinuation = nil
         continuation?.resume(returning: chosen)
+    }
+
+    private func finishScreen(_ screen: NSScreen?) {
+        close()
+        let continuation = screenContinuation
+        screenContinuation = nil
+        continuation?.resume(returning: screen)
     }
 
     func finishPick(_ color: NSColor?) {
@@ -188,6 +262,10 @@ final class ZoneSelector {
             windowContinuation = nil
             continuation.resume(returning: nil)
         }
+        if let continuation = screenContinuation {
+            screenContinuation = nil
+            continuation.resume(returning: nil)
+        }
     }
 
     // MARK: Overlays
@@ -210,6 +288,7 @@ final class ZoneSelector {
     private func close() {
         windows.forEach { $0.orderOut(nil) }
         windows.removeAll()
+        chosenWindow = nil
         pointerOverride = nil
         NSCursor.arrow.set()
     }
@@ -415,6 +494,10 @@ final class SelectionOverlay: NSView {
 
     var hasArea: Bool { area != nil || anchor != nil }
 
+    /// The bar, once something is chosen and the action is to ask.
+    private var bar: CaptureBarHost?
+    private var asks: Bool { selector?.action == .ask }
+
     init(frame: NSRect, screenFrame: NSRect, image: CGImage?, scale: CGFloat, selector: ZoneSelector) {
         self.screenFrame = screenFrame
         self.image = image
@@ -447,7 +530,54 @@ final class SelectionOverlay: NSView {
         area = nil
         drag = .none
         setHot(false, animated: false)
+        updateBar()
         needsDisplay = true
+    }
+
+    // MARK: The bar
+
+    /// What the bar is about on this screen: the area (but while it moves), the window clicked,
+    /// or the whole screen.
+    private var barSubject: NSRect? {
+        guard asks, let selector else { return nil }
+        switch selector.mode {
+        case .zone:
+            guard let area, case .none = drag else { return nil }
+            return area
+        case .window:
+            guard let chosen = selector.chosenWindow else { return nil }
+            let local = chosen.frame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY)
+            // On the screen that shows most of the window.
+            let shown = local.intersection(bounds)
+            let area = shown.width * shown.height, whole = chosen.frame.width * chosen.frame.height
+            return area * 2 >= whole || screenFrame.contains(NSPoint(x: chosen.frame.midX, y: chosen.frame.midY)) ? local : nil
+        case .screen: return bounds
+        case .pick: return nil
+        }
+    }
+
+    /// Puts the bar beside what is chosen, or takes it away.
+    func updateBar() {
+        guard let subject = barSubject else {
+            bar?.removeFromSuperview()
+            bar = nil
+            return
+        }
+        let bar = bar ?? CaptureBarHost(choose: { [weak self] result in
+            guard let self else { return }
+            self.selector?.take(result, from: self)
+        }, cancel: { [weak self] in self?.selector?.cancel() })
+        let origin = selector?.mode == .screen
+            ? NSPoint(x: (bounds.midX - CaptureBar.size.width / 2).rounded(), y: 96) // over the Dock
+            : CaptureBar.origin(for: subject, in: bounds)
+        bar.setFrameOrigin(origin)
+        if bar.superview == nil { addSubview(bar) }
+        self.bar = bar
+    }
+
+    private var pointerOnBar: Bool {
+        guard let bar, let p = exactPointer else { return false }
+        return bar.frame.insetBy(dx: -4, dy: -4).contains(p)
     }
 
     // MARK: Geometry
@@ -516,6 +646,7 @@ final class SelectionOverlay: NSView {
     func pointerMoved() {
         if following, let p = localPointer { current = p }
         updateHover()
+        updateBar()
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -533,8 +664,10 @@ final class SelectionOverlay: NSView {
             selector?.finishPick(color(at: p))
             return
         case .window:
-            if let chosen = selector?.hoveredWindow { selector?.finishWindow(chosen) }
+            chooseHoveredWindow()
             return
+        case .screen:
+            return // only the bar acts
         default:
             break
         }
@@ -547,6 +680,7 @@ final class SelectionOverlay: NSView {
                 drag = .handle(h, grab: CGVector(dx: target.x - p.x, dy: target.y - p.y))
                 setHot(false, animated: true)
                 updateCursor()
+                updateBar()
                 return
             }
             if area.contains(exact) {
@@ -555,6 +689,7 @@ final class SelectionOverlay: NSView {
             }
             self.area = nil // pressing outside starts another area
             setHot(false, animated: false)
+            updateBar()
         }
         if following {
             current = p
@@ -583,6 +718,7 @@ final class SelectionOverlay: NSView {
                 self.area = NSRect(x: x, y: y, width: area.width, height: area.height)
                 drag = .inside(start: start, origin: origin, moved: true)
                 setHot(false, animated: true)
+                updateBar() // out of the way while the area moves
                 NSCursor.closedHand.set()
             }
         case .none:
@@ -598,13 +734,15 @@ final class SelectionOverlay: NSView {
             drag = .none
             updateHover()
             updateCursor()
+            updateBar()
             selector?.refresh()
             return
         case .inside(_, _, let moved):
             drag = .none
-            if moved {
+            if moved || asks { // asking, a plain click does nothing
                 updateHover()
                 updateCursor()
+                updateBar()
                 selector?.refresh()
             } else {
                 confirm()
@@ -622,18 +760,36 @@ final class SelectionOverlay: NSView {
         selector?.handleKey(event, from: self)
     }
 
+    private func chooseHoveredWindow() {
+        if asks {
+            selector?.chooseWindow()
+        } else if let chosen = selector?.hoveredWindow {
+            selector?.finishWindow(chosen)
+        }
+    }
+
     func handleKey(_ event: NSEvent) {
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+        // The bar's keys, the same as everywhere on a Mac.
+        if bar != nil, event.modifierFlags.contains(.command) {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "c": selector?.take(.copy, from: self); return
+            case "s": selector?.take(.save, from: self); return
+            default: break
+            }
+        }
         switch event.keyCode {
         case 53: // Esc
             selector?.cancel()
         case 36, 76: // Return: confirms the area, else acts like a click where the pointer is
+            if selector?.mode == .screen { return }
             if selector?.mode == .window {
-                if let chosen = selector?.hoveredWindow { selector?.finishWindow(chosen) }
+                // Asking, Return chooses the window under the pointer, then leaves the rest to the bar.
+                if !asks || selector?.chosenWindow == nil { chooseHoveredWindow() }
                 return
             }
             if area != nil {
-                confirm()
+                if !asks { confirm() }
                 return
             }
             guard let p = localPointer else { return }
@@ -669,6 +825,7 @@ final class SelectionOverlay: NSView {
         current = nil
         updateHover()
         updateCursor()
+        updateBar()
         selector?.refresh()
     }
 
@@ -683,7 +840,7 @@ final class SelectionOverlay: NSView {
         area = r
     }
 
-    private func confirm() {
+    func confirm() {
         guard let area else { return }
         selector?.finishZone(area.offsetBy(dx: screenFrame.minX, dy: screenFrame.minY), image: crop(area), scale: scale)
     }
@@ -720,7 +877,7 @@ final class SelectionOverlay: NSView {
             }
         case .zone:
             var inside = false
-            if let area, case .none = drag, let p = exactPointer {
+            if !asks, let area, case .none = drag, let p = exactPointer {
                 inside = area.contains(p) && handle(at: p, of: area) == nil
             }
             setHot(inside, animated: true)
@@ -731,9 +888,15 @@ final class SelectionOverlay: NSView {
 
     private func updateCursor() {
         guard let selector else { return }
+        if pointerOnBar {
+            NSCursor.arrow.set()
+            return
+        }
         switch selector.mode {
         case .pick:
             NSCursor.crosshair.set()
+        case .screen:
+            NSCursor.arrow.set()
         case .window:
             (selector.hoveredWindow != nil ? NSCursor.pointingHand : NSCursor.crosshair).set()
         case .zone:
@@ -752,7 +915,7 @@ final class SelectionOverlay: NSView {
             if let h = handle(at: p, of: area) {
                 Self.resizeCursor(h).set()
             } else if area.contains(p) {
-                NSCursor.pointingHand.set()
+                (asks ? NSCursor.openHand : NSCursor.pointingHand).set()
             } else {
                 NSCursor.crosshair.set()
             }
@@ -832,6 +995,13 @@ final class SelectionOverlay: NSView {
             paintWindowMode(in: ctx)
             return
         }
+        if selector?.mode == .screen {
+            // The whole screen is taken: nothing to dim, its edge says so.
+            ctx.setStrokeColor(NSColor.selectedTextBackgroundColor.cgColor)
+            ctx.setLineWidth(6)
+            ctx.stroke(bounds.insetBy(dx: 3, dy: 3))
+            return
+        }
         let picking = selector?.mode == .pick
         let rect = picking ? nil : (area ?? drawnArea)
 
@@ -857,13 +1027,15 @@ final class SelectionOverlay: NSView {
 
         guard let p = localPointer else { return }
         let moving: Bool = if case .inside(_, _, true) = drag { true } else { false }
-        if !moving {
+        if !moving && !pointerOnBar {
             drawCrosshair(at: p, in: ctx)
             drawLoupe(at: p, in: ctx)
         }
         let verb = selector?.action.verb ?? "capture"
         let hint = picking
             ? "Click to copy the color · arrows: move by one point · ↩: same as a click · Esc: cancel"
+            : area != nil && asks
+            ? "Drag the handles to adjust, or inside to move · ⌘C: copy · ⌘S: save · Esc: cancel"
             : area != nil
             ? "Click inside to \(verb) · drag the handles to adjust, or inside to move · ↩: \(verb) · Esc: cancel"
             : following
@@ -884,17 +1056,19 @@ final class SelectionOverlay: NSView {
         if let local, let hovered {
             paintVeil(over: local, in: ctx)
             paintAreaFrame(local, axes: false, in: ctx)
-            paintBadge(over: local, in: ctx)
+            if selector?.chosenWindow == nil { paintBadge(over: local, in: ctx) }
             if local.intersects(bounds) {
                 let visible = local.intersection(bounds)
                 let size = lit?.size ?? hovered.frame.size
                 drawPill("\(hovered.ownerName) · \(Int(size.width)) × \(Int(size.height))",
-                         center: NSPoint(x: visible.midX, y: visible.midY - 44))
+                         center: NSPoint(x: visible.midX, y: visible.midY - (selector?.chosenWindow == nil ? 44 : 0)))
             }
         }
         if localPointer != nil {
             let verb = selector?.action.verb ?? "capture"
-            let hint = selector?.action == .scroll ? "Click where the window scrolls · Esc: cancel" : "Click a window to \(verb) it · Esc: cancel"
+            let hint = selector?.action == .scroll ? "Click where the window scrolls · Esc: cancel"
+                : selector?.chosenWindow != nil ? "Click another window to change · ⌘C: copy · ⌘S: save · Esc: cancel"
+                : "Click a window to \(verb) it · Esc: cancel"
             drawPill(hint, center: NSPoint(x: bounds.midX, y: bounds.maxY - 48))
         }
     }
@@ -1088,6 +1262,15 @@ final class SelectionOverlay: NSView {
 
     // MARK: Developer aid
 
+    /// The bar, drawn over the rest (it is a view of its own on screen).
+    func paintBar(in ctx: CGContext) {
+        guard let bar else { return }
+        let renderer = ImageRenderer(content: bar.bar)
+        renderer.scale = scale
+        guard let image = renderer.cgImage else { return }
+        ctx.draw(image, in: bar.frame)
+    }
+
     /// Puts the overlay in a given state for a snapshot.
     func setSnapshotState(drawing: (NSPoint, NSPoint)? = nil, area: NSRect? = nil, hot: Bool = false) {
         if let drawing {
@@ -1120,10 +1303,16 @@ enum SelectionSnapshot {
             ("4-over-area", .zone, NSPoint(x: 700, y: 330), { $0.setSnapshotState(area: area, hot: true) }),
             ("5-handle", .zone, NSPoint(x: 880, y: 250), { $0.setSnapshotState(area: area) }),
             ("6-window", .window, NSPoint(x: 640, y: 420), { $0.setSnapshotState(hot: true) }),
+            ("7-ask-area", .zone, NSPoint(x: 560, y: 224), { $0.setSnapshotState(area: area) }),
+            ("8-ask-area-low", .zone, NSPoint(x: 1010, y: 640), { $0.setSnapshotState(area: area.offsetBy(dx: 0, dy: -230)) }),
+            ("9-ask-window", .window, NSPoint(x: 640, y: 420), { $0.setSnapshotState(hot: true) }),
+            ("10-ask-screen", .screen, NSPoint(x: 640, y: 420), { _ in }),
         ]
         for (name, mode, pointer, setup) in states {
             let selector = ZoneSelector()
-            selector.prepareSnapshot(mode: mode, action: .capture, pointer: pointer, windows: mode == .window ? [window] : [])
+            let asking = name.contains("ask")
+            selector.prepareSnapshot(mode: mode, action: asking ? .ask : .capture, pointer: pointer, windows: mode == .window ? [window] : [])
+            if asking, mode == .window { selector.chooseWindow() }
             let overlay = SelectionOverlay(frame: screen, screenFrame: screen, image: background, scale: scale, selector: selector)
             setup(overlay)
             guard let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
@@ -1132,8 +1321,10 @@ enum SelectionSnapshot {
             ctx.scaleBy(x: scale, y: scale)
             if let background { ctx.draw(background, in: screen) }
             NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            overlay.updateBar()
             overlay.paint(in: ctx)
             NSGraphicsContext.current = nil
+            overlay.paintBar(in: ctx)
             guard let image = ctx.makeImage(),
                   let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { continue }
             let file = URL(fileURLWithPath: folder).appendingPathComponent("selection-\(name).png")

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// Files and links dropped on the menu bar icon go to the tool that takes them, without opening
 /// anything: videos to Convert Video, images to Convert Image, links to Download Video. Each tool
 /// then works like after a drop on its Dock icon (progress on the icon, quits when done). A Kanif
-/// setting, off by default (see the panel's gear menu).
+/// setting, off by default.
 @MainActor
 final class MenuBarDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
     private let model: ToolboxModel
@@ -20,7 +20,7 @@ final class MenuBarDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
     }
 
     func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard model.menuBarDrop, !Self.routes(sender.draggingPasteboard, hidden: model.hiddenIDs).isEmpty else { return [] }
+        guard model.menuBarDrop, !Self.routes(sender.draggingPasteboard).isEmpty else { return [] }
         button?.highlight(true)
         return .copy
     }
@@ -32,7 +32,7 @@ final class MenuBarDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
     func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         button?.highlight(false)
         guard model.menuBarDrop else { return false }
-        let routes = Self.routes(sender.draggingPasteboard, hidden: model.hiddenIDs)
+        let routes = Self.routes(sender.draggingPasteboard)
         for route in routes {
             ToolApps.open(route.files, with: route.tool, from: model)
         }
@@ -43,8 +43,8 @@ final class MenuBarDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
         button?.highlight(false)
     }
 
-    /// Which tool gets what; tools turned off in Customize Tools get nothing.
-    private static func routes(_ pasteboard: NSPasteboard, hidden: Set<String>) -> [(tool: String, files: [URL])] {
+    /// Which tool gets what.
+    private static func routes(_ pasteboard: NSPasteboard) -> [(tool: String, files: [URL])] {
         var videos: [URL] = [], images: [URL] = [], linkFiles: [URL] = [], links: [String] = []
         let urls = pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
         for url in urls {
@@ -68,7 +68,7 @@ final class MenuBarDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
 
         var routes: [(tool: String, files: [URL])] = []
         for (tool, files) in [("convert-video", videos), ("convert-image", images), ("download-video", linkFiles)]
-        where !files.isEmpty && !hidden.contains(tool) {
+        where !files.isEmpty {
             routes.append((tool, files))
         }
         return routes

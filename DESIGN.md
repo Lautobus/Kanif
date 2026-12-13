@@ -1,47 +1,71 @@
-# Kanif · window base
+# Kanif · interface base
 
-A Kanif tool window is an assembly of modules (`KanifUI.swift`, `ToolUI.swift`). A new tool is a new combination, not a new design. The goal: highly functional, modular and pleasant. The menu bar panel follows the same base: title and gear on the gray head, text tabs below (Recent, then one per category; none if "Group tools by category" is off, every tool then on a single page), tiles on the white body, a status line at the bottom, 380 pt.
+Kanif is used ten times a day: the interface is calm and quick to read. One list, one blue, small pictograms, hairlines. A window is an assembly of modules (`KanifUI.swift`, `ToolUI.swift`); a new tool is a new combination, not a new design. The reference is the V7 study of December 2026, kept beside the repository in `Kanif-atelier/interface-v7-2026-12-13/` (its decisions are in `conception.md`).
 
-## Frame
+## Panel
 
-- **380 pt wide** for every window and the panel; **the height follows the content** (a long list scrolls beyond a maximum height, `CappedScroll`).
-- **Light gray head** (#F8F8F8, `KanifUI.head`): title on the left, a solid anthracite gear on the right (settings, ⌘,), nothing else. Below it, a single band: tabs, settings or a field. This is where you set things. While the settings show, the band is empty: only its line remains.
-- **White body** (`KanifUI.body`): this is where you get things. A single thin line separates the head from the body. No cards, no inner shadows.
-- **16 pt margins** on every edge; everything aligns on them (menu text included).
-- Corner radii: 6 (thumbnails, swatches), 8 (rows), 10 (color band, drop area).
+- **One list, 248 pt wide, that never moves**: the same tools in the same order, in groups, a hairline between them. No tabs, no recent tools, no icon tiles, no logo. At the top, « Kanif » and the gear, a hairline below. Only the captures have a section title, « Copy, Save & Record »: it says what can be done with each target, which their names don't; it is the title of that section, never of the panel.
+- A row is 34 pt: a monochrome pictogram in the colour of the name, the name (15 pt), and for an on/off tool its switch. The row under the pointer, or reached with the arrow keys, turns blue from edge to edge. None is blue as the panel opens.
+- **The others come next in the same list, a scroll away**: no click, no second level. The panel is as tall as the tools always visible (Settings › Tools); the next row is cut by the edge and fades, to say there is more, without a scroll bar. A tool is never gone. The arrow keys scroll with the highlight, which stays clear of the fade. Each opening starts at the top.
+- A new version shows as « Update to 2.7.0 » left of the gear, and the red dot on the menu bar icon.
+- An ellipsis in a name means there is something to choose next.
+
+## Capture: the target, then the result
+
+Choose an area, a window or the screen, then Copy, Save… or Record in the bar beside it. While the bar shows, only the bar acts (and ⌘C, ⌘S, Esc): a click inside the area does nothing, dragging inside moves it. The bar goes under what is chosen, above it when there is no room, inside it at the bottom as a last resort, and leaves while the area moves. Each target can also go straight to one result (Settings › Capture); a click inside an area or Return then confirms, as for Extract Text and Read QR Code. Every selection uses the one engine, `ZoneSelector`.
+
+## Windows
+
+- **Each window has its width** (`KanifUI.Width`); **the height follows the content**. A long list scrolls beyond a maximum height (`CappedScroll`), cut through a row so that it shows.
+- One background up to the title: white, or #303135 in dark mode. A hairline under the title, hairlines between the zones. No cards, no second gray.
+- 16 pt margins; everything aligns on them. Never tighten rows to make a page fit: let it scroll, or let the window grow.
+- Corner radii: 4 (thumbnails), 6 (menus, swatches), 7 (buttons, fields), 8 (rows, tab tracks), 10 (drop zones, colour tiles), 13 (the bar, the plates on the screen).
+
+## Colour (`KanifUI`)
+
+| Use | Light | Dark |
+|---|---|---|
+| Background | #FFFFFF | #303135 |
+| Text | #222222 | #F8F8F6 |
+| Secondary text | #676767 | #C5C6CB |
+| Hairlines | text at 13 % | text at 13 % |
+| Behind a control | text at 4.5 % | text at 5.5 % |
+| Highlighted row, white text | #315CE8 | #3662ED |
+| Blue text: what can be changed | #3057D9 | #A5BAFF |
+| Main button, switches, progress | #345FE9 | #345FE9 |
+| Error | #C24021 | #FF8468 |
+
+Secondary text takes `KanifUI.secondaryColor`, not SwiftUI's `.secondary`, which comes out paler. **Nothing to read is ever paler than that**: at least 4.5:1 against its background, in light and in dark, unavailable things included. An unavailable button loses its fill and keeps a line around a gray name; an unavailable setting shows its value as gray text, without its menu or switch; an action with nothing to act on (Restore original) isn't there. Never an opacity on text, never macOS's own placeholders or disabled menus, which come out under 2:1 (`placeholder(_:shown:)`, `UnavailableValue`). The only exceptions: the cut row of the panel, which fades on purpose, and the title of a window that isn't in front, which macOS grays. The red dot is for recording only. Settings › General has the theme: macOS's, light or dark; the tool apps follow it.
 
 ## Modules
 
 | Module | Use |
 |---|---|
-| `HeadStrip` + `BandStage` | The head's band: tabs, settings or a field. Empty while the settings show. The window's `PageSwap` drives its `BandStage`, so it empties and fills with the pages |
-| `TabStrip` | Text tabs spread across the width (the first on the left margin, the last on the right), the active one in dark semibold, with no pill or underline |
-| `SettingMenu` | A setting as text with chevrons ("Format MP4 · H.264") |
-| Field + `KanifButtonStyle` | To start from pasted text (a link); anthracite button |
-| `GlideList` | Rows with a hover highlight that glides from one row to the next |
-| Value list | Label + value, the whole row copies, "Copied ✓" for 2 s in place of the value |
-| `JobRowView` | Thumbnail, name, one status line, a 3 pt progress line; the action on hover |
-| `EmptyDropState` | An icon, a sentence, a link; the whole window accepts drops |
-| `SettingRow` + `RowDivider` | One setting: its name (and what it does) on the left, its native control on the right (switch, menu, button); hairlines between rows |
-| `SettingSection` | A discreet subheading (11.5 pt, gray) when a settings page has several groups |
-| `PageSwap` | Moving from one page to another in the same place (the panel's categories, the Color Picker's tabs, the settings), in three steps: the page fades out in place, the window takes the new page's height, the new page fades in. Every page stays built, the hidden ones invisible and inert |
-| `SettingsSwap` | The gear's `PageSwap`: content ↔ settings |
+| `HeadStrip` + `BandStage` | The zone under the title: a field, or a converter's files and output. Empty while the settings show; the window's `PageSwap` drives it |
+| `SegmentTabs` | Tabs on a soft track, the chosen one on its own tile (← → when it has the keyboard) |
+| `KanifButtonStyle` | 26 pt. Blue for what the window is for, one per window; soft gray for the others |
+| `ValuePicker`, `ValueLabel` | A value that opens its choices: blue text and two chevrons |
+| `SymbolButton` | A small pictogram button (folder, cancel, gear) |
+| `SettingRow`, `SwitchRow` | One setting: its name and its control, what it does below when the name doesn't say it. 32 pt apart, in every settings page |
+| `SettingSection`, `RowDivider` | A group's title, the hairline between groups |
+| `DoneBar` | The bottom of a settings page: the way back |
+| `JobList` + `JobRowView` | Files at work: thumbnail, name, one status line with its progress, and the action on the right, always in sight (cancel, Retry, show in the Finder) |
+| `DropZone` | Where files are dropped when there is nothing yet. The whole window accepts drops |
+| `FolderLine` | The bottom of a file tool: where the results go (a click opens it), and Clear finished |
+| `PageSwap`, `SettingsSwap` | Moving from one page to another in the same place, in three steps: the page fades out, the window takes the new page's height, the new page fades in |
+| `SameHeightPages` | Tabs of the same height: the window doesn't move between them |
 | `fitsWindow()` + `WindowFit` | The window (or the panel) follows its content's height: SwiftUI measures, AppKit resizes, at once or in a single native animation, the top edge fixed; the only one to size the window |
-| `CappedScroll` / `HeightCap` | A scrolling body as tall as its content up to a height, then it scrolls (`CappedScroll` in the tool windows, `HeightCap` under it and under the panel's pages). Its height comes out of SwiftUI's layout in one pass, like the rest of the window: never measured on screen and corrected afterwards, so a window opens at its height and follows its list in step with it |
-| `StatusLine` | Only with a list: what is happening, the keyboard tip, the one clean-up action |
+| Colour bands (`Band`, in the Color Picker) | Colours that go together form one unbroken band, only its outer corners round; unrelated ones (the history) stand apart, 8 pt. Under a band, what each step is: a percentage for a mix (white, black or gray), 50 to 950 for a palette with the colour at 500. The HEX code shows under the pointer, and a click copies it |
+| `CappedScroll` / `HeightCap` | A scrolling body as tall as its content up to a height. Its height comes out of SwiftUI's layout in one pass: never measured on screen and corrected afterwards |
 
-## No duplicates
+## Settings
 
-One action, one obvious path. Everywhere the same solid anthracite gear, and everywhere it does the same thing: it replaces the content with the settings, in the same window (never a separate window). The settings take the whole window under the title: the band's tabs, field and menus leave with the content, so nothing on screen does anything but set. The gear brings the content back. In the panel, Kanif's settings; in the Color Picker and in each tool, their own (⌘, does what the gear does). Adding files: drop them, ⌘O, or the empty state's "Choose…" link (no "+" button). Settings: the gear only (no Settings tab).
-
-## Color
-
-Neutral everywhere. The category's color (turquoise for Media) is used only for activity: progress, drops. System green and red only for succeeded / failed.
+Kanif's are in a window of their own (the panel closes as soon as something else has the focus): General, Capture, Tools. Each tool keeps its own in its window: the gear or ⌘, puts them in the place of everything under the title, the title says so, Done brings the tool back. The Color Picker's come as a sheet. Adding files: drop them, Add files…, or ⌘O.
 
 ## Motion
 
-Three springs (Fluid Functionalism): `fast` 0.08 s (hover, presses), `moderate` 0.16 s (state changes), `slow` 0.24 s with 0.12 bounce (what changes size or color). The bigger it is, the slower. Rolling digits for percentages. Changing page (a panel category, a Color Picker tab, the gear) happens in three steps (`PageSwap`): a 0.12 s fade-out without changing size, then the window or the panel takes the new page's height in a single 0.25 s native animation (ease-in-out, the top edge fixed, whatever the two heights), then a 0.18 s fade-in. When the head's band empties or fills (the gear), it follows the same three steps: its tabs or field fade out with the page, the band closes up or opens during the window's move with the same curve, and its content fades in with the next page. Between two tabs it doesn't move. Never a step-by-step resize: the window and its content then drift one frame apart, which shows as small jumps. Never two pages visible on top of each other. Each step starts on the real end of the one before (the end of its animation, never a timer that guesses it). The panel's popover opens at the panel's size, the first time included: just before it opens, the panel is laid out and NSPopover is told that size, the only moment it is told one (told nothing, it opens at AppKit's default 320 × 320; told while it shows, it lays its content out again 13 pt to the side for a moment). While it shows, Kanif moves its window itself. With Reduce Motion, the height changes at once.
+Three springs (Fluid Functionalism): `fast` 0.08 s (hover, presses), `moderate` 0.16 s (state changes), `slow` 0.24 s with 0.12 bounce (what changes size or colour). The bigger it is, the slower. Rolling digits for percentages. Changing page takes three steps (`PageSwap`): a 0.12 s fade-out without changing size, then the window takes the new page's height in a single 0.25 s native animation (ease-in-out, the top edge fixed), then a 0.18 s fade-in. Never a step-by-step resize: the window and its content then drift one frame apart, which shows as small jumps. Each step starts on the real end of the one before, never on a timer that guesses it. The panel's popover opens at the panel's size, the first time included: just before it opens, the panel is laid out and NSPopover is told that size, the only moment it is told one (told nothing, it opens at AppKit's default 320 × 320; told while it shows, it lays its content out again 13 pt to the side for a moment). While it shows, Kanif moves its window itself. With Reduce Motion, the height changes at once.
 
-## Dock
+## Pictograms and icons
 
-Each tool app has its own Dock icon, drawn from its tile in the panel (the same pictograms). Dropping on it: see "Tool apps" in [DEVELOPMENT.md](DEVELOPMENT.md).
+Two separate sets. **In the panel and the windows**: one colour, thin strokes, no tile. The capture targets are drawn in `Tools.swift`; the others are SF Symbols, whose licence allows them in an app's interface. **In the Dock**: Kanif's own tiles (`ToolTiles`, `ToolIcon.swift`, `ToolPictogram.swift`), never an SF Symbol, whose licence forbids them in app icons. The menu bar icon and the app icon are the knife (`KanifGlyph.swift`).

@@ -69,41 +69,33 @@ struct RecordingHUDView: View {
     var body: some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(KanifColor.red.color)
-                .frame(width: 9, height: 9)
+                .fill(Color(nsColor: KanifUI.record))
+                .frame(width: 10, height: 10)
                 .opacity(model.recordingStopping || dotVisible ? 1 : 0.25)
-            Text(model.recordingStopping ? "Saving…" : elapsed)
+            Text(elapsed)
                 .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.white)
                 .frame(minWidth: 44, alignment: .leading)
-            Button {
-                _ = model.stopRecordingIfRunning()
-            } label: {
-                Label("Stop", systemImage: "stop.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(KanifColor.red.color))
-            }
-            .buttonStyle(.plain)
-            .disabled(model.recordingStopping)
-            .help("Stop recording")
+            Text(model.recordingStopping ? "Saving…" : "Recording")
+                .font(.system(size: 12))
+                .foregroundStyle(KanifUI.secondaryColor)
+            Spacer(minLength: 8)
+            Button("Stop") { _ = model.stopRecordingIfRunning() }
+                .buttonStyle(KanifButtonStyle(minWidth: 58))
+                .disabled(model.recordingStopping)
+                .help("Stop recording")
         }
         .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .background(
-            Capsule()
-                .fill(LinearGradient(colors: KanifColor.red.tileColors, startPoint: .top, endPoint: .bottom))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
-        )
+        .padding(.trailing, 12)
+        .frame(width: 252, height: 42)
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(KanifUI.bodyColor))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 0.5))
+        .kanifInk()
         .padding(4) // room for the window shadow
         .onReceive(blink) { _ in dotVisible.toggle() }
     }
 
     private var elapsed: String {
-        String(format: "%d:%02d", model.recordingSeconds / 60, model.recordingSeconds % 60)
+        String(format: "%02d:%02d", model.recordingSeconds / 60, model.recordingSeconds % 60)
     }
 
     /// Developer aid: `Kanif --snapshot-hud file.png` renders the capsule.

@@ -89,6 +89,16 @@ final class ImageConverter: ObservableObject {
         Task { await work() }
     }
 
+    /// A conversion that failed or was canceled waits for its turn again.
+    func retry(_ job: ImageJob) {
+        guard !job.isActive else { return }
+        job.state = .waiting
+        Task { await work() }
+    }
+
+    /// Developer aid (see DemoLists).
+    func show(_ jobs: [ImageJob]) { self.jobs = jobs }
+
     func clearFinished() { jobs.removeAll { !$0.isActive } }
     func cancelAll() { jobs.filter(\.isActive).forEach { $0.cancel() } }
 
@@ -261,26 +271,30 @@ private extension CGImage {
 struct ImageConverterWindow: View {
     @ObservedObject private var converter = ImageConverter.shared
     @ObservedObject private var settings = ToolSettings.shared
-    /// The head's band, empty while the settings show (see BandStage).
+    /// The zone under the title, empty while the settings show (see BandStage).
     @State private var band = BandStage(empty: ToolSettings.shared.showing)
+    @State private var importing = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HeadStrip(stage: band) {
-                HStack(spacing: 4) {
-                    SettingMenu(label: "Format", selection: $converter.format, options: ImageFormat.allCases) { $0.title }
-                        .help(converter.format.hint + " The photo's location is left out.")
-                    SettingMenu(label: "Size", selection: $converter.size, options: ImageSize.allCases) { $0.title }
-                        .help("Longest side; smaller images are left as they are")
-                }
-                .padding(.leading, -9) // the menus' text on the 16 pt margin
+            HeadStrip(stage: band, lineBelow: false) {
+                FileToolHead(add: { importing = true },
+                             format: $converter.format, formats: ImageFormat.allCases, formatTitle: \.title,
+                             size: $converter.size, sizes: ImageSize.allCases, sizeTitle: { $0 == .original ? "Original size" : $0.title },
+                             help: converter.format.hint + " The photo's location is left out.")
             }
             SettingsSwap(showing: settings.showing, band: $band) {
-                OutputSettings(key: ImageConverter.folderKey, noun: "images")
+                OutputSettings(key: ImageConverter.folderKey) {
+                    SettingRow("Image format", detail: converter.format.hint) {
+                        ValuePicker("Image format", selection: $converter.format, options: ImageFormat.allCases, title: \.title)
+                    }
+                    SettingRow("Resize", detail: "The longest side. Never enlarged.") {
+                        ValuePicker("Resize", selection: $converter.size, options: ImageSize.allCases) { $0 == .original ? "Original size" : $0.title }
+                    }
+                }
             } content: {
-                FileToolBody(items: converter.jobs, noun: "image", symbol: "photo.stack",
-                             types: [.image], status: statusText, canClear: converter.hasFinishedJobs,
-                             folderKey: ImageConverter.folderKey,
+                FileToolBody(items: converter.jobs, noun: "image", types: [.image],
+                             canClear: converter.hasFinishedJobs, folderKey: ImageConverter.folderKey, importing: $importing,
                              add: { converter.add($0) }, clear: { converter.clearFinished() }) { job in
                     ImageJobRow(job: job)
                 }
@@ -288,18 +302,7 @@ struct ImageConverterWindow: View {
         }
         // New files (dropped on the Dock icon…): back from the settings to the list.
         .onChange(of: converter.jobs.count) { old, new in if new > old { settings.showing = false } }
-        .frame(width: KanifUI.width)
-        .background(KanifUI.bodyColor)
-        .background(KanifWindowStyle())
-        .toolbar { ToolbarItem(placement: .primaryAction) { GearButton() } }
-    }
-
-    private var statusText: String {
-        let active = converter.jobs.filter(\.isActive).count
-        var parts = [counted(converter.jobs.count, "image")]
-        if active > 0 { parts.append("\(active) to convert") }
-        parts.append("drop more or ⌘O")
-        return parts.joined(separator: " · ")
+        .toolWindow("Convert Image", settingsTitle: "Conversion Settings", width: KanifUI.Width.convert)
     }
 }
 
@@ -321,26 +324,31 @@ struct ImageJobRow: View {
             }
     }
 
+    private var title: String { job.source.lastPathComponent }
+
     @ViewBuilder private var content: some View {
         switch job.state {
         case .waiting:
-            JobRowView(title: job.source.lastPathComponent, status: "Waiting · \(job.summary)",
-                       action: ("xmark.circle.fill", "Cancel", { job.cancel() })) { FileThumbnail(url: job.source) }
-        case .running:
-            JobRowView(title: job.source.lastPathComponent, status: "Converting · \(job.summary)", indeterminate: true) {
-                FileThumbnail(url: job.source)
+            JobRowView(title: title, status: "Waiting · \(job.summary)", dimmed: true) { thumb } action: {
+                SymbolButton(symbol: "xmark.circle", help: "Cancel") { job.cancel() }
             }
+        case .running:
+            JobRowView(title: title, status: "Converting · \(job.summary)", indeterminate: true) { thumb } action: { EmptyView() }
         case .done(let output):
-            JobRowView(title: job.source.lastPathComponent, status: output.lastPathComponent, tone: .done,
-                       action: ("magnifyingglass", "Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([output]) })) {
-                FileThumbnail(url: output)
+            JobRowView(title: title, status: output.lastPathComponent, tone: .done) { FileThumbnail(url: output, symbol: "photo") } action: {
+                SymbolButton(symbol: "folder", help: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
             }
             .onDrag { NSItemProvider(contentsOf: output) ?? NSItemProvider() }
         case .failed(let message):
-            JobRowView(title: job.source.lastPathComponent, status: message, tone: .failed) { FileThumbnail(url: job.source) }
+            JobRowView(title: title, status: message, tone: .failed, dimmed: true) { thumb } action: { retry }
         case .cancelled:
-            JobRowView(title: job.source.lastPathComponent, status: "Canceled") { FileThumbnail(url: job.source) }
+            JobRowView(title: title, status: "Canceled", dimmed: true) { thumb } action: { retry }
         }
+    }
+
+    private var thumb: some View { FileThumbnail(url: job.source, symbol: "photo") }
+    private var retry: some View {
+        Button("Retry") { ImageConverter.shared.retry(job) }.buttonStyle(KanifButtonStyle(prominent: false, minWidth: 64))
     }
 }
 
@@ -351,6 +359,7 @@ struct ImageConverterApp: App {
         ToolAppDelegate.hasRunningWork = { ImageConverter.shared.hasRunningJobs }
         ToolAppDelegate.stopAllWork = { ImageConverter.shared.cancelAll() }
         ToolAppDelegate.openFiles = { ImageConverter.shared.add($0) }
+        DemoLists.fillIfAsked("convert-image")
         // Developer aid: `--convert <file>` adds a file at launch.
         let arguments = DeveloperAids.arguments
         if let index = arguments.firstIndex(of: "--convert"), index + 1 < arguments.count {
@@ -364,7 +373,7 @@ struct ImageConverterApp: App {
             ImageConverterWindow().fitsWindow()
         }
         .windowResizability(.contentSize)
-        .windowToolbarStyle(.unified)
+        .windowToolbarStyle(.unifiedCompact)
         .commands { ToolSettingsCommands() }
     }
 }

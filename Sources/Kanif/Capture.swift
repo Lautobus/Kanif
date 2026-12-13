@@ -16,60 +16,120 @@ enum Capture {
     static var ignoredFile: String { NSTemporaryDirectory() + "kanif-ignored.png" }
     static var ignoredMovie: String { NSTemporaryDirectory() + "kanif-ignored.mov" }
 
+    /// Screen Recording, which everything here needs. The first time, macOS asks by itself (and
+    /// puts Kanif in its list); after that it stays silent, so Kanif says what is missing.
     static func hasPermission(_ m: ToolboxModel) -> Bool {
         if CGPreflightScreenCaptureAccess() { return true }
-        CGRequestScreenCaptureAccess() // macOS's own prompt the first time; puts the app in the list
-        m.banner = Banner(
-            text: "macOS needs to allow “Kanif” to record the screen: turn it on in System Settings › Privacy & Security › Screen & System Audio Recording, then reopen the app.",
-            actionTitle: "Open Settings",
-            action: { m.openScreenRecordingSettings() }
-        )
+        let asked = "askedScreenRecording"
+        let defaults = UserDefaults.standard
+        // Kanif 2.5 and before didn't note that they had asked, but kept the tools used.
+        let usedBefore = defaults.object(forKey: "recentTools") != nil
+        m.closePanel()
+        guard defaults.bool(forKey: asked) || usedBefore else {
+            defaults.set(true, forKey: asked)
+            CGRequestScreenCaptureAccess()
+            return false
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Allow screen capture"
+        alert.informativeText = "Kanif needs Screen Recording access to capture your screen and pick colors. Turn Kanif on in System Settings › Privacy & Security › Screen & System Audio Recording, then reopen it."
+        alert.addButton(withTitle: "Open Settings…")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn {
+            CGRequestScreenCaptureAccess() // back in macOS's list, if it was taken out of it
+            m.openScreenRecordingSettings()
+        }
         return false
     }
 
-    // MARK: Pictures
+    // MARK: Copy, Save & Record
 
-    static func zone(_ m: ToolboxModel, toClipboard: Bool = false) async {
+    /// An area. The target comes first, then what becomes of it: the setting's, or the bar's.
+    static func area(_ m: ToolboxModel) async {
         guard hasPermission(m) else { return }
         m.closePanel()
         try? await Task.sleep(for: .milliseconds(180))
-        let shot = await ZoneSelector.shared.select(toClipboard ? .copy : .capture)
+        let setting = m.afterSelecting[.area]?.result
+        let shot = await ZoneSelector.shared.select(ZoneAction(setting))
         m.reactivatePreviousApp()
-        guard let shot else { return }
+        guard let shot, let result = setting ?? ZoneSelector.shared.result else { return }
+        if result == .record {
+            try? await Task.sleep(for: .milliseconds(120)) // let the overlay disappear
+            startRecording(m, ["-R", rectArgument(shot.rect)], zone: shot.rect)
+            return
+        }
         guard let image = shot.image else {
             // The screen couldn't be frozen: macOS takes the area as it is now.
-            try? await Task.sleep(for: .milliseconds(120)) // let the overlay disappear
-            await Shell.run(screencapture, (toClipboard ? ["-c"] : ["-u"]) + ["-R", rectArgument(shot.rect)] + (toClipboard ? [] : [ignoredFile]))
+            try? await Task.sleep(for: .milliseconds(120))
+            await take(["-R", rectArgument(shot.rect)], result)
             return
         }
         ScreenshotUI.playShutter()
-        if toClipboard {
+        if result == .copy {
             ScreenshotUI.copy(image, scale: shot.scale)
+            ToastHUD.shared.show("Copied to clipboard")
         } else {
             ScreenshotUI.show(image, scale: shot.scale, folder: m.captureFolderURL)
         }
     }
 
     /// The window itself (`-l`), with its shadow unless macOS's settings say otherwise, even where
-    /// another window covers it.
-    static func window(_ m: ToolboxModel, toClipboard: Bool = false) async {
+    /// another window covers it. Recorded, it is its place on the screen: `screencapture` records
+    /// the screen or a rectangle, not a window, so it doesn't follow the window if it moves.
+    static func window(_ m: ToolboxModel) async {
         guard hasPermission(m) else { return }
         m.closePanel()
         try? await Task.sleep(for: .milliseconds(180))
-        let chosen = await ZoneSelector.shared.selectWindow(toClipboard ? .copy : .capture)
-        m.reactivatePreviousApp()
-        guard let chosen else { return }
-        try? await Task.sleep(for: .milliseconds(120))
-        let window = ["-l", "\(chosen.windowID)"]
-        await Shell.run(screencapture, toClipboard ? ["-c"] + window : ["-u"] + window + [ignoredFile])
+        let setting = m.afterSelecting[.window]?.result
+        let chosen = await ZoneSelector.shared.selectWindow(ZoneAction(setting))
+        guard let chosen, let result = setting ?? ZoneSelector.shared.result else {
+            m.reactivatePreviousApp()
+            return
+        }
+        if result == .record {
+            NSRunningApplication(processIdentifier: chosen.app)?.activate() // the window in front
+            try? await Task.sleep(for: .milliseconds(250))
+            startRecording(m, ["-R", rectArgument(chosen.rect)], zone: chosen.rect)
+        } else {
+            m.reactivatePreviousApp()
+            try? await Task.sleep(for: .milliseconds(120))
+            await take(["-l", "\(chosen.windowID)"], result)
+        }
     }
 
-    static func fullScreen(_ m: ToolboxModel, toClipboard: Bool = false) async {
+    /// The screen under the pointer, or the one whose bar is used.
+    static func screen(_ m: ToolboxModel) async {
         guard hasPermission(m) else { return }
         m.closePanel()
-        m.reactivatePreviousApp()
+        var display = displayUnderPointer()
+        var result = m.afterSelecting[.screen]?.result
+        if result == nil {
+            try? await Task.sleep(for: .milliseconds(180))
+            let screen = await ZoneSelector.shared.selectScreen()
+            m.reactivatePreviousApp()
+            guard let screen, let asked = ZoneSelector.shared.result else { return }
+            display = displayArgument(screen)
+            result = asked
+        } else {
+            m.reactivatePreviousApp()
+        }
         try? await Task.sleep(for: .milliseconds(300))
-        await Shell.run(screencapture, toClipboard ? ["-c"] + displayUnderPointer() : ["-u"] + displayUnderPointer() + [ignoredFile])
+        if result == .record {
+            startRecording(m, display, zone: nil)
+        } else if let result {
+            await take(display, result)
+        }
+    }
+
+    /// A picture by macOS's `screencapture`: to the clipboard, or to its thumbnail in the format chosen.
+    private static func take(_ target: [String], _ result: CaptureResult) async {
+        if result == .copy {
+            let status = await Shell.run(screencapture, ["-c"] + target).status
+            if status == 0 { ToastHUD.shared.show("Copied to clipboard") }
+        } else {
+            await Shell.run(screencapture, ["-u", "-t", Screenshots.format.rawValue] + target + [ignoredFile])
+        }
     }
 
     // MARK: Pick from Screen
@@ -94,7 +154,7 @@ enum Capture {
             try? FileManager.default.removeItem(at: file)
         }
         guard let text, !text.isEmpty else {
-            ToastHUD.shared.show("No text found in this area")
+            ToastHUD.shared.show("No text found in this area", symbol: "exclamationmark.circle")
             return
         }
         NSPasteboard.general.clearContents()
@@ -129,45 +189,12 @@ enum Capture {
         await ColorWindow.shared.pick(returningTo: m.previousApp)
     }
 
-    // MARK: Videos
-
-    static func videoScreen(_ m: ToolboxModel) async {
-        guard !m.isRecording, hasPermission(m) else { return }
-        m.closePanel()
-        m.reactivatePreviousApp()
-        try? await Task.sleep(for: .milliseconds(300))
-        startRecording(m, displayUnderPointer(), zone: nil)
-    }
-
-    static func videoZone(_ m: ToolboxModel) async {
-        guard !m.isRecording, hasPermission(m) else { return }
-        m.closePanel()
-        try? await Task.sleep(for: .milliseconds(180))
-        let shot = await ZoneSelector.shared.select(.record)
-        m.reactivatePreviousApp()
-        guard let shot else { return }
-        try? await Task.sleep(for: .milliseconds(120))
-        startRecording(m, ["-R", rectArgument(shot.rect)], zone: shot.rect)
-    }
-
-    /// The area of the window you click (it doesn't follow the window if it moves: screencapture
-    /// records the screen or a rectangle, not a window).
-    static func videoWindow(_ m: ToolboxModel) async {
-        guard !m.isRecording, hasPermission(m) else { return }
-        m.closePanel()
-        try? await Task.sleep(for: .milliseconds(180))
-        guard let chosen = await ZoneSelector.shared.selectWindow(.record) else {
-            m.reactivatePreviousApp()
-            return
-        }
-        NSRunningApplication(processIdentifier: chosen.app)?.activate() // the window in front
-        try? await Task.sleep(for: .milliseconds(250))
-        startRecording(m, ["-R", rectArgument(chosen.rect)], zone: chosen.rect)
-    }
+    // MARK: Recording
 
     /// Records until stopped from the floating capsule (RecordingHUD) or the menu bar icon,
     /// which both show the elapsed time.
     private static func startRecording(_ m: ToolboxModel, _ target: [String], zone: CGRect?) {
+        guard !m.isRecording else { return }
         var arguments = ["-v", "-u"]
         if m.showClicks { arguments.append("-k") }
         arguments += target + [ignoredMovie]
@@ -188,7 +215,11 @@ enum Capture {
         do {
             try process.run()
         } catch {
-            m.banner = Banner(text: "Recording couldn't start: \(error.localizedDescription)")
+            let alert = NSAlert()
+            alert.messageText = "The recording couldn't start"
+            alert.informativeText = error.localizedDescription
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
             return
         }
         m.recordingStarted {
@@ -207,16 +238,18 @@ enum Capture {
         "\(Int(rect.minX)),\(Int(rect.minY)),\(Int(rect.width)),\(Int(rect.height))"
     }
 
-    /// `-D n` for the screen under the pointer (screencapture numbers displays from 1, main first).
     private static func displayUnderPointer() -> [String] {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }.map(displayArgument) ?? []
+    }
+
+    /// `-D n` for a screen (screencapture numbers displays from 1, main first).
+    private static func displayArgument(_ screen: NSScreen) -> [String] {
         var count: UInt32 = 0
         CGGetActiveDisplayList(0, nil, &count)
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         CGGetActiveDisplayList(count, &ids, &count)
-        let mouse = NSEvent.mouseLocation
-        guard ids.count > 1,
-              let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }),
-              let index = ids.firstIndex(of: screen.displayID) else { return [] }
+        guard ids.count > 1, let index = ids.firstIndex(of: screen.displayID) else { return [] }
         return ["-D", "\(index + 1)"]
     }
 }

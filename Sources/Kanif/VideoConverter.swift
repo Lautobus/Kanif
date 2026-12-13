@@ -87,6 +87,16 @@ final class VideoConverter: ObservableObject {
         Task { await work() }
     }
 
+    /// A conversion that failed or was canceled waits for its turn again.
+    func retry(_ job: ConversionJob) {
+        guard !job.isActive else { return }
+        job.startAgain()
+        Task { await work() }
+    }
+
+    /// Developer aid (see DemoLists).
+    func show(_ jobs: [ConversionJob]) { self.jobs = jobs }
+
     func clearFinished() { jobs.removeAll { !$0.isActive } }
     func cancelAll() { jobs.filter(\.isActive).forEach { $0.cancel() } }
 
@@ -155,6 +165,13 @@ final class ConversionJob: ObservableObject, Identifiable {
         cancelled = true
         if case .waiting = state { state = .cancelled }
         process?.interrupt()
+    }
+
+    func startAgain() {
+        cancelled = false
+        lastError = nil
+        progress = nil
+        state = .waiting
     }
 
     func run() async {
@@ -247,25 +264,30 @@ final class ConversionJob: ObservableObject, Identifiable {
 struct ConverterWindow: View {
     @ObservedObject private var converter = VideoConverter.shared
     @ObservedObject private var settings = ToolSettings.shared
-    /// The head's band, empty while the settings show (see BandStage).
+    /// The zone under the title, empty while the settings show (see BandStage).
     @State private var band = BandStage(empty: ToolSettings.shared.showing)
+    @State private var importing = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HeadStrip(stage: band) {
-                HStack(spacing: 4) {
-                    SettingMenu(label: "Format", selection: $converter.format, options: ConversionFormat.allCases) { $0.title }
-                        .help(converter.format.hint + " The video's location is left out.")
-                    SettingMenu(label: "Size", selection: $converter.size, options: ConversionSize.allCases) { $0.title }
-                }
-                .padding(.leading, -9) // the menus' text on the 16 pt margin
+            HeadStrip(stage: band, lineBelow: false) {
+                FileToolHead(add: { importing = true },
+                             format: $converter.format, formats: ConversionFormat.allCases, formatTitle: \.title,
+                             size: $converter.size, sizes: ConversionSize.allCases, sizeTitle: { $0 == .original ? "Original size" : $0.title },
+                             help: converter.format.hint + " The video's location is left out.")
             }
             SettingsSwap(showing: settings.showing, band: $band) {
-                OutputSettings(key: VideoConverter.folderKey, noun: "videos")
+                OutputSettings(key: VideoConverter.folderKey) {
+                    SettingRow("Video format", detail: converter.format.hint) {
+                        ValuePicker("Video format", selection: $converter.format, options: ConversionFormat.allCases, title: \.title)
+                    }
+                    SettingRow("Resize") {
+                        ValuePicker("Resize", selection: $converter.size, options: ConversionSize.allCases) { $0 == .original ? "Original size" : $0.title }
+                    }
+                }
             } content: {
-                FileToolBody(items: converter.jobs, noun: "video", symbol: "film.stack",
-                             types: [.movie, .video, .audiovisualContent], status: statusText,
-                             canClear: converter.hasFinishedJobs, folderKey: VideoConverter.folderKey,
+                FileToolBody(items: converter.jobs, noun: "video", types: [.movie, .video, .audiovisualContent],
+                             canClear: converter.hasFinishedJobs, folderKey: VideoConverter.folderKey, importing: $importing,
                              add: { converter.add($0) }, clear: { converter.clearFinished() }) { job in
                     ConversionRow(job: job)
                 }
@@ -273,20 +295,7 @@ struct ConverterWindow: View {
         }
         // New files (dropped on the Dock icon…): back from the settings to the list.
         .onChange(of: converter.jobs.count) { old, new in if new > old { settings.showing = false } }
-        .frame(width: KanifUI.width)
-        .background(KanifUI.bodyColor)
-        .background(KanifWindowStyle())
-        .toolbar { ToolbarItem(placement: .primaryAction) { GearButton() } }
-    }
-
-    private var statusText: String {
-        let running = converter.jobs.filter { if case .running = $0.state { true } else { false } }.count
-        let waiting = converter.jobs.filter { if case .waiting = $0.state { true } else { false } }.count
-        var parts = [counted(converter.jobs.count, "video")]
-        if running > 0 { parts.append("\(running) converting") }
-        if waiting > 0 { parts.append("\(waiting) waiting") }
-        parts.append("drop more or ⌘O")
-        return parts.joined(separator: " · ")
+        .toolWindow("Convert Video", settingsTitle: "Conversion Settings", width: KanifUI.Width.convert)
     }
 }
 
@@ -308,29 +317,29 @@ struct ConversionRow: View {
             }
     }
 
+    private var title: String { job.source.lastPathComponent }
+
     @ViewBuilder private var content: some View {
         switch job.state {
         case .waiting:
-            row("Waiting · \(job.summary)", action: ("xmark.circle.fill", "Cancel", { job.cancel() }))
+            JobRowView(title: title, status: "Waiting · \(job.summary)", dimmed: true) { thumb } action: { cancel }
         case .running:
-            JobRowView(title: job.source.lastPathComponent, status: "Converting ·", progress: job.progress ?? 0,
-                       indeterminate: job.progress == nil, action: ("xmark.circle.fill", "Cancel", { job.cancel() })) {
-                FileThumbnail(url: job.source)
-            }
+            JobRowView(title: title, status: "Converting", progress: job.progress ?? 0, indeterminate: job.progress == nil) { thumb } action: { cancel }
         case .done(let output):
-            JobRowView(title: job.source.lastPathComponent, status: output.lastPathComponent, tone: .done,
-                       action: ("magnifyingglass", "Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([output]) })) {
-                FileThumbnail(url: output)
+            JobRowView(title: title, status: output.lastPathComponent, tone: .done) { FileThumbnail(url: output) } action: {
+                SymbolButton(symbol: "folder", help: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
             }
             .onDrag { NSItemProvider(contentsOf: output) ?? NSItemProvider() }
         case .failed(let message):
-            JobRowView(title: job.source.lastPathComponent, status: message, tone: .failed) { FileThumbnail(url: job.source) }
+            JobRowView(title: title, status: message, tone: .failed, dimmed: true) { thumb } action: { retry }
         case .cancelled:
-            row("Canceled", action: nil)
+            JobRowView(title: title, status: "Canceled", dimmed: true) { thumb } action: { retry }
         }
     }
 
-    private func row(_ status: String, action: (symbol: String, help: String, run: () -> Void)?) -> some View {
-        JobRowView(title: job.source.lastPathComponent, status: status, action: action) { FileThumbnail(url: job.source) }
+    private var thumb: some View { FileThumbnail(url: job.source) }
+    private var cancel: some View { SymbolButton(symbol: "xmark.circle", help: "Cancel") { job.cancel() } }
+    private var retry: some View {
+        Button("Retry") { VideoConverter.shared.retry(job) }.buttonStyle(KanifButtonStyle(prominent: false, minWidth: 64))
     }
 }

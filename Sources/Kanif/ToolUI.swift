@@ -5,9 +5,10 @@ import UniformTypeIdentifiers
 
 // Shared building blocks for Kanif's file tools (the window base itself is in KanifUI.swift).
 
-/// Quick Look thumbnail of a local file (falls back to a film icon).
+/// Quick Look thumbnail of a local file (falls back to a pictogram).
 struct FileThumbnail: View {
     let url: URL
+    var symbol = "film"
     @State private var image: NSImage?
 
     var body: some View {
@@ -15,7 +16,7 @@ struct FileThumbnail: View {
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
             } else {
-                Image(systemName: "film").foregroundStyle(.secondary)
+                Image(systemName: symbol).foregroundStyle(KanifUI.secondaryColor)
             }
         }
         .task(id: url) {
@@ -35,7 +36,7 @@ struct RemoteThumbnail: View {
             if let image = phase.image {
                 image.resizable().aspectRatio(contentMode: .fill)
             } else {
-                Image(systemName: "play.rectangle").foregroundStyle(.secondary)
+                Image(systemName: "play.rectangle").foregroundStyle(KanifUI.secondaryColor)
             }
         }
     }
@@ -69,8 +70,8 @@ enum OutputFolder {
     }
 }
 
-/// A tool window shows its settings in the window itself, like the panel and the Color Picker:
-/// the gear (or ⌘,) swaps the body for them, the gear again brings the body back. One per app.
+/// A tool window shows its settings in the window itself: the gear (or ⌘,) puts them in the place
+/// of everything under the title, Done (or ⌘, again) brings it back. One per app.
 @MainActor
 final class ToolSettings: ObservableObject {
     static let shared = ToolSettings()
@@ -87,10 +88,37 @@ struct GearButton: View {
 
     var body: some View {
         Button { settings.toggle() } label: {
-            Image(systemName: "gearshape.fill")
-                .foregroundStyle(KanifUI.anthraciteColor)
+            Image(systemName: "gearshape").foregroundStyle(KanifUI.secondaryColor)
         }
-        .help(settings.showing ? "Back (⌘,)" : "Settings (⌘,)")
+        .help("Settings (⌘,)")
+        // Done is the way back; hidden rather than removed, so the title bar keeps its height.
+        .opacity(settings.showing ? 0 : 1)
+        .disabled(settings.showing)
+    }
+}
+
+extension View {
+    /// The frame of a tool app's window: its width, Kanif's colours, the gear, and a title that
+    /// says when the settings show.
+    func toolWindow(_ name: String, settingsTitle: String, width: CGFloat) -> some View {
+        modifier(ToolWindow(name: name, settingsTitle: settingsTitle, width: width))
+    }
+}
+
+private struct ToolWindow: ViewModifier {
+    let name: String
+    let settingsTitle: String
+    let width: CGFloat
+    @ObservedObject private var settings = ToolSettings.shared
+
+    func body(content: Content) -> some View {
+        content
+            .frame(width: width)
+            .background(KanifUI.bodyColor)
+            .background(KanifWindowStyle())
+            .navigationTitle(settings.showing ? settingsTitle : name)
+            .toolbar { ToolbarItem(placement: .primaryAction) { GearButton() } }
+            .kanifInk()
     }
 }
 
@@ -104,61 +132,85 @@ struct ToolSettingsCommands: Commands {
     }
 }
 
-/// Body of a file tool: the empty state, or the list of jobs and its status line. The whole
-/// window takes dropped files; ⌘O chooses them.
+/// Where the files of a converter come in and what they become, above its list.
+struct FileToolHead<Format: Hashable, Size: Hashable>: View {
+    let add: () -> Void
+    @Binding var format: Format
+    let formats: [Format]
+    let formatTitle: (Format) -> String
+    @Binding var size: Size
+    let sizes: [Size]
+    let sizeTitle: (Size) -> String
+    let help: String
+
+    var body: some View {
+        HStack {
+            Button("Add files…", action: add).buttonStyle(KanifButtonStyle(prominent: false))
+            Spacer(minLength: 8)
+            Menu {
+                Picker("Format", selection: $format) { ForEach(formats, id: \.self) { Text(formatTitle($0)).tag($0) } }
+                    .pickerStyle(.inline)
+                Picker("Size", selection: $size) { ForEach(sizes, id: \.self) { Text(sizeTitle($0)).tag($0) } }
+                    .pickerStyle(.inline)
+            } label: {
+                ValueLabel(text: "\(formatTitle(format))  ·  \(sizeTitle(size))", symbol: "chevron.down")
+            }
+            .kanifMenu()
+            .help(help)
+            .accessibilityLabel("Output")
+            .accessibilityValue("\(formatTitle(format)), \(sizeTitle(size))")
+        }
+    }
+}
+
+/// Body of a file tool: the empty state, or the list of jobs, and the folder line. The whole
+/// window takes dropped files; Add files… and ⌘O choose them.
 struct FileToolBody<Item: Identifiable, Row: View>: View {
     let items: [Item]
     let noun: String
-    let symbol: String
     let types: [UTType]
-    let status: String
     let canClear: Bool
     let folderKey: String
+    @Binding var importing: Bool
     let add: ([URL]) -> Void
     let clear: () -> Void
     @ViewBuilder let row: (Item) -> Row
-    @State private var importing = false
     @State private var targeted = false
     @AppStorage private var folderPath: String
 
-    init(items: [Item], noun: String, symbol: String, types: [UTType], status: String, canClear: Bool,
-         folderKey: String, add: @escaping ([URL]) -> Void, clear: @escaping () -> Void,
-         @ViewBuilder row: @escaping (Item) -> Row) {
+    init(items: [Item], noun: String, types: [UTType], canClear: Bool, folderKey: String, importing: Binding<Bool>,
+         add: @escaping ([URL]) -> Void, clear: @escaping () -> Void, @ViewBuilder row: @escaping (Item) -> Row) {
         self.items = items
         self.noun = noun
-        self.symbol = symbol
         self.types = types
-        self.status = status
         self.canClear = canClear
         self.folderKey = folderKey
+        _importing = importing
         self.add = add
         self.clear = clear
         self.row = row
         _folderPath = AppStorage(wrappedValue: "", folderKey)
     }
 
-    private var accent: Color { KanifColor.turquoise.color }
-
     var body: some View {
         VStack(spacing: 0) {
             if items.isEmpty {
-                EmptyDropState(symbol: symbol, title: "Drop \(noun)s here",
-                               message: "They are converted with the settings above and saved \(destination). Keep this tool in the Dock to drop files on its icon.",
-                               linkTitle: "Choose \(noun)s…", targeted: targeted) { importing = true }
-                    .padding(.vertical, 12)
+                DropZone(symbol: "square.and.arrow.down", title: "Drop \(noun)s here", targeted: targeted) { EmptyView() }
+                    .padding(.horizontal, 15)
+                    .padding(.bottom, 12)
             } else {
-                CappedScroll(maxHeight: 392) {
-                    GlideList(items: items, row: row)
-                        .padding(.vertical, 8)
-                }
-                StatusLine(text: status, actionTitle: canClear ? "Clear finished" : nil, action: clear)
+                CappedScroll(maxHeight: 399) { JobList(items: items, row: row) }
+                    .padding(.bottom, 4)
             }
+            FolderLine(text: folderPath.isEmpty ? "Next to the original" : FileManager.default.displayName(atPath: folderPath),
+                       folder: folderPath.isEmpty ? nil : URL(fileURLWithPath: folderPath, isDirectory: true),
+                       clearTitle: canClear ? "Clear finished" : nil, clear: clear)
         }
         .overlay {
             if !items.isEmpty {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(accent.opacity(0.08)))
+                let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+                shape.strokeBorder(KanifUI.blueColor, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                    .background(shape.fill(KanifUI.blueColor.opacity(0.08)))
                     .padding(6)
                     .opacity(targeted ? 1 : 0)
                     .allowsHitTesting(false)
@@ -185,41 +237,39 @@ struct FileToolBody<Item: Identifiable, Row: View>: View {
                 .accessibilityHidden(true)
         }
     }
-
-    private var destination: String {
-        folderPath.isEmpty ? "next to the original" : "in « \(FileManager.default.displayName(atPath: folderPath)) »"
-    }
 }
 
-/// Settings of a file tool, in its window: where the results go.
-struct OutputSettings: View {
-    let noun: String
+/// Settings of a converter, in its window: where the results go, then the same format and size as
+/// above its list.
+struct OutputSettings<Choices: View>: View {
+    @ViewBuilder let choices: Choices
     @AppStorage private var folderPath: String
 
-    init(key: String, noun: String) {
-        self.noun = noun
+    init(key: String, @ViewBuilder choices: () -> Choices) {
+        self.choices = choices()
         _folderPath = AppStorage(wrappedValue: "", key)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow("Save converted \(noun)") {
-                Picker("Save converted \(noun)", selection: Binding(
-                    get: { folderPath.isEmpty ? 0 : 1 },
-                    set: { $0 == 0 ? (folderPath = "") : choose() }
-                )) {
-                    Text("Next to the original").tag(0)
-                    Text(folderPath.isEmpty ? "In a folder…" : FileManager.default.displayName(atPath: folderPath)).tag(1)
+            SettingSection("Output").padding(.top, 14)
+            SettingRow("Save to") {
+                Menu {
+                    Toggle("Next to the original", isOn: Binding(get: { folderPath.isEmpty }, set: { if $0 { folderPath = "" } }))
+                    if !folderPath.isEmpty {
+                        Toggle(FileManager.default.displayName(atPath: folderPath), isOn: .constant(true))
+                    }
+                    Button("Choose a Folder…", action: choose)
+                } label: {
+                    ValueLabel(text: folderPath.isEmpty ? "Next to the original" : FileManager.default.displayName(atPath: folderPath))
                 }
+                .kanifMenu()
+                .help(folderPath.isEmpty ? "" : (folderPath as NSString).abbreviatingWithTildeInPath)
+                .accessibilityLabel("Save to")
             }
-            if !folderPath.isEmpty {
-                RowDivider()
-                SettingRow("Folder", detail: (folderPath as NSString).abbreviatingWithTildeInPath) {
-                    Button("Choose…", action: choose).controlSize(.small)
-                }
-            }
+            choices
+            DoneBar { ToolSettings.shared.showing = false }.padding(.top, 16)
         }
-        .padding(.vertical, 6)
     }
 
     private func choose() {

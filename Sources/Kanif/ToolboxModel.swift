@@ -1,13 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
-
-enum PanelTab: Hashable {
-    case recents
-    case category(ToolCategory)
-    /// Every tool shown, on the panel's only page (`onePage`).
-    case all
-}
+import UniformTypeIdentifiers
 
 /// A message shown at the top of the panel, with an optional button.
 struct Banner {
@@ -16,17 +10,47 @@ struct Banner {
     var action: (() -> Void)? = nil
 }
 
+/// What a capture takes.
+enum CaptureTarget: String, CaseIterable {
+    case area, window, screen
+
+    var title: String {
+        switch self {
+        case .area: "Area"
+        case .window: "Window"
+        case .screen: "Entire screen"
+        }
+    }
+}
+
+/// What becomes of it.
+enum CaptureResult: String {
+    /// To the clipboard, without a file.
+    case copy
+    /// To macOS's floating thumbnail, then a file where macOS saves screenshots.
+    case save
+    case record
+}
+
+/// Once the target is chosen: its bar of three buttons, or one result at once.
+enum AfterSelecting: String, CaseIterable {
+    case ask, copy, save, record
+
+    var title: String {
+        switch self {
+        case .ask: "Ask every time"
+        case .copy: "Copy"
+        case .save: "Save"
+        case .record: "Record"
+        }
+    }
+
+    /// nil: ask.
+    var result: CaptureResult? { CaptureResult(rawValue: rawValue) }
+}
+
 @MainActor
 final class ToolboxModel: ObservableObject {
-    @Published var tab: PanelTab = .category(.captures)
-    /// The panel shows Kanif's settings instead of the tools.
-    @Published var showingSettings = false
-    /// Whether the next change of page (a tab, the settings) is animated: yes when asked for in
-    /// the panel, no when the panel resets on opening.
-    var swapAnimated = false
-    /// "Choose Tools…": the settings open on the tool switches (each change scrolls the settings page there).
-    @Published var settingsJump = 0
-    @Published private(set) var recentIDs: [String] = []
     @Published var banner: Banner?
     @Published var keepAwake = false
     @Published var hiddenFilesVisible = false
@@ -41,20 +65,18 @@ final class ToolboxModel: ObservableObject {
     @Published var menuBarDrop: Bool {
         didSet { UserDefaults.standard.set(menuBarDrop, forKey: Keys.menuBarDrop) }
     }
-    /// Every tool on a single page, without tabs (no Recent, no categories): for those who keep
-    /// only a few tools. Off by default; chosen in the settings, never by Kanif itself.
-    @Published var onePage: Bool {
-        didSet {
-            UserDefaults.standard.set(onePage, forKey: Keys.onePage)
-            tab = openingTab
-        }
-    }
-    /// Tools turned off in "Customize Tools…" (by id): not shown anywhere in the panel.
-    @Published private(set) var hiddenIDs: Set<String>
-    /// Screen Recording allowed (refreshed when the settings open).
+    /// What happens once an area, a window or the screen is chosen, each on its own.
+    @Published private(set) var afterSelecting: [CaptureTarget: AfterSelecting]
+    /// The tools further down the panel's list, by id: a scroll away, never gone.
+    @Published private(set) var secondaryIDs: Set<String>
+    /// Counts the panel's openings: nothing is highlighted as it opens, and the keyboard is its own.
+    @Published private(set) var openings = 0
+    /// Screen Recording allowed (refreshed when the panel or the settings open).
     @Published private(set) var canRecordScreen = false
     /// A newer Kanif that the daily check found and nobody has looked at yet (see Updates).
     @Published var availableUpdate: String?
+    /// Changes when the place or the format of screenshots does (macOS keeps them, see Screenshots).
+    @Published private(set) var screenshotSettings = 0
 
     let tools = ToolCatalog.all
     /// Set by AppDelegate.
@@ -68,23 +90,28 @@ final class ToolboxModel: ObservableObject {
     private var recordingStartedAt: Date?
     private var recordingTicker: Timer?
     private var stopRecordingAction: (() -> Void)?
+    /// Quitting waits for the recording to be saved (see AppDelegate).
+    var whenRecordingEnds: (() -> Void)?
 
     private enum Keys {
-        static let recents = "recentTools"
         static let showClicks = "showClicks"
-        static let hiddenTools = "hiddenTools"
         static let menuBarDrop = "menuBarDrop"
-        static let onePage = "onePage"
+        static let secondaryTools = "secondaryTools"
+        static func after(_ target: CaptureTarget) -> String { "afterSelecting.\(target.rawValue)" }
+        /// Kanif 2.5's hidden tools: read once (see ToolCatalog.secondary), never written again.
+        static let hiddenBefore = "hiddenTools"
     }
 
     init() {
-        UserDefaults.standard.removeObject(forKey: "timerDelay") // Timed Capture's delay, removed in 2.0
-        showClicks = UserDefaults.standard.bool(forKey: Keys.showClicks)
-        menuBarDrop = UserDefaults.standard.bool(forKey: Keys.menuBarDrop)
-        onePage = UserDefaults.standard.bool(forKey: Keys.onePage)
-        recentIDs = UserDefaults.standard.stringArray(forKey: Keys.recents) ?? []
-        // Only ids of tools that still exist (a removed tool must not keep "Show all" on).
-        hiddenIDs = Set(UserDefaults.standard.stringArray(forKey: Keys.hiddenTools) ?? [])
+        let defaults = UserDefaults.standard
+        showClicks = defaults.bool(forKey: Keys.showClicks)
+        menuBarDrop = defaults.bool(forKey: Keys.menuBarDrop)
+        afterSelecting = Dictionary(uniqueKeysWithValues: CaptureTarget.allCases.map { target in
+            (target, defaults.string(forKey: Keys.after(target)).flatMap(AfterSelecting.init(rawValue:)) ?? .ask)
+        })
+        // Only ids of tools that still exist.
+        secondaryIDs = (defaults.stringArray(forKey: Keys.secondaryTools).map(Set.init)
+            ?? ToolCatalog.secondary(hiddenBefore: Set(defaults.stringArray(forKey: Keys.hiddenBefore) ?? [])))
             .intersection(ToolCatalog.all.map(\.id))
     }
 
@@ -92,61 +119,37 @@ final class ToolboxModel: ObservableObject {
 
     func panelWillOpen() {
         banner = nil
-        swapAnimated = false // reset while the panel is away: no swap animation as it opens
-        showingSettings = false
-        recentIDs = UserDefaults.standard.stringArray(forKey: Keys.recents) ?? []
-        tab = openingTab
+        openings += 1
         refreshSettings()
         Task { hiddenFilesVisible = await SystemTools.hiddenFilesVisible() }
     }
 
-    var recentTools: [Tool] { recentIDs.compactMap { id in visibleTools.first { $0.id == id } } }
-
-    var visibleTools: [Tool] { tools.filter { !hiddenIDs.contains($0.id) } }
-
-    /// The categories that still have a tool shown (the others lose their tab).
-    var visibleCategories: [ToolCategory] {
-        ToolCategory.allCases.filter { category in visibleTools.contains { $0.category == category } }
+    /// The tools always visible, group by group (the groups that still have one).
+    var mainGroups: [[Tool]] {
+        ToolGroup.allCases
+            .map { group in tools.filter { $0.group == group && !secondaryIDs.contains($0.id) } }
+            .filter { !$0.isEmpty }
     }
 
-    func tools(in category: ToolCategory) -> [Tool] { visibleTools.filter { $0.category == category } }
+    /// The ones further down, in the catalogue's order.
+    var moreTools: [Tool] { tools.filter { secondaryIDs.contains($0.id) } }
 
-    func isHidden(_ tool: Tool) -> Bool { hiddenIDs.contains(tool.id) }
+    /// The whole list, from top to bottom.
+    var panelTools: [Tool] { mainGroups.flatMap { $0 } + moreTools }
 
-    func setHidden(_ tool: Tool, _ hidden: Bool) {
-        setHidden([tool], hidden)
+    func isSecondary(_ tool: Tool) -> Bool { secondaryIDs.contains(tool.id) }
+
+    func setSecondary(_ tool: Tool, _ secondary: Bool) {
+        if secondary { secondaryIDs.insert(tool.id) } else { secondaryIDs.remove(tool.id) }
+        UserDefaults.standard.set(secondaryIDs.sorted(), forKey: Keys.secondaryTools)
     }
 
-    /// A whole category: its tab leaves the panel when all its tools are hidden.
-    func setHidden(_ category: ToolCategory, _ hidden: Bool) {
-        setHidden(tools.filter { $0.category == category }, hidden)
-    }
-
-    private func setHidden(_ some: [Tool], _ hidden: Bool) {
-        for tool in some {
-            if hidden { hiddenIDs.insert(tool.id) } else { hiddenIDs.remove(tool.id) }
-        }
-        UserDefaults.standard.set(hiddenIDs.sorted(), forKey: Keys.hiddenTools)
-        if case .category(let category) = tab, !visibleCategories.contains(category) { tab = firstCategoryTab }
-    }
-
-    func showAllTools() {
-        hiddenIDs.removeAll()
-        UserDefaults.standard.removeObject(forKey: Keys.hiddenTools)
-    }
-
-    private var firstCategoryTab: PanelTab { visibleCategories.first.map { .category($0) } ?? .recents }
-
-    /// The page the panel opens on: its only one, or Recent (the first category while Recent is empty).
-    private var openingTab: PanelTab {
-        if onePage { return .all }
-        return recentTools.isEmpty ? firstCategoryTab : .recents
+    func setAfterSelecting(_ target: CaptureTarget, _ after: AfterSelecting) {
+        afterSelecting[target] = after
+        UserDefaults.standard.set(after.rawValue, forKey: Keys.after(target))
     }
 
     func run(_ tool: Tool) {
-        // Saved now, shown in Recent the next time the panel opens (tiles don't move under the pointer).
-        let recents = Array(([tool.id] + recentIDs.filter { $0 != tool.id }).prefix(6))
-        UserDefaults.standard.set(recents, forKey: Keys.recents)
         Task { await tool.run(self) }
     }
 
@@ -182,6 +185,8 @@ final class ToolboxModel: ObservableObject {
         recordingStartedAt = nil
         stopRecordingAction = nil
         setMenuBarTitle(nil)
+        whenRecordingEnds?()
+        whenRecordingEnds = nil
     }
 
     /// A click on the menu bar icon during a recording stops it.
@@ -212,63 +217,92 @@ final class ToolboxModel: ObservableObject {
 
     // MARK: Settings
 
-    /// The gear, ⌘, or "Choose Tools…" (`atTools`): the panel swaps its tools for the settings.
-    func openSettings(atTools: Bool = false, animated: Bool = true) {
-        swapAnimated = animated
-        refreshSettings()
-        showingSettings = true
-        if atTools { settingsJump += 1 }
-    }
-
-    /// The panel's tabs: Recent, then the categories that still have a tool shown; with every
-    /// tool on one page, that page only (and no tabs on screen).
-    var panelTabs: [PanelTab] { onePage ? [.all] : [.recents] + visibleCategories.map { .category($0) } }
-
-    /// A tab: shows its tools (and leaves the settings).
-    func select(_ tab: PanelTab) {
-        swapAnimated = true // the panel is on screen
-        self.tab = tab
-        showingSettings = false
-    }
-
-    /// Back from the settings to the tools, with the swap animation (the panel is on screen).
-    func closeSettings() {
-        swapAnimated = true
-        showingSettings = false
+    func openSettings(_ page: SettingsPage = .general) {
+        closePanel()
+        SettingsWindow.shared.open(self, page)
     }
 
     func refreshSettings() {
         launchAtLogin = SMAppService.mainApp.status == .enabled
         canRecordScreen = CGPreflightScreenCaptureAccess()
+        screenshotSettings += 1 // macOS's ⇧⌘5 can have changed them
     }
 
     func setLaunchAtLogin(_ on: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            banner = Banner(text: "Couldn't change Open at Login: \(error.localizedDescription)")
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Open at login"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
-    /// Where macOS saves screenshots (set in ⇧⌘5 › Options). Desktop by default.
-    var captureFolderURL: URL {
-        let raw = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
-        let path = (raw?.isEmpty == false ? raw! : "~/Desktop") as NSString
-        return URL(fileURLWithPath: path.expandingTildeInPath, isDirectory: true)
+    var captureFolderURL: URL { Screenshots.folder }
+
+    func setCaptureFolder(_ folder: URL) {
+        Screenshots.folder = folder
+        screenshotSettings += 1
     }
 
-    var captureFolderName: String { FileManager.default.displayName(atPath: captureFolderURL.path) }
-
-    func openCaptureFolder() {
-        closePanel()
-        NSWorkspace.shared.open(captureFolderURL)
+    func setCaptureFormat(_ format: ScreenshotFormat) {
+        Screenshots.format = format
+        screenshotSettings += 1
     }
 
     func openScreenRecordingSettings() {
         closePanel()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
+        }
+    }
+}
+
+/// Where macOS saves screenshots and in which format: the settings of ⇧⌘5 › Options, which Kanif
+/// shares rather than keeping its own. The thumbnail saves there, whoever took the picture.
+enum Screenshots {
+    private static let domain = "com.apple.screencapture" as CFString
+
+    private static func read(_ key: String) -> String? {
+        CFPreferencesAppSynchronize(domain)
+        return CFPreferencesCopyAppValue(key as CFString, domain) as? String
+    }
+
+    private static func write(_ key: String, _ value: String) {
+        CFPreferencesSetAppValue(key as CFString, value as CFString, domain)
+        CFPreferencesAppSynchronize(domain)
+    }
+
+    /// The Desktop unless chosen otherwise.
+    static var folder: URL {
+        get {
+            let raw = read("location") ?? ""
+            let path = (raw.isEmpty ? "~/Desktop" : raw) as NSString
+            return URL(fileURLWithPath: path.expandingTildeInPath, isDirectory: true)
+        }
+        set { write("location", (newValue.path as NSString).abbreviatingWithTildeInPath) }
+    }
+
+    static var format: ScreenshotFormat {
+        get { read("type").flatMap { ScreenshotFormat(rawValue: $0.lowercased()) } ?? .png }
+        set { write("type", newValue.rawValue) }
+    }
+}
+
+/// The raw values are macOS's own (`screencapture -t`).
+enum ScreenshotFormat: String, CaseIterable {
+    case png, jpg, heic, tiff
+
+    var title: String { self == .jpg ? "JPEG" : rawValue.uppercased() }
+
+    var type: UTType {
+        switch self {
+        case .png: .png
+        case .jpg: .jpeg
+        case .heic: .heic
+        case .tiff: .tiff
         }
     }
 }
