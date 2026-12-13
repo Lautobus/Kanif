@@ -8,6 +8,26 @@
     <description>New versions of Kanif.</description>
     <language>en</language>
     <item>
+      <title>Kanif 2.6.0</title>
+      <pubDate>Sun, 13 Dec 2026 02:19:02 +0000</pubDate>
+      <sparkle:version>202612130316</sparkle:version>
+      <sparkle:shortVersionString>2.6.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description sparkle:format="markdown"><![CDATA[**Layout Cleaning**: one short list instead of eighteen icons, and every window redrawn.
+
+- **Layout Cleaning.** Same spacing, same colors and same buttons in every window, text that stays readable in light and dark, nothing that isn't needed. The panel is a list that never moves, with small pictograms: use the pointer, or the arrow keys and Return. The less used tools come next in the same list, with the ones you had hidden: scroll. Settings › Tools says which ones are always visible.
+- Capturing starts with what you take: an area, a window or the entire screen. Then a bar asks: Copy, Save… or Record (⌘C and ⌘S work too). To skip the question, give each one its own answer in Settings › Capture.
+- The Color Picker shows everything at once: the color and its background, every format, the contrast on your own text. A scale numbered like an interface palette (50 to 950), tints, shades and tones by percentage, harmonies. Try one and the background stays; Restore original goes back.
+- New: Create QR Code and Read QR Code. Read one on the screen or in a picture; a link shows its whole address and opens only if you click Open.
+- Convert Video and Convert Image: Add files…, and Retry when a file failed.
+- Kanif's settings have their own window, with a light or dark theme, and where screenshots go and in which format (shared with macOS's ⇧⌘3 and ⇧⌘4).
+
+**Coming next: a new website for Kanif 3.0.** Until then, kanif.tools still shows the previous interface.
+]]></description>
+      <enclosure url="https://github.com/Lautobus/Kanif/releases/download/v2.6.0/Kanif-2.6.0.dmg" length="70246896" type="application/octet-stream" sparkle:edSignature="igt5knijRGVEx1Wqpzlo8upBFyX4eW88Xz3IoRRZToZkUsDpa+/+wb5KwOVlOP9tKS20JnsW/lq8KNzZGS4zDA=="/>
+    </item>
+    <item>
       <title>Kanif 2.5.0</title>
       <pubDate>Fri, 11 Dec 2026 04:19:02 +0000</pubDate>
       <sparkle:version>202612110516</sparkle:version>
