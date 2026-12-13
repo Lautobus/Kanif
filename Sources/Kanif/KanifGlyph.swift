@@ -1,8 +1,8 @@
 import AppKit
 
-/// Kanif's marks. In the menu bar, the cube of the Dock icon (December 2026): a rounded square, two
-/// eyes and a smile, in black and white only. For the app icon, still the pocket knife ("canif") in
-/// a Z — diagonal handle with two rivets, one blade out at each end.
+/// Kanif's marks. In the menu bar, the cube of the Dock icon: a 16-point template, drawn on the
+/// pixel grid (Kanif-MenuBar, direction A), the squircle filled, its eyes and smile cut out. For the
+/// app icon's old drawing, still the pocket knife ("canif") in a Z.
 enum KanifGlyph {
     /// One-color glyph of `size` points, rendered at `scale`× in its own bitmap (the rivet holes and the
     /// gap around the handle are cut out of the glyph only, never out of what it is drawn on).
@@ -15,60 +15,61 @@ enum KanifGlyph {
         render(size: size, scale: scale) { draw(in: $0, style: .colored) }
     }
 
-    /// The menu bar icon: the cube, black with a white face on a light menu bar, white with a black
-    /// face on a dark one. Not a template (macOS would tint it in one colour, the face showing the
-    /// bar through it): it draws itself for the appearance it is drawn in.
+    /// The menu bar icon: a template, which macOS tints as it tints its own (black or white, the
+    /// highlight on a click, dimmed on another screen's menu bar).
     static var menuBarImage: NSImage { menuBarImage(badged: false) }
 
-    /// The cube in an 18-point box (origin at the bottom left): 16 pt wide, as tall as the menu
-    /// bar's other icons, its corners, eyes and smile in the proportions of the one drawn at 13 pt
-    /// on the board (corners 4.2, eyes 1.7 set 4.2 apart, smile 1.5 wide).
-    static let cubeSize: CGFloat = 16
+    /// The menu bar icon's box, in points.
+    static let menuBarSize: CGFloat = 16
 
-    static func drawCube(in rect: CGRect, dark: Bool) {
-        // Drawn at 13 pt about the box's centre, then enlarged to `cubeSize`.
-        let k = rect.width / 18, grow = cubeSize / 13
-        func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-            CGRect(x: rect.minX + (9 + (x - 9) * grow) * k, y: rect.minY + (9 + (y - 9) * grow) * k, width: w * grow * k, height: h * grow * k)
-        }
-        (dark ? NSColor.white : NSColor.black).setFill()
-        NSBezierPath(roundedRect: box(2.5, 2.5, 13, 13), xRadius: 4.2 * grow * k, yRadius: 4.2 * grow * k).fill()
-        let face = dark ? NSColor.black : NSColor.white
-        face.setFill()
-        NSBezierPath(ovalIn: box(6.9 - 0.85, 9.5 - 0.85, 1.7, 1.7)).fill()
-        NSBezierPath(ovalIn: box(11.1 - 0.85, 9.5 - 0.85, 1.7, 1.7)).fill()
-        let smile = NSBezierPath()
-        smile.appendArc(withCenter: NSPoint(x: rect.minX + 9 * k, y: rect.minY + (9 + (7.9 - 9) * grow) * k), radius: 1.5 * grow * k,
-                        startAngle: 212, endAngle: 328)
-        smile.lineWidth = 1.0 * grow * k
-        smile.lineCapStyle = .round
-        face.setStroke()
-        smile.stroke()
+    /// The cube, from KanifSolidTemplate.svg (16 × 16, y down there, y up here): a squircle with
+    /// continuous corners, two round eyes and a filled smile, cut out (even-odd).
+    static func cubePath(in rect: CGRect) -> NSBezierPath {
+        let k = rect.width / 16
+        func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: rect.minX + x * k, y: rect.minY + (16 - y) * k) }
+        let path = NSBezierPath()
+        path.windingRule = .evenOdd
+        path.move(to: p(8, 1))
+        path.curve(to: p(13.65, 2.35), controlPoint1: p(10.8, 1), controlPoint2: p(12.35, 1))
+        path.curve(to: p(15, 8), controlPoint1: p(15, 3.65), controlPoint2: p(15, 5.2))
+        path.curve(to: p(13.65, 13.65), controlPoint1: p(15, 10.8), controlPoint2: p(15, 12.35))
+        path.curve(to: p(8, 15), controlPoint1: p(12.35, 15), controlPoint2: p(10.8, 15))
+        path.curve(to: p(2.35, 13.65), controlPoint1: p(5.2, 15), controlPoint2: p(3.65, 15))
+        path.curve(to: p(1, 8), controlPoint1: p(1, 12.35), controlPoint2: p(1, 10.8))
+        path.curve(to: p(2.35, 2.35), controlPoint1: p(1, 5.2), controlPoint2: p(1, 3.65))
+        path.curve(to: p(8, 1), controlPoint1: p(3.65, 1), controlPoint2: p(5.2, 1))
+        path.close()
+        for x: CGFloat in [5, 11] { path.appendOval(in: NSRect(x: rect.minX + (x - 1) * k, y: rect.minY + (16 - 7 - 1) * k, width: 2 * k, height: 2 * k)) }
+        path.move(to: p(5.95, 9.86))
+        path.curve(to: p(7.01, 9.18), controlPoint1: p(5.55, 9.16), controlPoint2: p(6.56, 8.53))
+        path.curve(to: p(8.99, 9.18), controlPoint1: p(7.48, 9.91), controlPoint2: p(8.52, 9.91))
+        path.curve(to: p(10.05, 9.86), controlPoint1: p(9.44, 8.53), controlPoint2: p(10.45, 9.16))
+        path.curve(to: p(5.95, 9.86), controlPoint1: p(9.18, 11.38), controlPoint2: p(6.82, 11.38))
+        path.close()
+        return path
     }
 
-    /// Whether what is being drawn now is on a dark menu bar.
-    private static var drawingDark: Bool {
-        NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-    }
+    /// Where the update dot sits on the menu bar icon: over its top right corner (origin at the
+    /// bottom left), like the badge of a notification.
+    static let updateDot = CGRect(x: 11.5, y: 11.5, width: 4.5, height: 4.5)
 
-    /// Where the update dot sits on the 18-point menu bar icon: its top right corner (origin at the
-    /// bottom left).
-    static let updateDot = CGRect(x: 12.25, y: 12.25, width: 5.75, height: 5.75)
-
-    /// `badged`: a new version of Kanif is waiting (see Updates). The cube keeps a thin gap where
-    /// the update dot goes; the dot itself is `MenuBarUpdateDot`, in red, over the icon.
+    /// `badged`: a new version of Kanif is waiting (see Updates). The cube keeps a thin notch around
+    /// where the update dot goes, so that the dot stands apart on any bar; the dot itself is
+    /// `MenuBarUpdateDot`, in red, over the icon. A template either way.
     static func menuBarImage(badged: Bool) -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+        let image = NSImage(size: NSSize(width: menuBarSize, height: menuBarSize), flipped: false) { rect in
             guard let context = NSGraphicsContext.current else { return false }
             context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
-            drawCube(in: rect, dark: drawingDark)
+            NSColor.black.setFill()
+            cubePath(in: rect).fill()
             if badged {
                 context.compositingOperation = .destinationOut
-                NSBezierPath(ovalIn: updateDot.insetBy(dx: -1.25, dy: -1.25)).fill()
+                NSBezierPath(ovalIn: updateDot.insetBy(dx: -1, dy: -1)).fill() // clear of the right eye
             }
             context.cgContext.endTransparencyLayer()
             return true
         }
+        image.isTemplate = true
         image.accessibilityDescription = badged ? "Kanif, update available" : "Kanif"
         return image
     }
@@ -90,9 +91,15 @@ enum KanifGlyph {
             NSRect(x: 0, y: y, width: size.width, height: cell * zoom).fill()
             for (column, badged) in [false, true].enumerated() {
                 let icon = menuBarImage(badged: badged)
-                let frame = NSRect(x: (CGFloat(column) * cell + 6) * zoom, y: y + 6 * zoom, width: 18 * zoom, height: 18 * zoom)
-                _ = ink
-                NSAppearance(named: row == 0 ? .aqua : .darkAqua)?.performAsCurrentDrawingAppearance { icon.draw(in: frame) }
+                let frame = NSRect(x: (CGFloat(column) * cell + 7) * zoom, y: y + 7 * zoom, width: menuBarSize * zoom, height: menuBarSize * zoom)
+                // Tinted as macOS tints a template: black on a light bar, white on a dark one.
+                let tinted = NSImage(size: frame.size, flipped: false) { rect in
+                    icon.draw(in: rect)
+                    ink.set()
+                    rect.fill(using: .sourceAtop)
+                    return true
+                }
+                tinted.draw(in: frame)
                 if badged {
                     NSAppearance(named: row == 0 ? .aqua : .darkAqua)?.performAsCurrentDrawingAppearance {
                         MenuBarUpdateDot.color.setFill()
@@ -261,20 +268,11 @@ final class MenuBarUpdateDot: NSView {
     static let color = NSColor.systemRed
     private weak var button: NSStatusBarButton?
 
-    /// The menu bar turning light or dark: the cube drawn again in the other colours.
-    private var barAppearance: NSKeyValueObservation?
-
     init(on button: NSStatusBarButton) {
         self.button = button
         super.init(frame: .zero)
         isHidden = true
         button.addSubview(self)
-        barAppearance = button.observe(\.effectiveAppearance) { [weak self] _, _ in
-            MainActor.assumeIsolated {
-                guard let self, let button = self.button else { return }
-                button.image = KanifGlyph.menuBarImage(badged: !self.isHidden)
-            }
-        }
         button.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(place), name: NSView.frameDidChangeNotification,
                                                object: button)
@@ -296,10 +294,11 @@ final class MenuBarUpdateDot: NSView {
     @objc private func place() {
         guard let button, let cell = button.cell else { return }
         let area = cell.imageRect(forBounds: button.bounds)
-        let scale = min(1, area.width / 18, area.height / 18)
-        let icon = CGRect(x: area.midX - 9 * scale, y: area.midY - 9 * scale, width: 18 * scale, height: 18 * scale)
+        let side = KanifGlyph.menuBarSize
+        let scale = min(1, area.width / side, area.height / side)
+        let icon = CGRect(x: area.midX - side / 2 * scale, y: area.midY - side / 2 * scale, width: side * scale, height: side * scale)
         let dot = KanifGlyph.updateDot
-        let y = button.isFlipped ? icon.minY + (18 - dot.maxY) * scale : icon.minY + dot.minY * scale
+        let y = button.isFlipped ? icon.minY + (side - dot.maxY) * scale : icon.minY + dot.minY * scale
         frame = CGRect(x: icon.minX + dot.minX * scale, y: y, width: dot.width * scale, height: dot.height * scale)
     }
 
