@@ -55,7 +55,7 @@ One click on the knife in the menu bar opens the list. Kanif is a toolbox to mak
 ## Install
 
 1. Download the `.dmg` from the [latest release](https://github.com/Lautobus/Kanif/releases/latest), open it and drag Kanif onto Applications.
-2. Open Kanif. It lives in the menu bar (the pocket knife, top right of the screen).
+2. Open Kanif. It lives in the menu bar (a small cube with a face, top right of the screen).
 3. On the first capture, allow Kanif in System Settings › Privacy & Security › Screen & System Audio Recording.
 
 Requirements: a Mac with Apple silicon (M1 or later), macOS 14 or later.

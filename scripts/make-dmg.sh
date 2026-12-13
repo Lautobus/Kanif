@@ -64,7 +64,7 @@ if [[ "$NOTARIZE" == "1" ]]; then
 Kanif — installation
 
 1. Drag Kanif onto the Applications folder.
-2. Open Kanif. It lives in the menu bar (pocket knife icon, top right of the screen).
+2. Open Kanif. It lives in the menu bar (a small cube with a face, top right of the screen).
 3. On the first capture, allow Kanif in
    System Settings › Privacy & Security › Screen & System Audio Recording.
 
@@ -77,7 +77,7 @@ Kanif — installation
 1. Drag Kanif onto the Applications folder.
 2. Open Kanif. This copy isn't notarized by Apple, so macOS blocks it the first time:
    System Settings › Privacy & Security › "Open Anyway".
-3. Kanif lives in the menu bar (pocket knife icon, top right of the screen).
+3. Kanif lives in the menu bar (a small cube with a face, top right of the screen).
 4. On the first capture, allow Kanif in
    System Settings › Privacy & Security › Screen & System Audio Recording.
 

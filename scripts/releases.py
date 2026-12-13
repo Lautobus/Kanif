@@ -114,7 +114,7 @@ def github(path):
 ## Install
 
 1. Download **{dmg}** below, open it and drag Kanif onto Applications.
-2. Open Kanif. It lives in the menu bar (the pocket knife, top right of the screen).
+2. Open Kanif. It lives in the menu bar (a small cube with a face, top right of the screen).
 3. On the first capture, allow Kanif in System Settings › Privacy & Security › Screen & System Audio Recording.
 
 Requires a Mac with Apple silicon (M1 or later) and macOS 14 or later.
