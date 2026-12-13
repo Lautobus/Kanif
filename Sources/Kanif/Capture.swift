@@ -22,10 +22,8 @@ enum Capture {
         if CGPreflightScreenCaptureAccess() { return true }
         let asked = "askedScreenRecording"
         let defaults = UserDefaults.standard
-        // Kanif 2.5 and before didn't note that they had asked, but kept the tools used.
-        let usedBefore = defaults.object(forKey: "recentTools") != nil
         m.closePanel()
-        guard defaults.bool(forKey: asked) || usedBefore else {
+        guard defaults.bool(forKey: asked) else {
             defaults.set(true, forKey: asked)
             CGRequestScreenCaptureAccess()
             return false

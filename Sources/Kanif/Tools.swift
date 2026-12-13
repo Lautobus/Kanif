@@ -1,12 +1,9 @@
 import SwiftUI
 
-/// The groups of the panel's list, in order, a hairline between them.
+/// The groups of the panel's list, in order, a hairline between them. No group has a title:
+/// the names say it all, and what to do with a capture is asked by the bar after choosing it.
 enum ToolGroup: Int, CaseIterable, Hashable {
     case capture, pick, media, code, system
-
-    /// Only the captures have a title: it says what can be done with each of the three targets,
-    /// which their names don't. The other names say it all.
-    var title: String? { self == .capture ? "Copy, Save & Record" : nil }
 }
 
 struct Tool: Identifiable {
@@ -32,18 +29,18 @@ struct Tool: Identifiable {
 }
 
 /// Every tool in the panel. To add a tool, add an entry here; its code goes in Capture.swift,
-/// SystemTools.swift or a new file. Tools show in this order, grouped (ToolGroup). Ids never
-/// change: the settings store them.
+/// SystemTools.swift or a new file. This is the Default order, grouped (ToolGroup); in the Custom
+/// order, a tool the saved order doesn't know yet comes last. Ids never change: the settings store them.
 enum ToolCatalog {
     static let all: [Tool] = [
-        // MARK: Copy, Save & Record: what to take first, what to do with it next (see CaptureResult)
-        Tool(id: "zone", name: "Select Area…", shortName: "Area", symbol: .area, group: .capture,
+        // MARK: Captures: what to take first, what to do with it next (see CaptureResult)
+        Tool(id: "zone", name: "Capture Area…", shortName: "Capture Area", symbol: .area, group: .capture,
              help: "Drag across an area, or click one corner then the other (the loupe helps you aim), and adjust it with the handles. Then copy, save or record it.",
              run: { m in await Capture.area(m) }),
-        Tool(id: "window", name: "Select Window…", shortName: "Window", symbol: .window, group: .capture,
+        Tool(id: "window", name: "Capture Window…", shortName: "Capture Window", symbol: .window, group: .capture,
              help: "Click a window, then copy, save or record it. Esc to cancel.",
              run: { m in await Capture.window(m) }),
-        Tool(id: "screen", name: "Entire Screen…", shortName: "Entire Screen", symbol: .screen, group: .capture,
+        Tool(id: "screen", name: "Capture Screen…", shortName: "Capture Screen", symbol: .screen, group: .capture,
              help: "Copy, save or record the whole screen under the pointer.",
              run: { m in await Capture.screen(m) }),
         Tool(id: "scroll-capture", name: "Scrolling Capture…", shortName: "Scrolling Capture", symbol: .scroll, group: .capture,
@@ -110,26 +107,6 @@ enum ToolCatalog {
                  await SystemTools.sleepDisplay()
              }),
     ]
-
-    /// Further down the list until the settings say otherwise.
-    static let secondaryByDefault: Set<String> = ["scroll-capture", "hidden", "sleep"]
-
-    /// The tools further down the list on the first launch after Kanif 2.5, which could hide its
-    /// eighteen tools one by one: a tool hidden there goes down. Where several became one, only
-    /// if they were all hidden.
-    static func secondary(hiddenBefore hidden: Set<String>) -> Set<String> {
-        let before: [String: Set<String>] = [
-            "zone": ["zone", "clip", "video-zone"],
-            "window": ["window", "clip-window", "video-window"],
-            "screen": ["screen", "clip-screen", "video-screen"],
-            "convert-media": ["convert-video", "convert-image"],
-            "color-picker": ["color-picker"],
-            "text-zone": ["text-zone"],
-            "download-video": ["download-video"],
-            "awake": ["awake"],
-        ]
-        return secondaryByDefault.union(before.filter { $0.value.isSubset(of: hidden) }.keys)
-    }
 }
 
 // MARK: - Pictograms of the list
@@ -148,7 +125,7 @@ struct PanelPictogram: View {
     var body: some View {
         switch symbol {
         case .system(let name):
-            Image(systemName: name).font(.system(size: 16, weight: .light))
+            Image(systemName: name).font(.system(size: KanifUI.Glyph.pictogram, weight: .light))
         case .area:
             TargetShape(symbol: .area)
                 .stroke(style: StrokeStyle(lineWidth: 1.45, lineCap: .round, dash: [2, 2.4]))

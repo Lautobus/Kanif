@@ -12,12 +12,12 @@ struct CaptureBar: View {
     var body: some View {
         HStack(spacing: 0) {
             BarButton(title: "Copy", help: "To the clipboard, without a file (⌘C)", action: { choose(.copy) }) {
-                Image(systemName: "square.on.square").font(.system(size: 14, weight: .light))
+                Image(systemName: "square.on.square").font(.system(size: KanifUI.Glyph.regular, weight: .light))
             }
             .frame(width: 97)
             divider
             BarButton(title: "Save…", help: "To macOS's thumbnail, to mark up or crop, then a file (⌘S)", action: { choose(.save) }) {
-                Image(systemName: "arrow.down.to.line").font(.system(size: 14, weight: .light))
+                Image(systemName: "arrow.down.to.line").font(.system(size: KanifUI.Glyph.regular, weight: .light))
             }
             .frame(width: 101)
             divider
@@ -27,10 +27,10 @@ struct CaptureBar: View {
             .frame(width: 109)
             divider
             BarButton(title: nil, help: "Cancel (Esc)", action: cancel) {
-                Image(systemName: "xmark").font(.system(size: 13, weight: .regular))
+                Image(systemName: "xmark").font(.system(size: KanifUI.Glyph.small, weight: .regular))
             }
         }
-        .padding(.horizontal, 3)
+        .padding(.horizontal, KanifUI.Space.xxs)
         .frame(width: Self.size.width, height: Self.size.height)
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(KanifUI.bodyColor))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 0.5))
@@ -50,17 +50,17 @@ struct CaptureBar: View {
 
         var body: some View {
             Button(action: action) {
-                HStack(spacing: 8) {
+                HStack(spacing: KanifUI.Space.s) {
                     symbol
-                    if let title { Text(title).font(.system(size: 14)) }
+                    if let title { Text(title).font(.system(size: KanifUI.Size.body)) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.inkColor.opacity(hovering ? 0.10 : 0)))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 3)
-            .padding(.vertical, 6)
+            .padding(.horizontal, KanifUI.Space.xxs)
+            .padding(.vertical, KanifUI.Space.xs)
             .onHover { hovering = $0 }
             .help(help)
             .accessibilityLabel(title ?? "Cancel")

@@ -1,6 +1,6 @@
 # Developing Kanif
 
-A macOS menu bar app in Swift and SwiftUI, built with Swift Package Manager (no Xcode project). One click on its icon opens the panel: one list of tools, the less used ones further down.
+A macOS menu bar app in Swift and SwiftUI, built with Swift Package Manager (no Xcode project). One click on its icon opens the panel: one list of the tools switched on, in Kanif's order or the user's.
 
 ## Build and update
 
@@ -127,17 +127,17 @@ A picture doesn't prove that a control works: test a button with a real click (`
 
 ## Kanif's settings
 
-A window of three pages (`SettingsWindow.swift`), from the panel's gear or Kanif › Settings… (⌘,).
+A page of the panel (`PanelSettings.swift`), three tabs, from the panel's gear or Kanif › Settings… (⌘,), which opens the panel on them. The gear again or Esc brings the tools back; each opening starts on the tools. While the folder chooser of Capture is open, the popover is `.applicationDefined` (`keepPanelOpen`), else it would close.
 
 - **General**: open at login, Tools in Dock, drop on the menu bar icon, updates, the theme (`theme`, read by the tool apps too), Quit Kanif.
 - **Capture**: what happens after selecting an area, a window or the screen (`afterSelecting.area`, `.window`, `.screen`: ask, copy, save, record). Where screenshots go and their format are macOS's own settings (`com.apple.screencapture`, `location` and `type`): changing them here changes them for ⇧⌘3 and ⇧⌘4 too.
-- **Tools**: always visible, or further down the panel's list (`secondaryTools`). The panel's height comes out of it (`PanelMetrics`). Right-click on a row of the panel does the same.
+- **Tools**: which tools are in the panel (`disabledTools`: off, a tool is not in the panel and dropped files don't go to it; Stay Awake stops first), and their order (`toolOrder`: `standard`, Kanif's, in groups, or `custom`; `customToolOrder`: every tool, on or off, so one switched back on finds its place; a tool the saved order doesn't know comes last). The panel's height comes out of it (`PanelMetrics`). The panel has no right-click menu: this is the one place.
 
-Coming from Kanif 2.5, whose panel could hide its eighteen tools one by one: a tool hidden there goes further down, and where three capture tools became one target, only if the three were hidden (`ToolCatalog.secondary`). The old preferences (`hiddenTools`, `recentTools`, `onePage`) are left as they are.
+Nothing reads the settings of earlier versions: tools switched off or moved down in 2.5 and 2.6 start again switched on, in Kanif's order.
 
 ## Window rules
 
-See **[DESIGN.md](DESIGN.md)**: the shared base of the panel and the windows (colors, widths, margins, motion) and the modules to combine for a new tool (`KanifUI.swift`, `ToolUI.swift`).
+See **[DESIGN.md](DESIGN.md)**: the shared base of the panel and the windows (colors, measures, widths, motion) and the modules to combine for a new tool (`KanifUI.swift`, `ToolUI.swift`).
 
 ## Bundled tools
 
@@ -150,7 +150,7 @@ Kanif depends on nothing installed on the Mac. It carries in `Contents/MacOS`:
 
 ## Adding a tool
 
-1. Add an entry in `Sources/Kanif/Tools.swift` (`ToolCatalog.all`): id, name (a verb and its object; an ellipsis if there is something to choose next), short name for the settings, pictogram, group, help, action. A tool that isn't for everyone goes in `secondaryByDefault` (further down the list).
+1. Add an entry in `Sources/Kanif/Tools.swift` (`ToolCatalog.all`): id, name (a verb and its object; an ellipsis if there is something to choose next), short name for the settings, pictogram, group, help, action. Its place in the catalogue is its place in Kanif's order; in a Custom order saved before it existed, it comes last.
 2. Put its code in `Capture.swift`, `SystemTools.swift` or a new file.
 3. Pictogram (`PanelSymbol`): an SF Symbol in the light weight, or a drawing with the same stroke.
 4. A tool app also needs a Dock icon: its tile in `ToolTiles` (`ToolIcon.swift`), drawn in code in `ToolPictogram.swift`, never with an SF Symbol: their license forbids them in app icons.
@@ -164,11 +164,12 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 
 | File | Role |
 |---|---|
-| `App.swift` | Startup, menu bar icon, panel |
-| `ToolsPanel.swift` | The panel: its list and its measures, the highlight, the keyboard |
-| `SettingsWindow.swift` | Kanif's settings (general, capture, tools) and Tools in Dock |
+| `App.swift` | Startup, menu bar icon, opening the panel |
+| `MenuPanel.swift` | The panel's window, drawn by Kanif: its shape and arrow, where it hangs, opening and closing like a popover, its spring between two sizes |
+| `ToolsPanel.swift` | The panel: its two pages (tools, settings) and their header, the list and its measures, the highlight, the keyboard |
+| `PanelSettings.swift` | Kanif's settings in the panel (general, capture, tools: switches and order) and the Tools in Dock window |
 | `KanifWindows.swift` | Kanif's own windows: in the Dock while one is open, the focus given back; the theme |
-| `ToolboxModel.swift` | State: tools always visible or further down, what follows a selection, recording in progress; macOS's screenshot settings |
+| `ToolboxModel.swift` | State: the tools switched on and their order, the settings showing in the panel, what follows a selection, recording in progress; macOS's screenshot settings |
 | `Tools.swift` | The tools, their groups, the panel's pictograms |
 | `ToolIcon.swift` | The tiles: Dock icons of the tool apps, pictures of the site |
 | `ToolPictogram.swift` | The tiles' pictograms, drawn in code (no SF Symbol) |
@@ -193,7 +194,7 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 | `VideoConverter.swift` | Video conversion (ffmpeg): window; the filming location is removed |
 | `ImageConverter.swift` | Image conversion (macOS's ImageIO: HEIC, JPEG, PNG, TIFF): window; GPS position and place names (IPTC) are removed |
 | `ToolApps.swift` | Tool apps (Dock): launching, drops on the icon, background work |
-| `KanifUI.swift` | The windows' base: colors, springs, modules (buttons, tabs, settings rows, job rows, drop zone…), switching pages and fitting the window's height (`PageSwap`, `WindowFit`), progress in the Dock |
+| `KanifUI.swift` | The windows' base: colors, measures (every text size and space, see DESIGN.md), springs, modules (buttons, tabs, settings rows, job rows, drop zone…), switching pages and fitting the window's height (`PageSwap`, `WindowFit`), progress in the Dock |
 | `ToolUI.swift` | Modules of the file tools: window frame and gear, files and output, body with drop, output settings |
 | `DemoLists.swift` | Developer aid: sample lists (`--demo-list`) |
 | `MenuBarDrop.swift` | Dropping files on the menu bar icon (a setting, off by default) |

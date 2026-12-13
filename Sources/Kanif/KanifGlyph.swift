@@ -1,8 +1,8 @@
 import AppKit
 
-/// Kanif's mark: a pocket knife ("canif") in a Z — diagonal handle with two rivets, one blade out at
-/// each end (top one pointing left, bottom one pointing right).
-/// Solid in one color for the menu bar and the panel header, colored for the app icon.
+/// Kanif's marks. In the menu bar, the cube of the Dock icon (December 2026): a rounded square, two
+/// eyes and a smile, in black and white only. For the app icon, still the pocket knife ("canif") in
+/// a Z — diagonal handle with two rivets, one blade out at each end.
 enum KanifGlyph {
     /// One-color glyph of `size` points, rendered at `scale`× in its own bitmap (the rivet holes and the
     /// gap around the handle are cut out of the glyph only, never out of what it is drawn on).
@@ -15,31 +15,61 @@ enum KanifGlyph {
         render(size: size, scale: scale) { draw(in: $0, style: .colored) }
     }
 
-    /// Template image for the menu bar (macOS colors it for light or dark menu bars).
+    /// The menu bar icon: the cube, black with a white face on a light menu bar, white with a black
+    /// face on a dark one. Not a template (macOS would tint it in one colour, the face showing the
+    /// bar through it): it draws itself for the appearance it is drawn in.
     static var menuBarImage: NSImage { menuBarImage(badged: false) }
+
+    /// The cube in an 18-point box (origin at the bottom left): 16 pt wide, as tall as the menu
+    /// bar's other icons, its corners, eyes and smile in the proportions of the one drawn at 13 pt
+    /// on the board (corners 4.2, eyes 1.7 set 4.2 apart, smile 1.5 wide).
+    static let cubeSize: CGFloat = 16
+
+    static func drawCube(in rect: CGRect, dark: Bool) {
+        // Drawn at 13 pt about the box's centre, then enlarged to `cubeSize`.
+        let k = rect.width / 18, grow = cubeSize / 13
+        func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+            CGRect(x: rect.minX + (9 + (x - 9) * grow) * k, y: rect.minY + (9 + (y - 9) * grow) * k, width: w * grow * k, height: h * grow * k)
+        }
+        (dark ? NSColor.white : NSColor.black).setFill()
+        NSBezierPath(roundedRect: box(2.5, 2.5, 13, 13), xRadius: 4.2 * grow * k, yRadius: 4.2 * grow * k).fill()
+        let face = dark ? NSColor.black : NSColor.white
+        face.setFill()
+        NSBezierPath(ovalIn: box(6.9 - 0.85, 9.5 - 0.85, 1.7, 1.7)).fill()
+        NSBezierPath(ovalIn: box(11.1 - 0.85, 9.5 - 0.85, 1.7, 1.7)).fill()
+        let smile = NSBezierPath()
+        smile.appendArc(withCenter: NSPoint(x: rect.minX + 9 * k, y: rect.minY + (9 + (7.9 - 9) * grow) * k), radius: 1.5 * grow * k,
+                        startAngle: 212, endAngle: 328)
+        smile.lineWidth = 1.0 * grow * k
+        smile.lineCapStyle = .round
+        face.setStroke()
+        smile.stroke()
+    }
+
+    /// Whether what is being drawn now is on a dark menu bar.
+    private static var drawingDark: Bool {
+        NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
 
     /// Where the update dot sits on the 18-point menu bar icon: its top right corner (origin at the
     /// bottom left).
     static let updateDot = CGRect(x: 12.25, y: 12.25, width: 5.75, height: 5.75)
 
-    /// `badged`: a new version of Kanif is waiting (see Updates). The glyph keeps a thin gap where
-    /// the update dot goes; the dot itself is `MenuBarUpdateDot`, in red, over the icon. The image
-    /// stays a template either way, so macOS still colors the knife for light and dark menu bars.
+    /// `badged`: a new version of Kanif is waiting (see Updates). The cube keeps a thin gap where
+    /// the update dot goes; the dot itself is `MenuBarUpdateDot`, in red, over the icon.
     static func menuBarImage(badged: Bool) -> NSImage {
-        let glyph = image(size: 18)
-        guard badged else {
-            glyph.isTemplate = true
-            glyph.accessibilityDescription = "Kanif"
-            return glyph
-        }
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
-            glyph.draw(in: rect)
-            NSGraphicsContext.current?.compositingOperation = .destinationOut
-            NSBezierPath(ovalIn: updateDot.insetBy(dx: -1.25, dy: -1.25)).fill()
+            guard let context = NSGraphicsContext.current else { return false }
+            context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
+            drawCube(in: rect, dark: drawingDark)
+            if badged {
+                context.compositingOperation = .destinationOut
+                NSBezierPath(ovalIn: updateDot.insetBy(dx: -1.25, dy: -1.25)).fill()
+            }
+            context.cgContext.endTransparencyLayer()
             return true
         }
-        image.isTemplate = true
-        image.accessibilityDescription = "Kanif, update available"
+        image.accessibilityDescription = badged ? "Kanif, update available" : "Kanif"
         return image
     }
 
@@ -61,13 +91,8 @@ enum KanifGlyph {
             for (column, badged) in [false, true].enumerated() {
                 let icon = menuBarImage(badged: badged)
                 let frame = NSRect(x: (CGFloat(column) * cell + 6) * zoom, y: y + 6 * zoom, width: 18 * zoom, height: 18 * zoom)
-                let tinted = NSImage(size: frame.size, flipped: false) { rect in
-                    icon.draw(in: rect)
-                    ink.set()
-                    rect.fill(using: .sourceAtop)
-                    return true
-                }
-                tinted.draw(in: frame)
+                _ = ink
+                NSAppearance(named: row == 0 ? .aqua : .darkAqua)?.performAsCurrentDrawingAppearance { icon.draw(in: frame) }
                 if badged {
                     NSAppearance(named: row == 0 ? .aqua : .darkAqua)?.performAsCurrentDrawingAppearance {
                         MenuBarUpdateDot.color.setFill()
@@ -236,11 +261,20 @@ final class MenuBarUpdateDot: NSView {
     static let color = NSColor.systemRed
     private weak var button: NSStatusBarButton?
 
+    /// The menu bar turning light or dark: the cube drawn again in the other colours.
+    private var barAppearance: NSKeyValueObservation?
+
     init(on button: NSStatusBarButton) {
         self.button = button
         super.init(frame: .zero)
         isHidden = true
         button.addSubview(self)
+        barAppearance = button.observe(\.effectiveAppearance) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self, let button = self.button else { return }
+                button.image = KanifGlyph.menuBarImage(badged: !self.isHidden)
+            }
+        }
         button.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(place), name: NSView.frameDidChangeNotification,
                                                object: button)

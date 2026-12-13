@@ -1,12 +1,84 @@
 import AppKit
 import SwiftUI
 
-/// The panel under the menu bar icon: its name and the gear, then one list that never moves, in
-/// groups, each tool with a small pictogram in the colour of its name. The row under the pointer
-/// (or reached with the arrow keys) turns blue; none is blue as the panel opens. The panel is as
-/// tall as the tools chosen to be always visible; the others come next in the same list, a
-/// scroll away, the first of them cut by the edge to say so.
+/// The panel under the menu bar icon, two pages that swap (see PageSwap): the tools, and Kanif's
+/// settings (PanelSettings), wider. The tools: the name and the gear, then one list, each tool with
+/// a small pictogram in the colour of its name, only the tools switched on, in Kanif's order and
+/// groups or in the Custom one (Settings › Tools). The row under the pointer (or reached with the
+/// arrow keys) turns blue; none is blue as the panel opens. The panel is as tall as its tools; on a
+/// screen too short for them, the list scrolls, the cut row fading to say so.
 struct ToolsPanel: View {
+    @ObservedObject var model: ToolboxModel
+
+    /// `row`: highlighted from the start, for the developer aids' pictures.
+    init(model: ToolboxModel, row: String? = nil) {
+        self.model = model
+        self.row = row
+    }
+
+    private let row: String?
+
+    var body: some View {
+        PageSwap(showing: model.showingSettings, pages: [false, true], animated: model.swapAnimated) { settings in
+            if settings {
+                PanelSettings(model: model)
+            } else {
+                ToolList(model: model, row: row)
+            }
+        }
+        .kanifInk()
+        .background(KeyCatcher(openings: model.openings, settings: model.showingSettings) { key in
+            if model.showingSettings {
+                if key == .close { model.closeSettings() }
+            } else {
+                list?(key)
+            }
+        })
+        .onPreferenceChange(ListKeys.self) { list = $0.press }
+        // No background of its own: MenuPanel draws it with its frame (a second one, drawn by
+        // SwiftUI a frame later, would flicker on the edges while the panel moves).
+    }
+
+    /// The list's own handling of the keys, handed up from it.
+    @State private var list: ((PanelKey) -> Void)?
+}
+
+/// The top of each page: its title on the left, a hairline under it inside the margins.
+struct PanelHeader<Trailing: View>: View {
+    let title: String
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: KanifUI.Space.s) {
+            Text(title).font(.system(size: KanifUI.Size.secondary, weight: .semibold))
+            Spacer(minLength: 0)
+            trailing
+        }
+        .padding(.leading, KanifUI.Space.margin)
+        // A pictogram button's box is wider than its drawing: the drawing ends on the margin.
+        .padding(.trailing, KanifUI.Space.margin - (24 - KanifUI.Glyph.regular) / 2)
+        .frame(height: KanifUI.Space.row)
+        .padding(.top, KanifUI.Space.xs)
+        .overlay(alignment: .bottom) { KanifUI.lineColor.frame(height: 1).padding(.horizontal, KanifUI.Space.margin) }
+    }
+}
+
+/// How the list's key handling reaches the panel, which holds the keyboard for both pages.
+private struct ListKeys: PreferenceKey {
+    struct Handler: Equatable {
+        let id = UUID()
+        let press: ((PanelKey) -> Void)?
+        static func == (a: Handler, b: Handler) -> Bool { a.id == b.id }
+    }
+    static let defaultValue = Handler(press: nil)
+    static func reduce(value: inout Handler, nextValue: () -> Handler) {
+        let next = nextValue()
+        if next.press != nil { value = next }
+    }
+}
+
+/// The tools' page.
+private struct ToolList: View {
     @ObservedObject var model: ToolboxModel
     @State private var highlighted: String?
     /// The highlight comes from the arrow keys: the list scrolls to keep it in sight.
@@ -16,8 +88,7 @@ struct ToolsPanel: View {
     /// Where each row with a menu is, for the menu to open beside it.
     @State private var anchors = RowAnchors()
 
-    /// `row`: highlighted from the start, for the developer aids' pictures.
-    init(model: ToolboxModel, row: String? = nil) {
+    init(model: ToolboxModel, row: String?) {
         self.model = model
         _highlighted = State(initialValue: row)
     }
@@ -25,38 +96,55 @@ struct ToolsPanel: View {
     var body: some View {
         let height = PanelMetrics.visibleHeight(model, room: Self.room)
         VStack(spacing: 0) {
-            header
+            PanelHeader(title: "Kanif") {
+                if let version = model.availableUpdate {
+                    UpdatePill(version: version) {
+                        model.closePanel()
+                        model.updates?.checkNow()
+                    }
+                }
+                SymbolButton(symbol: "gearshape", help: "Settings (⌘,)") { model.openSettings() }
+            }
             if let banner = model.banner {
                 BannerView(banner: banner) { model.banner = nil }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, KanifUI.Space.m)
+                    .padding(.vertical, KanifUI.Space.s)
             }
-            ScrollViewReader { proxy in
-                ScrollView(.vertical) {
-                    list.onGeometryChange(for: Bool.self, of: {
-                        // The space under the last tool doesn't count as more.
-                        $0.frame(in: .named("panel")).maxY > height + PanelMetrics.bottom + 1
-                    }) { moreBelow = $0 }
-                }
-                .coordinateSpace(.named("panel"))
-                .scrollBounceBehavior(.basedOnSize)
-                .scrollIndicators(.never) // the cut row says it, like in a macOS menu
-                .frame(height: height)
-                .overlay(alignment: .bottom) { fade.opacity(moreBelow ? 1 : 0) }
-                .onChange(of: highlighted) { before, row in
-                    if byKeyboard, let row { reveal(row, from: before, proxy) }
-                }
-                .onChange(of: model.openings) { // the panel opens at the top
-                    highlighted = nil
-                    proxy.scrollTo(Edge.top, anchor: .top)
+            if model.panelTools.isEmpty {
+                Text("Every tool is switched off. The gear brings them back, in Settings › Tools.")
+                    .font(.system(size: KanifUI.Size.secondary))
+                    .lineSpacing(KanifUI.Space.line)
+                    .foregroundStyle(KanifUI.secondaryColor)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, KanifUI.Space.margin)
+                    .padding(.vertical, KanifUI.Space.xl)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) {
+                        list.onGeometryChange(for: Bool.self, of: {
+                            // The space under the last tool doesn't count as more.
+                            $0.frame(in: .named("panel")).maxY > height + PanelMetrics.bottom + 1
+                        }) { moreBelow = $0 }
+                    }
+                    .coordinateSpace(.named("panel"))
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(.never) // the cut row says it, like in a macOS menu
+                    .frame(height: height)
+                    .overlay(alignment: .bottom) { fade.opacity(moreBelow ? 1 : 0) }
+                    .onChange(of: highlighted) { before, row in
+                        if byKeyboard, let row { reveal(row, from: before, proxy) }
+                    }
+                    .onChange(of: model.openings) { // the panel opens at the top
+                        highlighted = nil
+                        proxy.scrollTo(Edge.top, anchor: .top)
+                    }
                 }
             }
         }
         .frame(width: KanifUI.Width.panel)
-        .kanifInk()
-        .background(KeyCatcher(openings: model.openings, press: press))
-        // Also fills the popover's arrow (hasFullSizeContent).
-        .background(KanifUI.bodyColor.ignoresSafeArea())
+        .preference(key: ListKeys.self, value: ListKeys.Handler(press: press))
     }
 
     /// The height left for the list under the menu bar and the panel's header.
@@ -65,7 +153,7 @@ struct ToolsPanel: View {
     /// The cut row fades out, so that the edge doesn't look like the end.
     private var fade: some View {
         LinearGradient(colors: [KanifUI.bodyColor.opacity(0), KanifUI.bodyColor], startPoint: .top, endPoint: .bottom)
-            .frame(height: 22)
+            .frame(height: KanifUI.Space.xl)
             .allowsHitTesting(false)
     }
 
@@ -90,60 +178,16 @@ struct ToolsPanel: View {
     private var list: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: 0).id(Edge.top)
-            let groups = model.mainGroups
-            ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                if index > 0 { separator }
-                if let title = group.first?.group.title {
-                    groupTitle(title)
-                } else if index == 0 {
-                    topGap
-                }
-                rows(group)
-            }
-            if !model.moreTools.isEmpty {
-                if groups.isEmpty { topGap } else { separator }
-                rows(model.moreTools)
+            ForEach(Array(model.panelSections.enumerated()), id: \.offset) { index, section in
+                if index > 0 { separator } else { Color.clear.frame(height: PanelMetrics.topGap) }
+                rows(section)
             }
             Color.clear.frame(height: PanelMetrics.bottom).id(Edge.bottom)
         }
     }
 
-    /// The first tools, clear of the header's line when they have no title.
-    private var topGap: some View { Color.clear.frame(height: PanelMetrics.topGap) }
-
-    private var header: some View {
-        HStack(spacing: 6) {
-            Text("Kanif").font(.system(size: 13, weight: .semibold))
-            Spacer(minLength: 0)
-            if let version = model.availableUpdate {
-                UpdatePill(version: version) {
-                    model.closePanel()
-                    model.updates?.checkNow()
-                }
-            }
-            SymbolButton(symbol: "gearshape", help: "Settings (⌘,)", size: 15) { model.openSettings() }
-        }
-        .padding(.leading, 21)
-        .padding(.trailing, 15)
-        .frame(height: 36)
-        .padding(.top, 3)
-        .overlay(alignment: .bottom) { KanifUI.lineColor.frame(height: 1).padding(.horizontal, 21) }
-    }
-
-    /// The title of one group, over its tools: not of the whole panel.
-    private func groupTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(KanifUI.secondaryColor)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 21)
-            .padding(.top, 6)
-            .frame(height: PanelMetrics.title)
-            .accessibilityAddTraits(.isHeader)
-    }
-
     private var separator: some View {
-        KanifUI.lineColor.frame(height: 1).padding(.horizontal, 21).frame(height: PanelMetrics.separator)
+        KanifUI.lineColor.frame(height: 1).padding(.horizontal, KanifUI.Space.margin).frame(height: PanelMetrics.separator)
     }
 
     private func rows(_ tools: [Tool]) -> some View {
@@ -163,14 +207,6 @@ struct ToolsPanel: View {
                 .id(tool.id)
                 .background { if !tool.choices.isEmpty { RowAnchor(id: tool.id, anchors: anchors) } }
                 .accessibilityValue(tool.isOn.map { $0(model) ? "On" : "Off" } ?? "")
-                .contextMenu {
-                    if model.isSecondary(tool) {
-                        Button("Always Show “\(tool.shortName)”") { model.setSecondary(tool, false) }
-                    } else {
-                        Button("Move “\(tool.shortName)” Further Down") { model.setSecondary(tool, true) }
-                    }
-                    Button("Choose Tools…") { model.openSettings(.tools) }
-                }
             }
         }
     }
@@ -210,48 +246,34 @@ struct ToolsPanel: View {
         case .down: highlighted = order.isEmpty ? nil : order[index.map { ($0 + 1) % order.count } ?? 0].id
         case .up: highlighted = order.isEmpty ? nil : order[index.map { ($0 + order.count - 1) % order.count } ?? order.count - 1].id
         case .go: if let index { activate(order[index]) }
-        case .close: model.closePanel()
+        case .close: model.dismissPanel()
         }
     }
 }
 
-/// The list's measures. They are decisions, not measurements: the panel's height comes out of
-/// them before anything is drawn, so the popover opens at the right size.
+/// The list's measures, from Kanif's (KanifUI.Space). They are decisions, not measurements: the
+/// panel's height comes out of them before anything is drawn, so the panel opens at its size.
 @MainActor
 enum PanelMetrics {
-    static let row: CGFloat = 34
-    static let rowSpacing: CGFloat = 1
-    static let separator: CGFloat = 17
-    static let title: CGFloat = 31
-    static let topGap: CGFloat = 8
-    static let bottom: CGFloat = 10
-    /// How much of the next row shows under the tools always visible.
-    static let peek: CGFloat = 21
+    static let row = KanifUI.Space.row
+    static let rowSpacing = KanifUI.Space.rowGap
+    /// A hairline between groups and the room on each side of it.
+    static let separator = 2 * KanifUI.Space.s + 1
+    static let topGap = KanifUI.Space.s
+    static let bottom = KanifUI.Space.s
 
     private static func rows(_ count: Int) -> CGFloat { CGFloat(count) * row + CGFloat(max(count - 1, 0)) * rowSpacing }
 
-    /// The tools always visible, without the space under the last one.
-    static func mainHeight(_ groups: [[Tool]]) -> CGFloat {
-        groups.enumerated().reduce(0) { height, item in
-            let (index, group) = item
-            let above = (index > 0 ? separator : 0) + (group.first?.group.title != nil ? title : index == 0 ? topGap : 0)
-            return height + above + rows(group.count)
+    /// The whole list, the space under the last tool included.
+    static func fullHeight(_ sections: [[Tool]]) -> CGFloat {
+        sections.enumerated().reduce(bottom) { height, item in
+            height + (item.offset > 0 ? separator : topGap) + rows(item.element.count)
         }
     }
 
-    static func fullHeight(_ groups: [[Tool]], more: Int) -> CGFloat {
-        let rest = more == 0 ? 0 : (groups.isEmpty ? topGap : separator) + rows(more)
-        return mainHeight(groups) + rest + bottom
-    }
-
-    /// What the panel shows of the list: the tools always visible and the top of the next one.
-    /// All of it when that would hide a single tool, or when none is always visible; never more
-    /// than the screen's room.
+    /// All of it, unless the screen is too short for it.
     static func visibleHeight(_ model: ToolboxModel, room: CGFloat) -> CGFloat {
-        let groups = model.mainGroups, more = model.moreTools.count
-        let full = fullHeight(groups, more: more)
-        guard more > 1, !groups.isEmpty else { return min(full, room) }
-        return min(mainHeight(groups) + separator + peek, room)
+        min(fullHeight(model.panelSections), room)
     }
 }
 
@@ -269,12 +291,12 @@ private struct PanelRow<Accessory: View>: View {
         Button(action: action) {
             HStack(spacing: 0) {
                 PanelPictogram(symbol: symbol).frame(width: 24, height: 24)
-                Text(title).font(.system(size: 15)).lineLimit(1).padding(.leading, 16)
-                Spacer(minLength: 8)
+                Text(title).font(.system(size: KanifUI.Size.body)).lineLimit(1).padding(.leading, KanifUI.Space.l)
+                Spacer(minLength: KanifUI.Space.s)
                 accessory
             }
             .foregroundStyle(highlighted ? Color.white : KanifUI.inkColor)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, KanifUI.Space.m)
             .frame(height: PanelMetrics.row)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(highlighted ? KanifUI.selectionColor : .clear))
             .contentShape(Rectangle())
@@ -283,7 +305,8 @@ private struct PanelRow<Accessory: View>: View {
         .focusable(false) // the list has the keyboard, not the rows (see KeyCatcher)
         .onHover(perform: hover)
         .help(help ?? "")
-        .padding(.horizontal, 9)
+        // The highlight's edge, so that the pictograms start on the margin.
+        .padding(.horizontal, KanifUI.Space.margin - KanifUI.Space.m)
     }
 }
 
@@ -291,24 +314,29 @@ private struct PanelRow<Accessory: View>: View {
 
 enum PanelKey { case up, down, go, close }
 
-/// Takes the panel's keyboard: arrows, Return or Space, Esc. First in line each time the panel opens.
+/// Takes the panel's keyboard: arrows, Return or Space, Esc. First in line each time the panel
+/// opens. With the settings showing, only Esc counts: back to the tools.
 private struct KeyCatcher: NSViewRepresentable {
     let openings: Int
+    /// Back from the settings, where a tab or a switch may have taken the keyboard: it comes back here.
+    let settings: Bool
     let press: (PanelKey) -> Void
 
     func makeNSView(context: Context) -> KeyView { KeyView() }
 
     func updateNSView(_ view: KeyView, context: Context) {
         view.press = press
-        guard view.openings != openings else { return }
+        guard view.openings != openings || view.settings != settings else { return }
         view.openings = openings
-        // The popover's window comes just after this pass.
+        view.settings = settings
+        // The panel's window comes just after this pass.
         DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
     }
 
     final class KeyView: NSView {
         var press: (PanelKey) -> Void = { _ in }
         var openings = 0
+        var settings = false
 
         override var acceptsFirstResponder: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -362,21 +390,20 @@ final class ActionItem: NSMenuItem {
     @objc private func fire() { run() }
 }
 
-// MARK: - The popover
+// MARK: - In the panel
 
-/// The panel as the popover shows it: the popover takes the panel's size (see WindowFit), and
-/// the panel stays pinned under the arrow while it animates, its background below it meanwhile.
-struct PopoverPanel: View {
+/// The panel's content as MenuPanel holds it: the panel takes its size, width and height (see
+/// WindowFit), and the content stays pinned to the top, centred, while the panel moves.
+struct PanelContent: View {
     @ObservedObject var model: ToolboxModel
     let fit: WindowFit
 
     var body: some View {
         ToolsPanel(model: model)
             .environment(\.windowFit, fit)
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize()
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { fit.contentChanged(to: $0) }
-            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-            .background(KanifUI.bodyColor.ignoresSafeArea())
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -385,9 +412,10 @@ struct BannerView: View {
     let dismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: KanifUI.Space.s) {
             Text(banner.text)
-                .font(.system(size: 12))
+                .font(.system(size: KanifUI.Size.secondary))
+                .lineSpacing(KanifUI.Space.line)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 if let title = banner.actionTitle, let action = banner.action {
@@ -397,7 +425,7 @@ struct BannerView: View {
                 Button("Dismiss", action: dismiss).buttonStyle(KanifButtonStyle(prominent: false))
             }
         }
-        .padding(10)
+        .padding(KanifUI.Space.m)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.softColor))
     }
 }

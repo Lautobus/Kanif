@@ -82,18 +82,20 @@ final class ToolSettings: ObservableObject {
     func toggle() { showing.toggle() }
 }
 
-/// The gear at the top right of every tool window: its settings (⌘,).
+/// The gear at the top right of every tool window: its settings (⌘,). It stays where it is and
+/// stays pressed while they show; pressed again (or ⌘,, or Esc), it brings the tool back.
 struct GearButton: View {
     @ObservedObject private var settings = ToolSettings.shared
 
     var body: some View {
-        Button { settings.toggle() } label: {
-            Image(systemName: "gearshape").foregroundStyle(KanifUI.secondaryColor)
+        Toggle(isOn: $settings.showing) {
+            // On: filled and blue, as in the panel, in light and dark alike.
+            Image(systemName: settings.showing ? "gearshape.fill" : "gearshape")
+                .foregroundStyle(settings.showing ? KanifUI.blueColor : KanifUI.secondaryColor)
         }
-        .help("Settings (⌘,)")
-        // Done is the way back; hidden rather than removed, so the title bar keeps its height.
-        .opacity(settings.showing ? 0 : 1)
-        .disabled(settings.showing)
+        .toggleStyle(.button)
+        .help(settings.showing ? "Back to the tool (⌘,)" : "Settings (⌘,)")
+        .accessibilityLabel("Settings")
     }
 }
 
@@ -146,7 +148,7 @@ struct FileToolHead<Format: Hashable, Size: Hashable>: View {
     var body: some View {
         HStack {
             Button("Add files…", action: add).buttonStyle(KanifButtonStyle(prominent: false))
-            Spacer(minLength: 8)
+            Spacer(minLength: KanifUI.Space.s)
             Menu {
                 Picker("Format", selection: $format) { ForEach(formats, id: \.self) { Text(formatTitle($0)).tag($0) } }
                     .pickerStyle(.inline)
@@ -196,11 +198,11 @@ struct FileToolBody<Item: Identifiable, Row: View>: View {
         VStack(spacing: 0) {
             if items.isEmpty {
                 DropZone(symbol: "square.and.arrow.down", title: "Drop \(noun)s here", targeted: targeted) { EmptyView() }
-                    .padding(.horizontal, 15)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, KanifUI.Space.margin)
+                    .padding(.bottom, KanifUI.Space.m)
             } else {
                 CappedScroll(maxHeight: 399) { JobList(items: items, row: row) }
-                    .padding(.bottom, 4)
+                    .padding(.bottom, KanifUI.Space.xs)
             }
             FolderLine(text: folderPath.isEmpty ? "Next to the original" : FileManager.default.displayName(atPath: folderPath),
                        folder: folderPath.isEmpty ? nil : URL(fileURLWithPath: folderPath, isDirectory: true),
@@ -211,7 +213,7 @@ struct FileToolBody<Item: Identifiable, Row: View>: View {
                 let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
                 shape.strokeBorder(KanifUI.blueColor, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
                     .background(shape.fill(KanifUI.blueColor.opacity(0.08)))
-                    .padding(6)
+                    .padding(KanifUI.Space.s)
                     .opacity(targeted ? 1 : 0)
                     .allowsHitTesting(false)
                     .animation(KanifUI.moderate, value: targeted)
@@ -252,7 +254,7 @@ struct OutputSettings<Choices: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingSection("Output").padding(.top, 14)
+            SettingSection("Output").padding(.top, KanifUI.Space.m)
             SettingRow("Save to") {
                 Menu {
                     Toggle("Next to the original", isOn: Binding(get: { folderPath.isEmpty }, set: { if $0 { folderPath = "" } }))
@@ -268,8 +270,9 @@ struct OutputSettings<Choices: View>: View {
                 .accessibilityLabel("Save to")
             }
             choices
-            DoneBar { ToolSettings.shared.showing = false }.padding(.top, 16)
         }
+        .padding(.bottom, KanifUI.Space.l)
+        .onExitCommand { ToolSettings.shared.showing = false }
     }
 
     private func choose() {

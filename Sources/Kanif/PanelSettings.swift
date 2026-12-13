@@ -6,68 +6,34 @@ enum SettingsPage: String, CaseIterable {
     var title: String { rawValue.capitalized }
 }
 
-/// Kanif's settings, in a window of their own: the panel closes as soon as something else has the
-/// focus. The gear of the panel or Kanif › Settings… (⌘,) opens it. Each tool keeps its settings in
-/// its own window.
-@MainActor
-final class SettingsWindow: NSObject, ObservableObject, NSWindowDelegate {
-    static let shared = SettingsWindow()
-
-    @Published var page: SettingsPage = .general
-    private(set) var window: NSWindow?
-    private weak var model: ToolboxModel?
-
-    func open(_ model: ToolboxModel, _ page: SettingsPage) {
-        let window = prepare(model, page)
-        KanifWindows.shared.show(window, returningTo: model.previousApp)
-    }
-
-    /// The window, made or ready again, without showing it.
-    func prepare(_ model: ToolboxModel, _ page: SettingsPage) -> NSWindow {
-        self.model = model
-        self.page = page
-        model.refreshSettings()
-        if let window { return window }
-        let made = KanifWindows.make("Settings", width: KanifUI.Width.settings, content: SettingsView(model: model, settings: self))
-        KanifWindows.place(made, "settings.topLeft")
-        made.delegate = self
-        window = made
-        return made
-    }
-
-    /// Back from System Settings, or from ⇧⌘5's options: what they changed.
-    func windowDidBecomeKey(_ notification: Notification) { model?.refreshSettings() }
-
-    func windowDidMove(_ notification: Notification) {
-        if let window { KanifWindows.remember(window, "settings.topLeft") }
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if let window { KanifWindows.shared.closed(window) }
-    }
-}
-
-private struct SettingsView: View {
+/// Kanif's settings, in the panel: the gear (or ⌘,) fades the tools out, the panel takes the
+/// settings' size, and they fade in (see PageSwap); the gear again, which stays in its place and
+/// shows it is on, or Esc, brings the tools back the same way. Wider than the tools, so that each setting holds on one line. Each tool keeps its own
+/// settings in its window.
+struct PanelSettings: View {
     @ObservedObject var model: ToolboxModel
-    @ObservedObject var settings: SettingsWindow
 
     var body: some View {
         VStack(spacing: 0) {
-            KanifUI.lineColor.frame(height: 1)
-            SegmentTabs(tabs: SettingsPage.allCases, selection: settings.page, title: \.title) { settings.page = $0 }
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-                .padding(.bottom, 12)
-            PageSwap(showing: settings.page, pages: SettingsPage.allCases) { page in
+            PanelHeader(title: "Settings") {
+                SymbolButton(symbol: "gearshape", help: "Back to the tools (Esc)", selected: true) { model.closeSettings() }
+            }
+            SegmentTabs(tabs: SettingsPage.allCases, selection: model.settingsPage, title: \.title) { model.settingsPage = $0 }
+                .padding(.horizontal, KanifUI.Space.margin)
+                .padding(.top, KanifUI.Space.m)
+                .padding(.bottom, KanifUI.Space.m)
+            PageSwap(showing: model.settingsPage, pages: SettingsPage.allCases, animated: model.swapAnimated) { page in
                 switch page {
                 case .general: GeneralSettings(model: model)
                 case .capture: CaptureSettings(model: model)
-                case .tools: ToolSwitches(model: model)
+                case .tools: ToolChoices(model: model)
                 }
             }
         }
+        .padding(.bottom, KanifUI.Space.s)
         .frame(width: KanifUI.Width.settings)
-        .kanifInk()
+        // Esc wherever the keyboard is: on a tab, a switch, a menu that just closed.
+        .onExitCommand { model.closeSettings() }
     }
 }
 
@@ -85,15 +51,15 @@ private struct LinkRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 11) {
-                Image(systemName: symbol).font(.system(size: 14, weight: .light)).frame(width: 17)
-                Text(title).font(.system(size: 13)).lineLimit(1).layoutPriority(1)
-                Spacer(minLength: 8)
-                if let value { Text(value).font(.system(size: 12, weight: .medium)).foregroundStyle(KanifUI.secondaryColor) }
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
+            HStack(spacing: KanifUI.Space.m) {
+                Image(systemName: symbol).font(.system(size: KanifUI.Glyph.regular, weight: .light)).frame(width: 20)
+                Text(title).font(.system(size: KanifUI.Size.body)).lineLimit(1).layoutPriority(1)
+                Spacer(minLength: KanifUI.Space.s)
+                if let value { Text(value).font(.system(size: KanifUI.Size.body)).foregroundStyle(KanifUI.secondaryColor).fixedSize() }
+                Image(systemName: "chevron.right").font(.system(size: KanifUI.Glyph.tiny, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
             }
-            .padding(.horizontal, KanifUI.margin)
-            .frame(height: 32)
+            .padding(.horizontal, KanifUI.Space.margin)
+            .frame(height: KanifUI.Space.row)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -121,21 +87,21 @@ private struct GeneralSettings: View {
             }
             .onChange(of: theme) { _, new in KanifTheme.set(new) }
             RowDivider()
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Kanif  \(KanifVersion.current)").font(.system(size: 12, weight: .medium))
+            HStack(spacing: KanifUI.Space.s) {
+                VStack(alignment: .leading, spacing: KanifUI.Space.xxs) {
+                    Text("Kanif  \(KanifVersion.current)").font(.system(size: KanifUI.Size.secondary, weight: .medium))
                     if let updates = model.updates { LastCheck(updates: updates) }
                 }
                 .foregroundStyle(KanifUI.secondaryColor)
-                Spacer(minLength: 8)
+                Spacer(minLength: KanifUI.Space.s)
                 if let updates = model.updates {
                     Button("Check Now") { updates.checkNow() }.buttonStyle(KanifButtonStyle(prominent: false))
                 }
                 Button("Quit Kanif") { AppDelegate.quit() }.buttonStyle(KanifButtonStyle(prominent: false))
             }
-            .padding(.horizontal, KanifUI.margin)
-            .padding(.top, 5)
-            .padding(.bottom, 16)
+            .padding(.horizontal, KanifUI.Space.margin)
+            .padding(.top, KanifUI.Space.xs)
+            .padding(.bottom, KanifUI.Space.l)
         }
     }
 }
@@ -153,7 +119,7 @@ private struct UpdateSwitch: View {
 private struct LastCheck: View {
     @ObservedObject var updates: Updates
 
-    var body: some View { Text(text).font(.system(size: 12)) }
+    var body: some View { Text(text).font(.system(size: KanifUI.Size.secondary)) }
 
     private var text: String {
         guard let date = updates.lastCheck else { return "Not checked yet" }
@@ -191,7 +157,7 @@ private struct CaptureSettings: View {
             RowDivider()
             LinkRow(title: "Screen Recording permission", symbol: "lock",
                     value: model.canRecordScreen ? "Allowed" : "Not allowed") { model.openScreenRecordingSettings() }
-                .padding(.bottom, 10)
+                .padding(.bottom, KanifUI.Space.s)
         }
     }
 }
@@ -235,34 +201,109 @@ private struct FolderMenu: View {
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
         panel.directoryURL = model.captureFolderURL
+        // The panel would close as soon as the folder chooser takes the focus.
+        model.keepPanelOpen(true)
+        defer { model.keepPanelOpen(false) }
         if panel.runModal() == .OK, let url = panel.url { model.setCaptureFolder(url) }
     }
 }
 
 // MARK: - Tools
 
-/// One switch per tool: always visible, or further down the panel's list. The tools have the same room as the other
-/// settings and scroll under their title: the catalogue can grow without the window growing.
-private struct ToolSwitches: View {
+/// Which tools the panel shows, and in which order. Each tool has its switch: off, it leaves the
+/// panel (and takes no dropped file), and its name here turns gray. The order is Kanif's, in groups, or the Custom one, set with
+/// the arrows on each line: ⤒ ↑ ↓ ⤓. A moved line slides to its place and stays tinted a moment,
+/// since the pointer stays where it was. The list scrolls past eight lines and a half.
+private struct ToolChoices: View {
     @ObservedObject var model: ToolboxModel
+    /// The line just moved, tinted until it fades.
+    @State private var moved: String?
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingSection("Always visible")
-            CappedScroll(maxHeight: 272) { // eight tools and a half: the cut one says there are more
-                VStack(spacing: 0) {
-                    ForEach(model.tools) { tool in
-                        SwitchRow(tool.shortName, isOn: Binding(get: { !model.isSecondary(tool) }, set: { model.setSecondary(tool, !$0) }))
+            SettingRow("Order", detail: model.toolOrder == .standard ? "Kanif's, in groups." : nil) {
+                SegmentTabs(tabs: ToolOrder.allCases, selection: model.toolOrder, title: \.title) { order in
+                    withAnimation(KanifUI.moderate) { model.setToolOrder(order) }
+                }
+                .frame(width: 168)
+            }
+            if model.toolOrder == .custom {
+                // Reset only when there is something to reset: the order differs from Kanif's.
+                HStack(spacing: KanifUI.Space.s) {
+                    Text("Yours, set with the arrows, without groups.")
+                        .font(.system(size: KanifUI.Size.secondary))
+                        .foregroundStyle(KanifUI.secondaryColor)
+                    Spacer(minLength: KanifUI.Space.s)
+                    if !model.customIsKanifOrder {
+                        Button("Reset") { withAnimation(KanifUI.slow) { model.resetCustomOrder() } }
+                            .buttonStyle(KanifButtonStyle(prominent: false))
+                            .help("Back to Kanif's order. The switches stay as they are.")
+                    }
+                }
+                .frame(minHeight: 26)
+                .padding(.horizontal, KanifUI.Space.margin)
+                .padding(.bottom, KanifUI.Space.s)
+            }
+            RowDivider()
+            ScrollViewReader { proxy in
+                CappedScroll(maxHeight: KanifUI.Space.row * 8.5) {
+                    VStack(spacing: 0) {
+                        switch model.toolOrder {
+                        case .standard:
+                            let groups = ToolGroup.allCases.map { group in model.tools.filter { $0.group == group } }
+                            ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                                if index > 0 { RowDivider() }
+                                ForEach(group) { line($0, movable: false, proxy) }
+                            }
+                        case .custom:
+                            ForEach(model.orderedTools) { line($0, movable: true, proxy) }
+                        }
+                    }
+                    .padding(.bottom, KanifUI.Space.s)
+                }
+            }
+        }
+    }
+
+    private func line(_ tool: Tool, movable: Bool, _ proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: KanifUI.Space.s) {
+            // Switched off: the name turns gray, readable, so the list says at a glance what the panel holds.
+            Text(tool.shortName).font(.system(size: KanifUI.Size.body)).lineLimit(1)
+                .foregroundStyle(model.isEnabled(tool) ? KanifUI.inkColor : KanifUI.secondaryColor)
+                .animation(KanifUI.moderate, value: model.isEnabled(tool))
+            Spacer(minLength: KanifUI.Space.s)
+            if movable {
+                HStack(spacing: KanifUI.Space.xxs) {
+                    ForEach(ToolboxModel.Move.allCases, id: \.self) { move in
+                        if model.canMove(tool, move) {
+                            SymbolButton(symbol: move.symbol, help: "\(move.title): \(tool.shortName)", size: KanifUI.Glyph.small) {
+                                self.move(tool, move, proxy)
+                            }
+                        } else {
+                            // Nothing above the first or below the last: the place stays, the columns too.
+                            Color.clear.frame(width: 24, height: 24)
+                        }
                     }
                 }
             }
-            KanifUI.lineColor.frame(height: 1)
-            Text("The others are further down the list: scroll.")
-                .font(.system(size: 12))
-                .foregroundStyle(KanifUI.secondaryColor)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, KanifUI.margin)
-                .frame(height: 40)
+            Toggle(tool.shortName, isOn: Binding(get: { model.isEnabled(tool) }, set: { model.setEnabled(tool, $0) }))
+                .kanifSwitch()
+        }
+        .padding(.horizontal, KanifUI.Space.m)
+        .frame(height: KanifUI.Space.row)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(moved == tool.id ? KanifUI.hoverColor : .clear))
+        .padding(.horizontal, KanifUI.Space.margin - KanifUI.Space.m)
+        .id(tool.id)
+    }
+
+    private func move(_ tool: Tool, _ move: ToolboxModel.Move, _ proxy: ScrollViewProxy) {
+        withAnimation(KanifUI.slow) {
+            model.move(tool, move)
+            moved = tool.id
+            proxy.scrollTo(tool.id)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            withAnimation(.easeOut(duration: 0.4)) { if moved == tool.id { moved = nil } }
         }
     }
 }
@@ -304,35 +345,35 @@ private struct DockView: View {
         VStack(spacing: 0) {
             KanifUI.lineColor.frame(height: 1)
             SettingSection("Open a tool to keep it in the Dock")
-                .padding(.top, 12)
-                .padding(.bottom, 4)
+                .padding(.top, KanifUI.Space.m)
+                .padding(.bottom, KanifUI.Space.xs)
             ForEach(tools, id: \.0) { id, takes in
-                HStack(spacing: 14) {
+                HStack(spacing: KanifUI.Space.m) {
                     if let tile = ToolTiles.all[id] {
                         ToolIcon(spec: tile.icon, color: tile.color).scaleEffect(36 / 48).frame(width: 36, height: 36)
                     }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(ToolApps.names[id] ?? id).font(.system(size: 14, weight: .medium))
-                        Text(takes).font(.system(size: 12)).foregroundStyle(KanifUI.secondaryColor)
+                    VStack(alignment: .leading, spacing: KanifUI.Space.xxs) {
+                        Text(ToolApps.names[id] ?? id).font(.system(size: KanifUI.Size.body, weight: .medium))
+                        Text(takes).font(.system(size: KanifUI.Size.secondary)).foregroundStyle(KanifUI.secondaryColor)
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: KanifUI.Space.s)
                     Button("Open") { ToolApps.launch(id, from: model) }
                         .buttonStyle(KanifButtonStyle(prominent: false, minWidth: 64))
                 }
-                .padding(.horizontal, KanifUI.margin)
+                .padding(.horizontal, KanifUI.Space.margin)
                 .frame(height: 56)
                 RowDivider(spacing: 0)
             }
             (Text("Control-click its icon in the Dock, then choose ") + Text("Options → Keep in Dock.").fontWeight(.semibold).foregroundStyle(KanifUI.inkColor)
                 + Text(" Drop files on it, even when it is closed."))
-                .font(.system(size: 12))
+                .font(.system(size: KanifUI.Size.secondary))
                 .foregroundStyle(KanifUI.secondaryColor)
-                .lineSpacing(3)
+                .lineSpacing(KanifUI.Space.line)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, KanifUI.margin)
-                .padding(.top, 14)
-                .padding(.bottom, 18)
+                .padding(.horizontal, KanifUI.Space.margin)
+                .padding(.top, KanifUI.Space.m)
+                .padding(.bottom, KanifUI.Space.l)
         }
         .frame(width: KanifUI.Width.dock)
         .kanifInk()

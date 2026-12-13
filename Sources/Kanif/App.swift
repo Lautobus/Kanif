@@ -68,13 +68,15 @@ enum MenuBarApp {
     }
 }
 
-/// Owns the menu bar icon and the panel (a popover) that opens under it.
+/// Owns the menu bar icon and the panel (MenuPanel) that opens under it.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
-    private let popover = NSPopover()
+    private var panel: MenuPanel!
     private let model = ToolboxModel()
     private let panelFit = WindowFit()
+    /// When the panel last closed: a click on the icon that closed it doesn't reopen it.
+    private var lastClosed: Date?
     private var menuBarDrop: MenuBarDrop?
     private var updateDot: MenuBarUpdateDot?
     private var panelSnapshotWindow: NSWindow?
@@ -139,20 +141,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updateDot = MenuBarUpdateDot(on: button)
         }
 
-        // The popover takes the panel's own size, through WindowFit (just before each opening, see
-        // showPanel). Left to the hosting controller, the size would count the popover's edges twice
-        // (hasFullSizeContent), leaving strips on the top and right.
-        let host = NSHostingController(rootView: PopoverPanel(model: model, fit: panelFit))
+        // The panel takes its content's size through WindowFit (as it opens, see showPanel, then
+        // with a spring); the content never sizes the window itself.
+        let host = NSHostingView(rootView: PanelContent(model: model, fit: panelFit))
         host.sizingOptions = []
-        popover.contentViewController = host
-        popover.behavior = .transient
-        popover.hasFullSizeContent = true // the background reaches into the arrow
-        panelFit.attach(popover)
+        panel = MenuPanel(content: host)
+        panelFit.attach(panel)
         // The panel gets ready for its next opening as soon as it closes (at the top,
         // nothing highlighted), so these changes happen while it is away, never as it opens.
-        _ = NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification, object: popover,
-                                                   queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.model.panelWillOpen() }
+        panel.didClose = { [weak self] in
+            self?.lastClosed = Date()
+            self?.panelFit.panelClosed()
+            self?.model.panelWillOpen()
         }
 
         // Updates: a new version puts a dot on the icon and a line in the panel (see Updates).
@@ -163,15 +163,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateDot?.isShown = version != nil
         }
 
-        model.closePanel = { [weak self] in self?.popover.performClose(nil) }
+        model.closePanel = { [weak self] in self?.panel.dismiss(quickly: true) }
+        model.dismissPanel = { [weak self] in self?.panel.dismiss() }
+        model.showPanel = { [weak self] settings in self?.showPanel(settings: settings) }
+        model.panelShown = { [weak self] in self?.panel.isOpen ?? false }
+        model.keepPanelOpen = { [weak self] keep in
+            guard let self else { return }
+            self.panel.staysOpen = keep
+            if !keep { self.panel.makeKey() }
+        }
         CodeWindow.shared.askForPermission = { [model] in _ = Capture.hasPermission(model) }
         model.setMenuBarTitle = { [weak self] title in
             self?.statusItem.button?.attributedTitle = title ?? NSAttributedString(string: "")
         }
 
         // Developer aids: `--open <tool id>` runs a tool at launch, `--show-panel` opens the panel
-        // (to check it on screen), `--settings [capture|tools|dock]` Kanif's settings or Tools
-        // in Dock, `--qr create|read [text or picture]` the QR Code window. With `--snapshot-window
+        // (to check it on screen), `--settings [capture|tools|dock]` the panel on Kanif's settings
+        // or the Tools in Dock window, `--qr create|read [text or picture]` the QR Code window. With `--snapshot-window
         // file.png`, they are drawn off screen into a PNG instead (see WindowSnapshot).
         let arguments = DeveloperAids.arguments
         func value(after flag: String, offset: Int = 1) -> String? {
@@ -184,19 +192,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 model.panelWillOpen()
                 let window = NSWindow(contentRect: NSRect(x: -6000, y: -6000, width: KanifUI.Width.panel, height: 400),
                                       styleMask: [.borderless], backing: .buffered, defer: false)
-                window.contentView = NSHostingView(rootView: ToolsPanel(model: model, row: value(after: "--highlight")))
+                window.contentView = NSHostingView(rootView: ToolsPanel(model: model, row: value(after: "--highlight")).background(KanifUI.bodyColor))
                 window.orderFrontRegardless()
                 panelSnapshotWindow = window
                 WindowSnapshot.take({ [weak self] in self?.panelSnapshotWindow }, to: snapshot.path, dark: snapshot.dark)
             } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.showPanel() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.showPanel(settings: false) }
             }
         }
         if arguments.contains("--settings") {
             let page = value(after: "--settings")
-            let window = page == "dock" ? DockWindow.shared.prepare(model)
-                : SettingsWindow.shared.prepare(model, page.flatMap(SettingsPage.init(rawValue:)) ?? .general)
-            WindowSnapshot.takeOrShow(window)
+            if page == "dock" {
+                WindowSnapshot.takeOrShow(DockWindow.shared.prepare(model))
+            } else if let snapshot = WindowSnapshot.request {
+                model.panelWillOpen(settings: true)
+                model.settingsPage = page.flatMap(SettingsPage.init(rawValue:)) ?? .general
+                let window = NSWindow(contentRect: NSRect(x: -6000, y: -6000, width: KanifUI.Width.settings, height: 400),
+                                      styleMask: [.borderless], backing: .buffered, defer: false)
+                window.contentView = NSHostingView(rootView: ToolsPanel(model: model).background(KanifUI.bodyColor))
+                window.orderFrontRegardless()
+                panelSnapshotWindow = window
+                WindowSnapshot.take({ [weak self] in self?.panelSnapshotWindow }, to: snapshot.path, dark: snapshot.dark)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                    self?.model.openSettings(page.flatMap(SettingsPage.init(rawValue:)) ?? .general)
+                }
+            }
         }
         if arguments.contains("--qr") {
             WindowSnapshot.takeOrShow(CodeWindow.shared.demo(value(after: "--qr") ?? "create", value(after: "--qr", offset: 2)))
@@ -243,24 +264,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         if model.stopRecordingIfRunning() { return }
-        if popover.isShown {
-            popover.performClose(sender)
+        if panel.isOpen {
+            panel.dismiss()
             return
         }
-        showPanel()
+        // A click on the icon that has just closed the panel (it took the focus away) doesn't open it again.
+        if let lastClosed, Date().timeIntervalSince(lastClosed) < 0.25 { return }
+        showPanel(settings: false)
     }
 
-    private func showPanel() {
+    /// Opens the panel on the tools, or on the settings (⌘, while it was closed).
+    private func showPanel(settings: Bool) {
         guard let button = statusItem.button else { return }
         model.previousApp = NSWorkspace.shared.frontmostApplication
-        model.panelWillOpen()
-        // The panel is laid out first and the popover opens at that size, the first time too.
-        panelFit.popoverWillOpen()
-        // A chosen theme; with macOS's, the popover follows the menu bar icon as before.
-        popover.appearance = KanifTheme.current.appearance
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        model.panelWillOpen(settings: settings)
+        // Under the icon, on its screen; laid out first, so it opens at its size, the first time too.
+        if let window = button.window {
+            panel.anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+            panel.screenArea = (window.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        }
+        guard let size = panelFit.panelWillOpen() else { return }
         NSApp.activate(ignoringOtherApps: true)
-        popover.contentViewController?.view.window?.makeKey()
+        panel.open(size: size)
+        // From now on, the swaps between tools and settings are animated.
+        DispatchQueue.main.async { [model] in model.panelDidOpen() }
     }
 }
 

@@ -110,18 +110,19 @@ private struct SignInView: View {
     var body: some View {
         VStack(spacing: 0) {
             SignInWebView(url: url)
-            HStack(spacing: 12) {
+            HStack(spacing: KanifUI.Space.m) {
                 Text("Sign in to \(site) on this page, then click Done: the download starts again with your account.")
-                    .font(.system(size: 12))
+                    .font(.system(size: KanifUI.Size.secondary))
+                    .lineSpacing(KanifUI.Space.line)
                     .foregroundStyle(KanifUI.secondaryColor)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
+                Spacer(minLength: KanifUI.Space.s)
                 Button("Done", action: close)
                     .buttonStyle(KanifButtonStyle())
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(.horizontal, KanifUI.margin)
-            .padding(.vertical, 12)
+            .padding(.horizontal, KanifUI.Space.margin)
+            .padding(.vertical, KanifUI.Space.m)
             .background(KanifUI.bodyColor)
             .overlay(alignment: .top) { KanifUI.lineColor.frame(height: 1) }
         }
@@ -164,7 +165,7 @@ struct SignInsSettings: View {
     var body: some View {
         VStack(spacing: 0) {
             SettingRow("Sign-ins", detail: "Videos that require an account will prompt you to sign in.") {
-                if sites.isEmpty { Text("No sites yet").font(.system(size: 12, weight: .medium)).foregroundStyle(KanifUI.secondaryColor) }
+                if sites.isEmpty { Text("No sites yet").font(.system(size: KanifUI.Size.secondary, weight: .medium)).foregroundStyle(KanifUI.secondaryColor) }
             }
             ForEach(sites, id: \.self) { site in
                 SettingRow(site) {

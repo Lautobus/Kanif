@@ -258,9 +258,9 @@ private struct CodeView: View {
         VStack(spacing: 0) {
             KanifUI.lineColor.frame(height: 1)
             SegmentTabs(tabs: CodeWindow.Page.allCases, selection: model.page, title: \.title) { model.page = $0 }
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-                .padding(.bottom, 14)
+                .padding(.horizontal, KanifUI.Space.margin)
+                .padding(.top, KanifUI.Space.s)
+                .padding(.bottom, KanifUI.Space.m)
             SameHeightPages(pages: CodeWindow.Page.allCases, showing: model.page) { page in
                 switch page {
                 case .create: CreateCode(model: model)
@@ -297,30 +297,30 @@ private struct CreateCode: View {
                         }
                         .accessibilityLabel("QR code")
                 } else {
-                    VStack(spacing: 10) {
-                        Image(systemName: tooLong ? "exclamationmark.triangle" : "qrcode").font(.system(size: 34, weight: .light))
-                        Text(tooLong ? "Too long for a QR code" : "Type or paste a link below").font(.system(size: 13, weight: .medium))
+                    VStack(spacing: KanifUI.Space.s) {
+                        Image(systemName: tooLong ? "exclamationmark.triangle" : "qrcode").font(.system(size: KanifUI.Glyph.large, weight: .light))
+                        Text(tooLong ? "Too long for a QR code" : "Type or paste a link below").font(.system(size: KanifUI.Size.body, weight: .medium))
                     }
                     .foregroundStyle(tooLong ? KanifUI.errorColor : KanifUI.secondaryColor)
                 }
             }
             .frame(height: 207)
-            Text("URL or text").font(.system(size: 11, weight: .semibold)).foregroundStyle(KanifUI.secondaryColor)
-                .padding(.top, 13)
-                .padding(.bottom, 7)
+            Text("URL or text").font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
+                .padding(.top, KanifUI.Space.m)
+                .padding(.bottom, KanifUI.Space.s)
             TextField("URL or text", text: $model.text, prompt: Text(""), axis: .vertical)
                 .textFieldStyle(.plain)
                 .placeholder("https://", shown: model.text.isEmpty)
-                .font(.system(size: 13))
+                .font(.system(size: KanifUI.Size.body))
                 .lineLimit(1...2)
                 .focused($focused)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6.5)
+                .padding(.horizontal, KanifUI.Space.s)
+                .padding(.vertical, KanifUI.Space.xs)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(KanifUI.softColor))
                 .accessibilityLabel("URL or text")
             Spacer(minLength: 0)
-            HStack(spacing: 9) {
-                Text(image.map { "PNG  ·  \($0.width) px" } ?? "PNG").font(.system(size: 12, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
+            HStack(spacing: KanifUI.Space.s) {
+                Text(image.map { "PNG  ·  \($0.width) px" } ?? "PNG").font(.system(size: KanifUI.Size.secondary, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
                 Spacer()
                 Button(model.lastCopied == "picture" ? "Copied" : "Copy") { if let image { model.copyPicture(image) } }
                     .buttonStyle(KanifButtonStyle(prominent: false, minWidth: 75))
@@ -328,9 +328,9 @@ private struct CreateCode: View {
                     .buttonStyle(KanifButtonStyle(minWidth: 91))
             }
             .disabled(image == nil)
-            .padding(.bottom, 18)
+            .padding(.bottom, KanifUI.Space.l)
         }
-        .padding(.horizontal, KanifUI.margin)
+        .padding(.horizontal, KanifUI.Space.margin)
         .onAppear { focused = model.page == .create }
     }
 }
@@ -355,20 +355,20 @@ private struct ReadCode: View {
                      message: "PNG, JPEG, HEIC or a screenshot.", tint: KanifUI.errorColor)
             }
         }
-        .padding(.horizontal, KanifUI.margin)
+        .padding(.horizontal, KanifUI.Space.margin)
     }
 
     private func zone(symbol: String, title: String, message: String, tint: Color) -> some View {
         VStack(spacing: 0) {
             DropZone(symbol: symbol, title: title, message: message, targeted: targeted, height: 219, tint: tint) { EmptyView() }
-            HStack(spacing: 9) {
+            HStack(spacing: KanifUI.Space.s) {
                 Button { model.chooseFile() } label: { Text("Choose Image…").frame(maxWidth: .infinity) }
                     .buttonStyle(KanifButtonStyle(prominent: false))
                 Button { Task { await model.selectArea() } } label: { Text("Select Area…").frame(maxWidth: .infinity) }
                     .buttonStyle(KanifButtonStyle())
             }
-            .padding(.top, 21)
-            Text("PNG, JPEG, HEIC or a screenshot").font(.system(size: 12)).foregroundStyle(KanifUI.secondaryColor).padding(.top, 22)
+            .padding(.top, KanifUI.Space.xl)
+            Text("PNG, JPEG, HEIC or a screenshot").font(.system(size: KanifUI.Size.secondary)).foregroundStyle(KanifUI.secondaryColor).padding(.top, KanifUI.Space.xl)
         }
     }
 }
@@ -391,39 +391,39 @@ private struct FoundCode: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .padding(9)
+                .padding(KanifUI.Space.s)
                 .frame(maxWidth: .infinity)
                 .frame(height: 149)
                 .background(shape.fill(targeted ? KanifUI.blueColor.opacity(0.10) : KanifUI.softColor))
             HStack {
-                Text(link == nil ? "Text" : "Web address").font(.system(size: 11, weight: .semibold)).foregroundStyle(KanifUI.secondaryColor)
+                Text(link == nil ? "Text" : "Web address").font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
                 Spacer()
                 if texts.count > 1 {
                     Button("Code \(index + 1) of \(texts.count)") { index = (index + 1) % texts.count }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: KanifUI.Size.small, weight: .medium))
                         .foregroundStyle(KanifUI.accentColor)
                         .help("Show the next one")
                 }
             }
-            .padding(.top, 14)
-            .padding(.bottom, 4)
+            .padding(.top, KanifUI.Space.m)
+            .padding(.bottom, KanifUI.Space.xs)
             if let link {
-                Text(link.host() ?? "").font(.system(size: 22, weight: .semibold)).lineLimit(1).truncationMode(.head)
+                Text(link.host() ?? "").font(.system(size: KanifUI.Size.display, weight: .semibold)).lineLimit(1).truncationMode(.head)
                     .textSelection(.enabled)
             }
             // The whole of it, however long: nothing hidden before opening.
             ScrollView {
                 Text(text)
-                    .font(.system(size: 13))
+                    .font(.system(size: KanifUI.Size.body))
                     .foregroundStyle(link == nil ? KanifUI.inkColor : KanifUI.secondaryColor)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: .infinity)
-            .padding(.top, 2)
+            .padding(.top, KanifUI.Space.xxs)
             KanifUI.lineColor.frame(height: 1)
-            HStack(spacing: 8) {
+            HStack(spacing: KanifUI.Space.s) {
                 Button("Scan again") { model.startAgain() }.buttonStyle(KanifButtonStyle(prominent: false))
                 Spacer()
                 Button(model.lastCopied == text ? "Copied" : link == nil ? "Copy Text" : "Copy URL") { model.copy(text) }
@@ -434,8 +434,8 @@ private struct FoundCode: View {
                         .help("Open \(text) in the browser")
                 }
             }
-            .padding(.top, 14)
-            .padding(.bottom, 18)
+            .padding(.top, KanifUI.Space.m)
+            .padding(.bottom, KanifUI.Space.l)
         }
     }
 }

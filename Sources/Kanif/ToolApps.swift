@@ -79,6 +79,8 @@ final class ToolAppDelegate: NSObject, NSApplicationDelegate {
         KanifTheme.follow()
         if Self.backgroundRun { DispatchQueue.main.async { self.goToBackground() } }
         if let snapshot = WindowSnapshot.request {
+            // The window SwiftUI has just opened: transparent before anything else.
+            NSApp.windows.forEach { $0.alphaValue = 0 }
             WindowSnapshot.take({ Self.mainWindow }, to: snapshot.path, dark: snapshot.dark)
         }
     }

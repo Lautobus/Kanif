@@ -670,7 +670,7 @@ struct DownloaderWindow: View {
     var body: some View {
         VStack(spacing: 0) {
             HeadStrip(stage: band) {
-                HStack(spacing: 8) {
+                HStack(spacing: KanifUI.Space.s) {
                     field
                     Button(links.count > 1 ? "Download \(links.count)" : "Download", action: submit)
                         .buttonStyle(KanifButtonStyle(minWidth: 100))
@@ -705,11 +705,11 @@ struct DownloaderWindow: View {
                 DropZone(symbol: "link", title: "Drop video links here", targeted: targeted, framed: false, height: 118) {
                     Button("Paste from the Clipboard", action: pasteFromClipboard)
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: KanifUI.Size.secondary, weight: .medium))
                         .foregroundStyle(KanifUI.accentColor)
                 }
                 .help("One link, a list of links or a playlist. Links and text files also drop on this tool's Dock icon.")
-                .padding(.horizontal, 10)
+                .padding(.horizontal, KanifUI.Space.margin)
             } else {
                 CappedScroll(maxHeight: 428) {
                     JobList(items: downloader.jobs) { DownloadRow(job: $0) }
@@ -721,21 +721,21 @@ struct DownloaderWindow: View {
     }
 
     private var field: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: KanifUI.Space.xs) {
             TextField("Video links", text: $text, prompt: Text(""))
                 .textFieldStyle(.plain)
                 .placeholder("Paste one or more video links", shown: text.isEmpty)
-                .font(.system(size: 12))
+                .font(.system(size: KanifUI.Size.body))
                 .focused($fieldFocused)
                 .onSubmit(submit)
             if let tag {
                 Text(tag)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: KanifUI.Size.small, weight: .medium))
                     .foregroundStyle(KanifUI.secondaryColor)
                     .fixedSize()
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, KanifUI.Space.s)
         .frame(height: 29)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(KanifUI.softColor))
         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -811,7 +811,7 @@ struct DownloadRow: View {
     @ObservedObject var job: DownloadJob
     @State private var hovering = false
     /// What is under the title starts after the picture: 60 + 13.
-    private static let indent: CGFloat = 73
+    private static let indent: CGFloat = 60 + KanifUI.Space.m
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -822,16 +822,16 @@ struct DownloadRow: View {
                 }
                 .buttonStyle(KanifButtonStyle())
                 .padding(.leading, Self.indent)
-                .padding(.bottom, 12)
+                .padding(.bottom, KanifUI.Space.m)
             }
             if showsChoices {
                 ChoiceBar(job: job)
                     .padding(.leading, Self.indent)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, KanifUI.Space.l)
                     .transition(.opacity)
             }
         }
-        .padding(.top, 4)
+        .padding(.top, KanifUI.Space.xs)
         .onHover { hovering = $0 }
         .animation(KanifUI.moderate, value: showsChoices)
         .contextMenu {
@@ -870,7 +870,7 @@ struct DownloadRow: View {
     /// Once it's over: the row leaves the list, the file stays. Only under the pointer, so that
     /// the row keeps one action in sight.
     private var remove: some View {
-        SymbolButton(symbol: "xmark", help: "Remove from List", size: 11) { VideoDownloader.shared.remove(job) }
+        SymbolButton(symbol: "xmark", help: "Remove from List", size: KanifUI.Glyph.small) { VideoDownloader.shared.remove(job) }
             .opacity(hovering ? 1 : 0)
             .animation(KanifUI.fast, value: hovering)
     }
@@ -894,7 +894,7 @@ struct DownloadRow: View {
             .onDrag { NSItemProvider(contentsOf: file) ?? NSItemProvider() }
         case .failed(let message):
             row(message, tone: .failed, dimmed: true) {
-                HStack(spacing: 4) {
+                HStack(spacing: KanifUI.Space.xs) {
                     remove
                     Button("Retry") { VideoDownloader.shared.retry(job) }.buttonStyle(KanifButtonStyle(prominent: false, minWidth: 58))
                 }
@@ -920,7 +920,7 @@ struct ChoiceBar: View {
 
     var body: some View {
         if let offer = job.offer, let choice = job.choice {
-            HStack(spacing: 8) {
+            HStack(spacing: KanifUI.Space.s) {
                 if !offer.qualities.isEmpty { quality(offer, choice) }
                 if !offer.subtitles.isEmpty { subtitles(offer, choice) }
                 audio(offer, choice)
@@ -1030,14 +1030,14 @@ private struct ChoiceLabel: View {
     var opens = true
 
     var body: some View {
-        HStack(spacing: 6) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .light)).foregroundStyle(KanifUI.secondaryColor) }
-            Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(opens ? KanifUI.inkColor : KanifUI.secondaryColor).lineLimit(1)
+        HStack(spacing: KanifUI.Space.xs) {
+            if let symbol { Image(systemName: symbol).font(.system(size: KanifUI.Glyph.small, weight: .light)).foregroundStyle(KanifUI.secondaryColor) }
+            Text(text).font(.system(size: KanifUI.Size.secondary, weight: .medium)).foregroundStyle(opens ? KanifUI.inkColor : KanifUI.secondaryColor).lineLimit(1)
             if opens {
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(KanifUI.secondaryColor).padding(.leading, 6)
+                Image(systemName: "chevron.down").font(.system(size: KanifUI.Glyph.tiny, weight: .medium)).foregroundStyle(KanifUI.secondaryColor).padding(.leading, KanifUI.Space.xs)
             }
         }
-        .padding(.horizontal, opens ? 9 : 2)
+        .padding(.horizontal, opens ? KanifUI.Space.s : KanifUI.Space.xxs)
         .frame(height: 25)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(opens ? KanifUI.softColor : .clear))
         .contentShape(Rectangle())
@@ -1086,9 +1086,9 @@ struct DownloadSettings: View {
     var body: some View {
         VStack(spacing: 0) {
             SegmentTabs(tabs: Page.allCases, selection: page, title: \.title) { page = $0 }
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-                .padding(.bottom, 12)
+                .padding(.horizontal, KanifUI.Space.margin)
+                .padding(.top, KanifUI.Space.s)
+                .padding(.bottom, KanifUI.Space.m)
             SameHeightPages(pages: Page.allCases, showing: page) { page in
                 switch page {
                 case .videos: newVideos
@@ -1096,8 +1096,9 @@ struct DownloadSettings: View {
                 case .general: general
                 }
             }
-            DoneBar { ToolSettings.shared.showing = false }.padding(.top, 10)
         }
+        .padding(.bottom, KanifUI.Space.l)
+        .onExitCommand { ToolSettings.shared.showing = false }
         .task(id: onScreen) {
             guard onScreen else { return }
             ytDlpVersion = await BundledTools.ytDlpVersion()
@@ -1141,19 +1142,19 @@ struct DownloadSettings: View {
     }
 
     @ViewBuilder private var general: some View {
-        HStack(spacing: 12) {
-            Text("Save to").font(.system(size: 13))
+        HStack(spacing: KanifUI.Space.m) {
+            Text("Save to").font(.system(size: KanifUI.Size.body))
             Text((folder.path as NSString).abbreviatingWithTildeInPath)
-                .font(.system(size: 12))
+                .font(.system(size: KanifUI.Size.secondary))
                 .foregroundStyle(KanifUI.secondaryColor)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(folder.path)
-            Spacer(minLength: 4)
+            Spacer(minLength: KanifUI.Space.xs)
             Button("Choose…", action: chooseFolder).buttonStyle(KanifButtonStyle(prominent: false))
         }
-        .padding(.horizontal, KanifUI.margin)
-        .frame(height: 32)
+        .padding(.horizontal, KanifUI.Space.margin)
+        .frame(height: KanifUI.Space.row)
         SwitchRow("Whole playlist", detail: "When the link is part of one. Off: only its video.", isOn: $playlist)
         SettingRow("Keep the list") {
             ValuePicker("Keep the list", selection: $keepList, options: [true, false]) { $0 ? "Until I Clear It" : "Until the App Quits" }
@@ -1162,7 +1163,7 @@ struct DownloadSettings: View {
         SignInsSettings()
         RowDivider()
         SettingRow("yt-dlp \(ytDlpVersion)", detail: updateMessage) {
-            HStack(spacing: 8) {
+            HStack(spacing: KanifUI.Space.s) {
                 if updating { ProgressView().controlSize(.small) }
                 Button("Check for Updates") {
                     updating = true

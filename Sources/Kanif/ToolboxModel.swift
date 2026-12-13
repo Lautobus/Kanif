@@ -18,9 +18,19 @@ enum CaptureTarget: String, CaseIterable {
         switch self {
         case .area: "Area"
         case .window: "Window"
-        case .screen: "Entire screen"
+        case .screen: "Screen"
         }
     }
+}
+
+/// The order of the panel's tools.
+enum ToolOrder: String, CaseIterable {
+    /// The app's: the catalogue's order, in groups.
+    case standard
+    /// The one set with the arrows in Settings › Tools, without groups.
+    case custom
+
+    var title: String { self == .standard ? "Default" : "Custom" }
 }
 
 /// What becomes of it.
@@ -67,8 +77,17 @@ final class ToolboxModel: ObservableObject {
     }
     /// What happens once an area, a window or the screen is chosen, each on its own.
     @Published private(set) var afterSelecting: [CaptureTarget: AfterSelecting]
-    /// The tools further down the panel's list, by id: a scroll away, never gone.
-    @Published private(set) var secondaryIDs: Set<String>
+    /// The tools switched off in Settings › Tools, by id: not in the panel, and dropped files don't go to them.
+    @Published private(set) var disabledIDs: Set<String>
+    /// The panel's order: the app's, or the one set in Settings › Tools.
+    @Published private(set) var toolOrder: ToolOrder
+    /// Every tool in the Custom order, switched off or not, so one switched back on finds its place again.
+    @Published private(set) var customOrder: [String]
+    /// The panel shows Kanif's settings instead of the tools (the gear, ⌘,); the gear again or Esc brings them back.
+    @Published private(set) var showingSettings = false
+    @Published var settingsPage: SettingsPage = .general
+    /// Off while the panel opens: it shows the tools or the settings at once, without the swap.
+    @Published private(set) var swapAnimated = false
     /// Counts the panel's openings: nothing is highlighted as it opens, and the keyboard is its own.
     @Published private(set) var openings = 0
     /// Screen Recording allowed (refreshed when the panel or the settings open).
@@ -80,7 +99,16 @@ final class ToolboxModel: ObservableObject {
 
     let tools = ToolCatalog.all
     /// Set by AppDelegate.
+    /// Closes the panel quickly: a tool it launches is about to start (a capture must not see it).
     var closePanel: () -> Void = {}
+    /// Closes the panel as the user asked (Esc): the opening played backwards.
+    var dismissPanel: () -> Void = {}
+    /// Set by AppDelegate: opens the panel under the menu bar icon, on the settings if asked.
+    var showPanel: (_ settings: Bool) -> Void = { _ in }
+    /// Set by AppDelegate.
+    var panelShown: () -> Bool = { false }
+    /// Set by AppDelegate: while a folder is chosen in the settings, the panel stays open.
+    var keepPanelOpen: (Bool) -> Void = { _ in }
     /// Set by AppDelegate: only the menu bar app checks for updates.
     var updates: Updates?
     var setMenuBarTitle: (NSAttributedString?) -> Void = { _ in }
@@ -96,10 +124,10 @@ final class ToolboxModel: ObservableObject {
     private enum Keys {
         static let showClicks = "showClicks"
         static let menuBarDrop = "menuBarDrop"
-        static let secondaryTools = "secondaryTools"
+        static let disabledTools = "disabledTools"
+        static let toolOrder = "toolOrder"
+        static let customOrder = "customToolOrder"
         static func after(_ target: CaptureTarget) -> String { "afterSelecting.\(target.rawValue)" }
-        /// Kanif 2.5's hidden tools: read once (see ToolCatalog.secondary), never written again.
-        static let hiddenBefore = "hiddenTools"
     }
 
     init() {
@@ -109,39 +137,121 @@ final class ToolboxModel: ObservableObject {
         afterSelecting = Dictionary(uniqueKeysWithValues: CaptureTarget.allCases.map { target in
             (target, defaults.string(forKey: Keys.after(target)).flatMap(AfterSelecting.init(rawValue:)) ?? .ask)
         })
-        // Only ids of tools that still exist.
-        secondaryIDs = (defaults.stringArray(forKey: Keys.secondaryTools).map(Set.init)
-            ?? ToolCatalog.secondary(hiddenBefore: Set(defaults.stringArray(forKey: Keys.hiddenBefore) ?? [])))
-            .intersection(ToolCatalog.all.map(\.id))
+        disabledIDs = Set(defaults.stringArray(forKey: Keys.disabledTools) ?? [])
+        toolOrder = defaults.string(forKey: Keys.toolOrder).flatMap(ToolOrder.init(rawValue:)) ?? .standard
+        customOrder = defaults.stringArray(forKey: Keys.customOrder) ?? []
     }
 
     // MARK: Panel
 
-    func panelWillOpen() {
+    /// Each opening shows the tools, unless it was asked for the settings (⌘, from a Kanif window).
+    func panelWillOpen(settings: Bool = false) {
         banner = nil
         openings += 1
+        swapAnimated = false
+        showingSettings = settings
         refreshSettings()
         Task { hiddenFilesVisible = await SystemTools.hiddenFilesVisible() }
     }
 
-    /// The tools always visible, group by group (the groups that still have one).
-    var mainGroups: [[Tool]] {
-        ToolGroup.allCases
-            .map { group in tools.filter { $0.group == group && !secondaryIDs.contains($0.id) } }
-            .filter { !$0.isEmpty }
+    /// The panel has shown its first page: changes from now on are animated.
+    func panelDidOpen() { swapAnimated = true }
+
+    // MARK: Which tools, in which order (Settings › Tools)
+
+    /// The panel's list, part by part: in the Default order, the groups that still have a tool
+    /// switched on (a hairline between them); in the Custom order, one part without hairlines.
+    var panelSections: [[Tool]] {
+        switch toolOrder {
+        case .standard:
+            return ToolGroup.allCases
+                .map { group in tools.filter { $0.group == group && isEnabled($0) } }
+                .filter { !$0.isEmpty }
+        case .custom:
+            let shown = orderedTools.filter(isEnabled)
+            return shown.isEmpty ? [] : [shown]
+        }
     }
 
-    /// The ones further down, in the catalogue's order.
-    var moreTools: [Tool] { tools.filter { secondaryIDs.contains($0.id) } }
+    /// The whole list, from top to bottom, as the arrow keys go through it.
+    var panelTools: [Tool] { panelSections.flatMap { $0 } }
 
-    /// The whole list, from top to bottom.
-    var panelTools: [Tool] { mainGroups.flatMap { $0 } + moreTools }
+    /// Every tool, switched on or off, in the order the settings show: the app's, or the Custom one.
+    var orderedTools: [Tool] {
+        guard toolOrder == .custom else { return tools }
+        let known = customOrder.compactMap { id in tools.first { $0.id == id } }
+        return known + tools.filter { tool in !known.contains { $0.id == tool.id } }
+    }
 
-    func isSecondary(_ tool: Tool) -> Bool { secondaryIDs.contains(tool.id) }
+    /// The Custom order is Kanif's own: nothing to reset.
+    var customIsKanifOrder: Bool { orderedTools.map(\.id) == tools.map(\.id) }
 
-    func setSecondary(_ tool: Tool, _ secondary: Bool) {
-        if secondary { secondaryIDs.insert(tool.id) } else { secondaryIDs.remove(tool.id) }
-        UserDefaults.standard.set(secondaryIDs.sorted(), forKey: Keys.secondaryTools)
+    /// Back to Kanif's order in the Custom list. The switches stay as they are.
+    func resetCustomOrder() {
+        customOrder = []
+        UserDefaults.standard.removeObject(forKey: Keys.customOrder)
+    }
+
+    func isEnabled(_ tool: Tool) -> Bool { !disabledIDs.contains(tool.id) }
+
+    func isEnabled(id: String) -> Bool { !disabledIDs.contains(id) }
+
+    /// Switched off, a tool leaves the panel. Stay Awake stops first: nothing would be left to stop it.
+    func setEnabled(_ tool: Tool, _ on: Bool) {
+        if !on, tool.id == "awake", keepAwake { keepAwake = SystemTools.setKeepAwake(false) }
+        if on { disabledIDs.remove(tool.id) } else { disabledIDs.insert(tool.id) }
+        UserDefaults.standard.set(disabledIDs.sorted(), forKey: Keys.disabledTools)
+    }
+
+    func setToolOrder(_ order: ToolOrder) {
+        toolOrder = order
+        UserDefaults.standard.set(order.rawValue, forKey: Keys.toolOrder)
+    }
+
+    /// Where a tool can go in the Custom order.
+    enum Move: CaseIterable {
+        case top, up, down, bottom
+
+        var title: String {
+            switch self {
+            case .top: "Move to Top"
+            case .up: "Move Up"
+            case .down: "Move Down"
+            case .bottom: "Move to Bottom"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .top: "arrow.up.to.line"
+            case .up: "arrow.up"
+            case .down: "arrow.down"
+            case .bottom: "arrow.down.to.line"
+            }
+        }
+    }
+
+    /// Whether the move would change anything: nothing goes above the first or below the last.
+    func canMove(_ tool: Tool, _ move: Move) -> Bool {
+        guard let index = orderedTools.firstIndex(where: { $0.id == tool.id }) else { return false }
+        switch move {
+        case .top, .up: return index > 0
+        case .down, .bottom: return index < orderedTools.count - 1
+        }
+    }
+
+    func move(_ tool: Tool, _ move: Move) {
+        var ids = orderedTools.map(\.id)
+        guard canMove(tool, move), let index = ids.firstIndex(of: tool.id) else { return }
+        ids.remove(at: index)
+        switch move {
+        case .top: ids.insert(tool.id, at: 0)
+        case .up: ids.insert(tool.id, at: index - 1)
+        case .down: ids.insert(tool.id, at: index + 1)
+        case .bottom: ids.append(tool.id)
+        }
+        customOrder = ids
+        UserDefaults.standard.set(ids, forKey: Keys.customOrder)
     }
 
     func setAfterSelecting(_ target: CaptureTarget, _ after: AfterSelecting) {
@@ -217,9 +327,15 @@ final class ToolboxModel: ObservableObject {
 
     // MARK: Settings
 
+    /// The gear or ⌘,: the panel shows the settings, and opens for them if it was closed.
     func openSettings(_ page: SettingsPage = .general) {
-        closePanel()
-        SettingsWindow.shared.open(self, page)
+        settingsPage = page
+        if panelShown() { showingSettings = true } else { showPanel(true) }
+    }
+
+    /// The gear again, or Esc: back to the tools.
+    func closeSettings() {
+        showingSettings = false
     }
 
     func refreshSettings() {

@@ -9,15 +9,67 @@ enum KanifUI {
     /// Each window has its width; the height follows the content.
     enum Width {
         static let panel: CGFloat = 248
-        static let settings: CGFloat = 368
+        static let settings: CGFloat = 420
         static let download: CGFloat = 416
         static let convert: CGFloat = 402
-        static let color: CGFloat = 630
+        static let color: CGFloat = 720
         static let code: CGFloat = 370
         static let dock: CGFloat = 402
     }
 
-    static let margin: CGFloat = 16
+    // MARK: Measures (DESIGN.md, "Measures")
+    // Every screen takes its text sizes and spaces from here, and from nowhere else: change one
+    // and all of Kanif follows. They start from the panel's: 15 pt names, 34 pt rows, 21 pt margins.
+
+    /// Text sizes, by role. Weights stay with each text.
+    enum Size {
+        /// What is read first: a tool's name, a setting, a value, a field, a confirmation.
+        static let body: CGFloat = 15
+        /// What explains or completes it: the help under a setting, a status, a file's details.
+        /// Also the text of buttons, tabs and chips, and a title (semibold).
+        static let secondary: CGFloat = 13
+        /// The title of a section or of a field (medium).
+        static let caption: CGFloat = 12
+        /// Figures under the colour bands, counters, badges.
+        static let small: CGFloat = 11
+        /// One big value: a colour's code, the contrast specimen, a QR code's address.
+        static let display: CGFloat = 24
+    }
+
+    /// Pictograms drawn with text (SF Symbols), by role.
+    enum Glyph {
+        /// Chevrons and ticks inside a control.
+        static let tiny: CGFloat = 9
+        /// Beside secondary text: a folder, a close cross.
+        static let small: CGFloat = 13
+        /// An action of its own: copy, save, the eyedropper, the gear.
+        static let regular: CGFloat = 15
+        /// The panel's tools.
+        static let pictogram: CGFloat = 16
+        /// An empty zone's, above its text.
+        static let large: CGFloat = 34
+        /// The same, in a zone without a frame.
+        static let medium: CGFloat = 24
+    }
+
+    /// Spaces, on one scale.
+    enum Space {
+        /// Left and right of everything, in the panel and in every window.
+        static let margin: CGFloat = 21
+        /// A line of a list: the panel's tools, a setting, a colour's value.
+        static let row: CGFloat = 34
+        /// Between two lines of the panel, so their highlights don't touch.
+        static let rowGap: CGFloat = 1
+        static let xxs: CGFloat = 2
+        static let xs: CGFloat = 4
+        /// Also each side of a hairline between groups.
+        static let s: CGFloat = 8
+        static let m: CGFloat = 12
+        static let l: CGFloat = 16
+        static let xl: CGFloat = 24
+        /// Between the lines of a text that takes several.
+        static let line: CGFloat = 2
+    }
 
     /// The background of every window and of the panel.
     static let body = dynamic(light: hex(0xFFFFFF), dark: hex(0x303135))
@@ -53,6 +105,17 @@ enum KanifUI {
     static let fast = Animation.spring(duration: 0.08, bounce: 0)
     static let moderate = Animation.spring(duration: 0.16, bounce: 0)
     static let slow = Animation.spring(duration: 0.24, bounce: 0.12)
+    /// The panel taking its new size (tools ⇄ settings): soft, a little past the end, then settled.
+    static let panelSpring = (duration: 0.42, bounce: 0.25)
+    /// The panel closing: the opening backwards (the content and the frame back into the arrow),
+    /// quicker, ease-in. Under the 180 ms a capture waits after closing it: never in the picture.
+    static let panelClosing: TimeInterval = 0.15
+
+    /// A symbol's filled form when SF Symbols has one (gearshape → gearshape.fill): the sign that
+    /// what it opens is showing.
+    static func filled(_ symbol: String) -> String {
+        NSImage(systemSymbolName: symbol + ".fill", accessibilityDescription: nil) != nil ? symbol + ".fill" : symbol
+    }
 
     static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
         NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
@@ -106,8 +169,8 @@ struct HeadStrip<Content: View>: View {
             if !stage.empty {
                 VStack(spacing: 0) {
                     content
-                        .padding(.horizontal, KanifUI.margin)
-                        .padding(.vertical, 13)
+                        .padding(.horizontal, KanifUI.Space.margin)
+                        .padding(.vertical, KanifUI.Space.m)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if lineBelow { KanifUI.lineColor.frame(height: 1) }
                 }
@@ -130,22 +193,6 @@ struct BandStage: Equatable {
     var visible = true
 }
 
-/// The bottom of a settings page: the way back.
-struct DoneBar: View {
-    let action: () -> Void
-
-    var body: some View {
-        HStack {
-            Spacer()
-            Button("Done", action: action)
-                .buttonStyle(KanifButtonStyle(prominent: true, minWidth: 72))
-        }
-        .padding(.horizontal, KanifUI.margin)
-        .padding(.vertical, 11)
-        .overlay(alignment: .top) { KanifUI.lineColor.frame(height: 1) }
-    }
-}
-
 // MARK: - Controls
 
 /// A button: blue for what the window is for, a soft gray for the others. Pressing it darkens it.
@@ -159,10 +206,10 @@ struct KanifButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         configuration.label
-            .font(.system(size: 12, weight: .medium))
+            .font(.system(size: KanifUI.Size.secondary, weight: .medium))
             .lineLimit(1)
             .foregroundStyle(!enabled ? KanifUI.secondaryColor : prominent ? Color.white : KanifUI.inkColor)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, KanifUI.Space.m)
             .frame(minWidth: minWidth, minHeight: 26)
             .background(shape.fill(!enabled ? .clear : prominent ? KanifUI.blueColor : KanifUI.softColor))
             .overlay { if !enabled { shape.strokeBorder(KanifUI.lineColor, lineWidth: 1) } }
@@ -172,22 +219,27 @@ struct KanifButtonStyle: ButtonStyle {
     }
 }
 
-/// A small pictogram button: grayed until the pointer is on it.
+/// A small pictogram button: grayed until the pointer is on it. `selected`: what it opened is
+/// showing (the gear, on the settings): its filled form, Kanif's blue in light and dark alike,
+/// on a soft tile; a click closes it again.
 struct SymbolButton: View {
     let symbol: String
     let help: String
-    var size: CGFloat = 14
+    var size: CGFloat = KanifUI.Glyph.regular
+    var selected = false
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Image(systemName: selected ? KanifUI.filled(symbol) : symbol)
                 .font(.system(size: size, weight: .light))
-                .foregroundStyle(hovering ? KanifUI.inkColor : KanifUI.secondaryColor)
+                .foregroundStyle(selected ? KanifUI.blueColor : hovering ? KanifUI.inkColor : KanifUI.secondaryColor)
                 .frame(width: 24, height: 24)
+                .background { if selected { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(KanifUI.softColor) } }
                 .contentShape(Rectangle())
         }
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .buttonStyle(.plain)
         .help(help)
         .accessibilityLabel(help)
@@ -211,11 +263,11 @@ struct SegmentTabs<Tab: Hashable>: View {
                 let chosen = tab == selection
                 Button { select(tab) } label: {
                     Text(title(tab))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: KanifUI.Size.secondary, weight: .medium))
                         .lineLimit(1)
                         .foregroundStyle(chosen ? KanifUI.inkColor : KanifUI.secondaryColor)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 24)
+                        .frame(height: 28)
                         .background {
                             if chosen {
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -230,7 +282,7 @@ struct SegmentTabs<Tab: Hashable>: View {
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
-        .padding(2)
+        .padding(KanifUI.Space.xxs)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.softColor))
         .focusable()
         .focused($focused)
@@ -286,7 +338,7 @@ struct UnavailableValue: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(KanifUI.secondaryColor).lineLimit(1)
+        Text(text).font(.system(size: KanifUI.Size.body)).foregroundStyle(KanifUI.secondaryColor).lineLimit(1)
     }
 }
 
@@ -296,12 +348,12 @@ struct ValueLabel: View {
     var symbol = "chevron.up.chevron.down"
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(text).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
-            Image(systemName: symbol).font(.system(size: 9, weight: .regular))
+        HStack(spacing: KanifUI.Space.s) {
+            Text(text).font(.system(size: KanifUI.Size.body)).lineLimit(1).truncationMode(.middle)
+            Image(systemName: symbol).font(.system(size: KanifUI.Glyph.tiny, weight: .regular))
         }
         .foregroundStyle(KanifUI.accentColor)
-        .padding(.vertical, 5)
+        .padding(.vertical, KanifUI.Space.xs)
         .contentShape(Rectangle())
     }
 }
@@ -345,24 +397,25 @@ struct SettingRow<Control: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 12) {
-                Text(title).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: KanifUI.Space.m) {
+                Text(title).font(.system(size: KanifUI.Size.body)).fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(enabled ? KanifUI.inkColor : KanifUI.secondaryColor)
-                Spacer(minLength: 8)
+                Spacer(minLength: KanifUI.Space.s)
                 control
             }
-            .frame(minHeight: 26)
+            .frame(minHeight: KanifUI.Space.row)
             if let detail {
                 Text(detail)
-                    .font(.system(size: 12))
+                    .font(.system(size: KanifUI.Size.secondary))
+                    .lineSpacing(KanifUI.Space.line)
                     .foregroundStyle(KanifUI.secondaryColor)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.trailing, 24)
+                    .padding(.trailing, KanifUI.Space.xl)
+                    .padding(.bottom, KanifUI.Space.s)
             }
         }
-        .padding(.horizontal, KanifUI.margin)
-        .padding(.vertical, 3)
+        .padding(.horizontal, KanifUI.Space.margin)
     }
 }
 
@@ -392,10 +445,10 @@ struct SwitchRow: View {
 
 /// A hairline between groups, inside the margins.
 struct RowDivider: View {
-    var spacing: CGFloat = 8
+    var spacing: CGFloat = KanifUI.Space.s
 
     var body: some View {
-        KanifUI.lineColor.frame(height: 1).padding(.horizontal, KanifUI.margin).padding(.vertical, spacing)
+        KanifUI.lineColor.frame(height: 1).padding(.horizontal, KanifUI.Space.margin).padding(.vertical, spacing)
     }
 }
 
@@ -406,12 +459,12 @@ struct SettingSection: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(size: KanifUI.Size.caption, weight: .medium))
             .foregroundStyle(KanifUI.secondaryColor)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, KanifUI.margin)
-            .padding(.top, 4)
-            .padding(.bottom, 3)
+            .padding(.horizontal, KanifUI.Space.margin)
+            .padding(.top, KanifUI.Space.xs)
+            .padding(.bottom, KanifUI.Space.xxs)
     }
 }
 
@@ -458,7 +511,8 @@ struct PageSwap<ID: Hashable, Page: View>: View {
     /// The page on screen, which follows `showing` once the old page has faded out.
     @State private var onScreen: ID
     @State private var visible = true
-    @State private var heights: [ID: CGFloat] = [:]
+    /// Each page's size: the panel's pages differ in width too (the tools, the settings).
+    @State private var sizes: [ID: CGSize] = [:]
     /// Counts the changes asked for: the steps of a change overtaken by a newer one don't run.
     @State private var change = 0
 
@@ -491,7 +545,7 @@ struct PageSwap<ID: Hashable, Page: View>: View {
                     .disabled(!current)
                     .accessibilityHidden(!current)
                     .environment(\.pageOnScreen, current)
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { heights[id] = $0 }
+                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { sizes[id] = $0 }
             }
         }
         .clipped()
@@ -533,8 +587,9 @@ struct PageSwap<ID: Hashable, Page: View>: View {
     /// there, the next page fades in.
     private func resize(from old: ID, to new: ID, bandChanges: Bool) {
         let current = change
-        let heightChanges = abs((heights[new] ?? 0) - (heights[old] ?? 0)) >= 1 || bandChanges
-        guard let windowFit, heightChanges, !reduceMotion else {
+        let before = sizes[old] ?? .zero, after = sizes[new] ?? .zero
+        let sizeChanges = abs(after.height - before.height) >= 1 || abs(after.width - before.width) >= 1 || bandChanges
+        guard let windowFit, sizeChanges, !reduceMotion else {
             if bandChanges { band?.wrappedValue.empty = bandEmpty(new) }
             onScreen = new
             fadeIn()
@@ -638,7 +693,7 @@ extension EnvironmentValues {
         set { self[PageOnScreenKey.self] = newValue }
     }
 
-    /// The window (or the panel's popover) around the view, when it follows its content's height.
+    /// The window (or the menu bar panel) around the view, when it follows its content's size.
     var windowFit: WindowFit? {
         get { self[WindowFitKey.self] }
         set { self[WindowFitKey.self] = newValue }
@@ -648,20 +703,20 @@ extension EnvironmentValues {
 private struct PageOnScreenKey: EnvironmentKey { static let defaultValue = true }
 private struct WindowFitKey: EnvironmentKey { static let defaultValue: WindowFit? = nil }
 
-/// Keeps a window, or the panel's popover, as tall as its SwiftUI content. SwiftUI measures the
-/// content and AppKit resizes: at once, or, when a PageSwap asks, in a single native animation
-/// (the top edge stays put) whose real end starts the PageSwap's next step. Never step by step:
-/// the window and its content then move apart for a frame, which shows as small jumps.
+/// Keeps a window, or the menu bar panel, as big as its SwiftUI content. SwiftUI measures the
+/// content and AppKit resizes: at once, or, when a PageSwap asks, in one move whose real end starts
+/// the PageSwap's next step. A window: a single native animation, the top edge staying put, never
+/// step by step (the window and its content would move apart for a frame, which shows as small
+/// jumps). The panel (`MenuPanel`): its width and height in one spring, frame by frame, its
+/// content faded out meanwhile, its background drawn with the frame.
 ///
-/// The window has one owner, this. NSPopover is told its size at one moment only: just before it
-/// opens (`popoverWillOpen`), the panel laid out first, so it opens at the panel's size, the first
-/// time included. Told while it shows, it lays its content out again and shifts it sideways by its
-/// edge (13 pt) for a moment; while it shows, the window itself is moved instead.
+/// The window has one owner, this. The panel takes its size as it opens (`panelWillOpen`), laid
+/// out first, so it opens at its size, the first time included.
 @MainActor
 final class WindowFit: ObservableObject {
     private enum Host {
         case window(NSWindow)
-        case popover(NSPopover)
+        case panel(MenuPanel)
     }
 
     private var host: Host?
@@ -669,8 +724,8 @@ final class WindowFit: ObservableObject {
     private var size: CGSize?
     /// The content height an animation is taking the window to.
     private var heading: CGFloat?
-    /// The popover's edges and arrow around its content, measured once it shows.
-    private var popoverChrome: CGFloat?
+    /// The content size the panel's spring is taking it to.
+    private var panelHeading: CGSize?
     /// A PageSwap's request: the next change of height is animated over `duration`, then `done`.
     private var request: (duration: TimeInterval, done: () -> Void)?
     /// What runs once the window is at its height.
@@ -678,7 +733,6 @@ final class WindowFit: ObservableObject {
     /// Counts the moves: the end of one overtaken by a newer one is ignored.
     private var moves = 0
     private var scheduled = false
-    private var closing: NSObjectProtocol?
     /// True while the window moves to a new height: the content then lets the window be any
     /// height, pinned to its top. Fixed the rest of the time, so the window can't be resized by hand.
     @Published private(set) var flexible = false
@@ -686,20 +740,22 @@ final class WindowFit: ObservableObject {
     /// the top, so it never shifts while the window catches up with a change.
     @Published private(set) var ownsSize = false
 
-    func attach(_ popover: NSPopover) {
-        host = .popover(popover)
-        closing = NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification,
-                                                         object: popover, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.popoverClosed() }
-        }
+    func attach(_ panel: MenuPanel) { host = .panel(panel) }
+
+    /// Just before the panel opens: SwiftUI lays it out now (it reports its size on the spot, see
+    /// contentChanged), and the panel opens at that size.
+    func panelWillOpen() -> CGSize? {
+        guard case .panel(let panel) = host else { return nil }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return size
     }
 
-    /// Just before the popover opens: SwiftUI lays the panel out now (it reports its size on the
-    /// spot, see contentChanged), and NSPopover takes that size, so it opens at it.
-    func popoverWillOpen() {
-        guard case .popover(let popover) = host, !popover.isShown else { return }
-        popover.contentViewController?.view.layoutSubtreeIfNeeded()
-        if let size, popover.contentSize != size { popover.contentSize = size }
+    /// The panel has closed, perhaps mid-spring: a move under way ends now.
+    func panelClosed() {
+        if heading != nil {
+            moves += 1
+            arrived()
+        }
     }
 
     /// Follows the window once it is on screen, sized and placed as usual. A SwiftUI scene window
@@ -759,12 +815,11 @@ final class WindowFit: ObservableObject {
     private func apply() {
         guard let host, let size, size.height > 0 else { return }
         switch host {
-        case .popover(let popover):
-            // Closed: nothing to do, the size is given just before the next opening.
-            guard popover.isShown, let window = popover.contentViewController?.view.window else { return }
-            let chrome = popoverChrome ?? window.frame.height - popover.contentSize.height
-            popoverChrome = chrome
-            move(window, to: aligned(size.height, in: window), chrome: chrome)
+        case .panel(let panel):
+            // Closed: nothing to do, the size is taken as it opens.
+            guard panel.isOpen else { return }
+            // On whole points, as the panel lays itself out (see MenuPanel.frame).
+            resize(panel, to: CGSize(width: (size.width / 2).rounded() * 2, height: size.height.rounded(.up)))
         case .window(let window):
             // The title bar and toolbar stay as they are; the rest takes the content's height.
             move(window, to: aligned(size.height, in: window), chrome: window.frame.height - window.contentLayoutRect.height)
@@ -809,20 +864,34 @@ final class WindowFit: ObservableObject {
         }
     }
 
+    /// The panel to a new size, width and height together: in one spring if a PageSwap asked for
+    /// it, at once otherwise (which also stops a spring under way).
+    private func resize(_ panel: MenuPanel, to target: CGSize) {
+        let now = panelHeading ?? panel.contentSize
+        guard abs(target.width - now.width) >= 0.5 || abs(target.height - now.height) >= 0.5 else { return }
+        moves += 1
+        let move = moves
+        if let request {
+            self.request = nil
+            whenThere.append(request.done)
+            heading = target.height
+            panelHeading = target
+            panel.spring(to: target) { [weak self] in
+                if let self, self.moves == move { self.arrived() }
+            }
+        } else {
+            panel.resize(to: target)
+            arrived()
+        }
+    }
+
     private func arrived() {
         heading = nil
+        panelHeading = nil
         if request == nil { flexible = false }
         let done = whenThere
         whenThere = []
         done.forEach { $0() }
-    }
-
-    private func popoverClosed() {
-        popoverChrome = nil
-        if heading != nil {
-            moves += 1
-            arrived()
-        }
     }
 
     /// On the screen's pixels, as SwiftUI lays out: no half pixel left for SwiftUI to correct later.
@@ -901,7 +970,7 @@ struct JobList<Item: Identifiable, Row: View>: View {
         VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 if index > 0 { RowDivider(spacing: 0) }
-                row(item).padding(.horizontal, KanifUI.margin)
+                row(item).padding(.horizontal, KanifUI.Space.margin)
             }
         }
     }
@@ -924,15 +993,15 @@ struct JobRowView<Thumbnail: View, Action: View>: View {
     @ViewBuilder let action: Action
 
     var body: some View {
-        HStack(spacing: 13) {
+        HStack(spacing: KanifUI.Space.m) {
             thumbnail
                 .frame(width: thumbnailSize.width, height: thumbnailSize.height)
                 .background(KanifUI.softColor)
                 .opacity(dimmed ? 0.55 : 1)
                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: KanifUI.Space.xs) {
                 Text(title)
-                    .font(.system(size: 13, weight: titleWeight))
+                    .font(.system(size: KanifUI.Size.body, weight: titleWeight))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(title)
@@ -945,10 +1014,10 @@ struct JobRowView<Thumbnail: View, Action: View>: View {
     }
 
     @ViewBuilder private var statusLine: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: KanifUI.Space.s) {
             switch tone {
             case .done:
-                Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(KanifUI.accentColor)
+                Image(systemName: "checkmark").font(.system(size: KanifUI.Glyph.tiny, weight: .semibold)).foregroundStyle(KanifUI.accentColor)
                 Text(status).foregroundStyle(KanifUI.secondaryColor)
             case .failed:
                 // What went wrong is read whole: two lines if it takes them.
@@ -959,7 +1028,7 @@ struct JobRowView<Thumbnail: View, Action: View>: View {
                     // Rolling digits (Magic UI's number ticker, in SwiftUI).
                     Text("\(Int((progress * 100).rounded()))%")
                         .foregroundStyle(KanifUI.secondaryColor)
-                        .frame(minWidth: 32, alignment: .leading)
+                        .frame(minWidth: 36, alignment: .leading)
                         .contentTransition(.numericText(value: progress))
                         .animation(KanifUI.moderate, value: progress)
                     ProgressLine(value: progress)
@@ -971,7 +1040,7 @@ struct JobRowView<Thumbnail: View, Action: View>: View {
                 }
             }
         }
-        .font(.system(size: 12).monospacedDigit())
+        .font(.system(size: KanifUI.Size.secondary).monospacedDigit())
         .lineLimit(1)
         .truncationMode(.middle)
     }
@@ -1027,10 +1096,10 @@ struct FolderLine: View {
     var clear: () -> Void = {}
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: KanifUI.Space.m) {
             Button { if let folder { NSWorkspace.shared.open(folder) } } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "folder").font(.system(size: 13, weight: .light))
+                HStack(spacing: KanifUI.Space.s) {
+                    Image(systemName: "folder").font(.system(size: KanifUI.Glyph.small, weight: .light))
                     Text(text).lineLimit(1).truncationMode(.middle)
                 }
                 .contentShape(Rectangle())
@@ -1038,14 +1107,14 @@ struct FolderLine: View {
             .buttonStyle(.plain)
             .allowsHitTesting(folder != nil)
             .help(folder.map { "Show \($0.path) in the Finder" } ?? "")
-            Spacer(minLength: 8)
+            Spacer(minLength: KanifUI.Space.s)
             if let clearTitle {
                 Button(clearTitle, action: clear).buttonStyle(.plain)
             }
         }
-        .font(.system(size: 12, weight: .medium).monospacedDigit())
+        .font(.system(size: KanifUI.Size.secondary, weight: .medium).monospacedDigit())
         .foregroundStyle(KanifUI.secondaryColor)
-        .padding(.horizontal, KanifUI.margin)
+        .padding(.horizontal, KanifUI.Space.margin)
         .frame(height: 40)
         .overlay(alignment: .top) { KanifUI.lineColor.frame(height: 1) }
     }
@@ -1066,17 +1135,18 @@ struct DropZone<Extra: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        VStack(spacing: 8) {
+        VStack(spacing: KanifUI.Space.s) {
             Image(systemName: symbol)
-                .font(.system(size: framed ? 34 : 24, weight: .light))
+                .font(.system(size: framed ? KanifUI.Glyph.large : KanifUI.Glyph.medium, weight: .light))
                 .foregroundStyle(targeted ? KanifUI.accentColor : tint ?? KanifUI.secondaryColor)
-                .padding(.bottom, 6)
+                .padding(.bottom, KanifUI.Space.s)
             Text(title)
-                .font(.system(size: framed ? 15 : 13, weight: framed ? .semibold : .medium))
+                .font(.system(size: KanifUI.Size.body, weight: framed ? .semibold : .medium))
                 .foregroundStyle(framed ? KanifUI.inkColor : KanifUI.secondaryColor)
             if let message {
                 Text(message)
-                    .font(.system(size: 12))
+                    .font(.system(size: KanifUI.Size.secondary))
+                    .lineSpacing(KanifUI.Space.line)
                     .foregroundStyle(KanifUI.secondaryColor)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 280)
@@ -1152,16 +1222,31 @@ enum WindowSnapshot {
             KanifWindows.shared.show(window)
             return
         }
-        window.setFrameOrigin(NSPoint(x: -6000, y: -6000))
-        window.orderFrontRegardless()
+        offScreen(window)
         take({ window }, to: request.path, dark: request.dark)
+    }
+
+    /// Orders a window in for its picture without it ever showing on the user's screen. macOS
+    /// brings a titled window back onto the screen as it orders it in, wherever it was put: it is
+    /// made transparent first, then sent away, and stays transparent. The picture draws the views
+    /// themselves, which the transparency doesn't touch.
+    static func offScreen(_ window: NSWindow) {
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true // macOS may keep a corner of it on the screen
+        window.orderFrontRegardless()
+        window.setFrameOrigin(NSPoint(x: -6000, y: -6000))
     }
 
     /// Moves the window off screen, waits for it to settle, saves it, then quits.
     static func take(_ window: @escaping () -> NSWindow?, to path: String, dark: Bool) {
         if dark { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        // Transparent at once (a window SwiftUI opened by itself at launch included), then away.
+        window()?.alphaValue = 0
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            MainActor.assumeIsolated { window()?.setFrameOrigin(NSPoint(x: -6000, y: -6000)) }
+            MainActor.assumeIsolated {
+                window()?.alphaValue = 0
+                window()?.setFrameOrigin(NSPoint(x: -6000, y: -6000))
+            }
         }
         let arguments = DeveloperAids.arguments
         let delay = arguments.firstIndex(of: "--snapshot-delay").flatMap { $0 + 1 < arguments.count ? Double(arguments[$0 + 1]) : nil } ?? 1.6

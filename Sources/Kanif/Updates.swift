@@ -112,10 +112,10 @@ struct UpdatePill: View {
         Button(action: action) {
             Text("Update to \(version)")
                 .lineLimit(1)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: KanifUI.Size.small, weight: .semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
+                .padding(.horizontal, KanifUI.Space.s)
+                .padding(.vertical, KanifUI.Space.xxs)
                 .background(Capsule().fill(KanifUI.blueColor.opacity(hovering ? 0.85 : 1)))
                 .contentShape(Capsule())
         }

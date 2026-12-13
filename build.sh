@@ -152,10 +152,12 @@ rm -rf "$DEST"
 ditto "$STAGE" "$DEST"
 [[ -d "$OLD_DEST" ]] && rm -rf "$OLD_DEST" && echo "   Old copy removed from ~/Applications."
 if [[ "$OLD_ICONS" != "$(icons_fingerprint "$DEST")" ]]; then
-  # The Dock keeps its own copy of app icons: re-register the apps and restart it so it shows the new ones.
+  # The Dock keeps its own copy of app icons, in a cache it reads again as it restarts: re-register
+  # the apps, empty that cache (the Dock rebuilds it at once) and restart it so it shows the new ones.
   LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
   "$LSREGISTER" -f -R "$DEST" 2>/dev/null || true
   sleep 1 # let macOS take the new icons in before the Dock reads them again
+  rm -f "$(getconf DARWIN_USER_CACHE_DIR)com.apple.dock.iconcache"
   killall Dock 2>/dev/null || true
   echo "   Icons changed: Dock refreshed."
 fi

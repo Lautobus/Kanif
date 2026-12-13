@@ -12,16 +12,16 @@ Capture and record the screen, pick text and colors, download and convert video 
 
 ## Tools
 
-One click on the knife in the menu bar opens the list. The less used tools are further down: scroll. The settings say which ones are always visible.
+One click on the knife in the menu bar opens the list. Kanif is a toolbox to make your own: the gear, then Tools, switches each tool on or off, and sets their order, Kanif's or yours. The gear again brings the list back.
 
-**Copy, Save & Record**: choose what to take, then what to do with it: Copy (to the clipboard, without a file), Save… (macOS's thumbnail, to mark up or crop, then a file) or Record (a video, until you press Stop). In the settings, each one can go straight to the same result every time.
+**Capture**: choose what to take, then what to do with it: Copy (to the clipboard, without a file), Save… (macOS's thumbnail, to mark up or crop, then a file) or Record (a video, until you press Stop). In the settings, each one can go straight to the same result every time.
 
 | Tool | What it does |
 |---|---|
-| Select Area | Drag across an area, or click one corner then the other (the loupe helps you aim), and adjust it with the handles. |
-| Select Window | Click a window. Recorded, it has to stay in place. |
-| Entire Screen | The whole screen under the pointer. |
-| Scrolling Capture | Click a window where it scrolls: Kanif scrolls it to the end, makes one tall picture and puts it back where it was. Every 5 screens it asks whether to go on. Return stops there, Esc cancels. Further down the list. |
+| Capture Area | Drag across an area, or click one corner then the other (the loupe helps you aim), and adjust it with the handles. |
+| Capture Window | Click a window. Recorded, it has to stay in place. |
+| Capture Screen | The whole screen under the pointer. |
+| Scrolling Capture | Click a window where it scrolls: Kanif scrolls it to the end, makes one tall picture and puts it back where it was. Every 5 screens it asks whether to go on. Return stops there, Esc cancels. |
 
 **Pick**
 
@@ -49,8 +49,8 @@ One click on the knife in the menu bar opens the list. The less used tools are f
 | Tool | What it does |
 |---|---|
 | Stay Awake | Keeps the Mac and the display awake until you turn it off. |
-| Hidden Files | Shows or hides hidden files in the Finder. Further down the list. |
-| Sleep Display | Turns the display off right away. Further down the list. |
+| Hidden Files | Shows or hides hidden files in the Finder. |
+| Sleep Display | Turns the display off right away. |
 
 ## Install
 

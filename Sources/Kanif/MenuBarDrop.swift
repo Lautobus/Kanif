@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// Files and links dropped on the menu bar icon go to the tool that takes them, without opening
 /// anything: videos to Convert Video, images to Convert Image, links to Download Video. Each tool
 /// then works like after a drop on its Dock icon (progress on the icon, quits when done). A Kanif
-/// setting, off by default.
+/// setting, off by default. A tool switched off in Settings › Tools takes nothing.
 @MainActor
 final class MenuBarDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
     private let model: ToolboxModel
@@ -20,7 +20,7 @@ final class MenuBarDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
     }
 
     func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard model.menuBarDrop, !Self.routes(sender.draggingPasteboard).isEmpty else { return [] }
+        guard model.menuBarDrop, !routes(sender.draggingPasteboard).isEmpty else { return [] }
         button?.highlight(true)
         return .copy
     }
@@ -32,7 +32,7 @@ final class MenuBarDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
     func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         button?.highlight(false)
         guard model.menuBarDrop else { return false }
-        let routes = Self.routes(sender.draggingPasteboard)
+        let routes = routes(sender.draggingPasteboard)
         for route in routes {
             ToolApps.open(route.files, with: route.tool, from: model)
         }
@@ -43,7 +43,12 @@ final class MenuBarDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
         button?.highlight(false)
     }
 
-    /// Which tool gets what.
+    /// Which tool gets what: only the tools switched on, Convert Media for videos and images.
+    private func routes(_ pasteboard: NSPasteboard) -> [(tool: String, files: [URL])] {
+        let media = model.isEnabled(id: "convert-media"), download = model.isEnabled(id: "download-video")
+        return Self.routes(pasteboard).filter { $0.tool == "download-video" ? download : media }
+    }
+
     private static func routes(_ pasteboard: NSPasteboard) -> [(tool: String, files: [URL])] {
         var videos: [URL] = [], images: [URL] = [], linkFiles: [URL] = [], links: [String] = []
         let urls = pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []

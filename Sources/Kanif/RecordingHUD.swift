@@ -67,25 +67,25 @@ struct RecordingHUDView: View {
     private let blink = Timer.publish(every: 0.6, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: KanifUI.Space.s) {
             Circle()
                 .fill(Color(nsColor: KanifUI.record))
                 .frame(width: 10, height: 10)
                 .opacity(model.recordingStopping || dotVisible ? 1 : 0.25)
             Text(elapsed)
-                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .font(.system(size: KanifUI.Size.body, weight: .semibold).monospacedDigit())
                 .frame(minWidth: 44, alignment: .leading)
             Text(model.recordingStopping ? "Saving…" : "Recording")
-                .font(.system(size: 12))
+                .font(.system(size: KanifUI.Size.secondary))
                 .foregroundStyle(KanifUI.secondaryColor)
-            Spacer(minLength: 8)
+            Spacer(minLength: KanifUI.Space.s)
             Button("Stop") { _ = model.stopRecordingIfRunning() }
                 .buttonStyle(KanifButtonStyle(minWidth: 58))
                 .disabled(model.recordingStopping)
                 .help("Stop recording")
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 12)
+        // A plate, not a window: the same room at both ends, the Stop button's edge included.
+        .padding(.horizontal, KanifUI.Space.m)
         .frame(width: 252, height: 42)
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(KanifUI.bodyColor))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 0.5))

@@ -1231,12 +1231,12 @@ struct ScrollPreviewView: View {
     let height: CGFloat
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: KanifUI.Space.s) {
             HStack {
-                Text("Preview").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                Text("Preview").font(.system(size: KanifUI.Size.secondary, weight: .semibold)).foregroundStyle(.white)
                 Spacer()
                 Text(session.screens == 1 ? "1 screen" : "\(session.screens) screens")
-                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                    .font(.system(size: KanifUI.Size.small).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
             }
             VStack(spacing: 0) {
                 if session.preview.isEmpty, let first = session.previewFirst {
@@ -1248,8 +1248,8 @@ struct ScrollPreviewView: View {
             .frame(width: ScrollCapture.previewWidth, height: height - 40, alignment: .bottom)
             .clipped()
         }
-        .padding(10)
-        .frame(width: ScrollCapture.previewWidth + 20)
+        .padding(KanifUI.Space.s)
+        .frame(width: ScrollCapture.previewWidth + 2 * KanifUI.Space.s)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.13).opacity(0.94)))
         .padding(4)
     }
@@ -1259,10 +1259,10 @@ struct ScrollCaptureHUDView: View {
     @ObservedObject var session: ScrollCapture
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: KanifUI.Space.s) {
             Button { session.cancel() } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: KanifUI.Glyph.small, weight: .bold))
                     .foregroundStyle(.white.opacity(0.8))
                     .frame(width: 22, height: 22)
                     .background(Circle().fill(Color.white.opacity(0.12)))
@@ -1270,24 +1270,24 @@ struct ScrollCaptureHUDView: View {
             .buttonStyle(.plain)
             .help("Cancel (Esc)")
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: KanifUI.Space.xxs) {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: KanifUI.Size.secondary, weight: .semibold))
                     .foregroundStyle(session.warning != nil ? KanifColor.orange.color : .white)
                     .lineLimit(1)
                 Text(detail)
-                    .font(.system(size: 11).monospacedDigit())
+                    .font(.system(size: KanifUI.Size.small).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
             }
             .frame(width: 300, alignment: .leading)
 
-            HStack(spacing: 8) { buttons }
+            HStack(spacing: KanifUI.Space.s) { buttons }
                 .frame(width: 236, alignment: .trailing) // the same width in every state
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
+        .padding(.leading, KanifUI.Space.s)
+        .padding(.trailing, KanifUI.Space.xs)
+        .padding(.vertical, KanifUI.Space.xs)
         .background(
             Capsule()
                 .fill(Color(white: 0.13).opacity(0.94))
@@ -1336,14 +1336,14 @@ struct ScrollCaptureHUDView: View {
 
     private func button(_ title: String, symbol: String? = nil, primary: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: KanifUI.Space.xs) {
                 if let symbol { Image(systemName: symbol) }
                 Text(title)
             }
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: KanifUI.Size.secondary, weight: .semibold))
             .foregroundStyle(.white)
-            .padding(.horizontal, primary ? 12 : 10)
-            .padding(.vertical, 5)
+            .padding(.horizontal, primary ? KanifUI.Space.m : KanifUI.Space.s)
+            .padding(.vertical, KanifUI.Space.xs)
             .background(Capsule().fill(primary ? KanifUI.blueColor : Color.white.opacity(0.14)))
         }
         .buttonStyle(.plain)

@@ -7,40 +7,57 @@ import SwiftUI
 struct ColorPickerView: View {
     @ObservedObject var model: ColorWindow
 
+    /// Inside the margins.
+    static let inner = KanifUI.Width.color - 2 * KanifUI.Space.margin
+    /// The swap button between the two colours.
+    static let swapWidth: CGFloat = 54
+    /// Each colour, and the values under the first one.
+    static let column = (inner - swapWidth) / 2
+
     var body: some View {
+        // The gear (or ⌘,) swaps the picker for its settings, in the window, as in every tool.
+        SettingsSwap(showing: model.showingSettings) {
+            ColorSettings(model: model)
+        } content: {
+            picker
+        }
+        .frame(width: KanifUI.Width.color)
+        .kanifInk()
+    }
+
+    private var picker: some View {
         VStack(spacing: 0) {
             KanifUI.lineColor.frame(height: 1)
             HStack(spacing: 0) {
                 ColorTile(name: "Foreground", color: model.color, model: model,
                           set: { model.type($0) }, pick: { model.pickFromMenu(nil) })
-                SymbolButton(symbol: "arrow.left.arrow.right", help: "Swap the two colors", size: 16) { model.swap() }
-                    .frame(width: 54)
+                SymbolButton(symbol: "arrow.left.arrow.right", help: "Swap the two colors", size: KanifUI.Glyph.regular) { model.swap() }
+                    .frame(width: Self.swapWidth)
                 ColorTile(name: "Background", color: model.background, model: model,
                           set: { model.setBackground($0) }, pick: { Task { await model.pickBackground() } },
                           choices: true)
             }
-            .padding(.horizontal, KanifUI.margin)
-            .padding(.top, 15)
+            .padding(.horizontal, KanifUI.Space.margin)
+            .padding(.top, KanifUI.Space.l)
 
-            HStack(alignment: .top, spacing: 21) {
-                Values(model: model).frame(width: 272)
-                KanifUI.lineColor.frame(width: 1, height: 210)
+            HStack(alignment: .top, spacing: KanifUI.Space.xl) {
+                Values(model: model).frame(width: Self.column)
+                // As tall as the values beside it.
+                KanifUI.lineColor.frame(width: 1).frame(maxHeight: .infinity)
                 Contrast(model: model).frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, KanifUI.margin)
-            .padding(.top, 17)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, KanifUI.Space.margin)
+            .padding(.top, KanifUI.Space.l)
 
-            RowDivider(spacing: 0).padding(.top, 8)
+            RowDivider(spacing: 0).padding(.top, KanifUI.Space.s)
             VariantsBar(model: model)
-                .padding(.horizontal, KanifUI.margin)
-                .padding(.top, 10)
-                .padding(.bottom, 16)
+                .padding(.horizontal, KanifUI.Space.margin)
+                .padding(.top, KanifUI.Space.s)
+                .padding(.bottom, KanifUI.Space.l)
         }
-        .frame(width: KanifUI.Width.color)
         // A click beside a field ends the typing.
         .background(Color.clear.contentShape(Rectangle()).onTapGesture { NSApp.keyWindow?.makeFirstResponder(nil) })
-        .kanifInk()
-        .sheet(isPresented: $model.showingSettings) { ColorSettings(model: model) }
     }
 }
 
@@ -69,22 +86,22 @@ private struct ColorTile: View {
                             ForEach(model.history, id: \.self) { choice($0, model.hex($0)) }
                         }
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: KanifUI.Space.xs) {
                             Text(name)
-                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                            Image(systemName: "chevron.down").font(.system(size: KanifUI.Glyph.tiny, weight: .semibold))
                         }
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: KanifUI.Size.caption, weight: .medium))
                         .foregroundStyle(ink)
                         .contentShape(Rectangle())
                     }
                     .kanifMenu()
                     .help("White, black, or a color picked before")
                 } else {
-                    Text(name).font(.system(size: 12, weight: .medium))
+                    Text(name).font(.system(size: KanifUI.Size.caption, weight: .medium))
                 }
                 Spacer()
                 Button(action: pick) {
-                    Image(systemName: "eyedropper").font(.system(size: 15, weight: .light))
+                    Image(systemName: "eyedropper").font(.system(size: KanifUI.Glyph.regular, weight: .light))
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
@@ -98,10 +115,10 @@ private struct ColorTile: View {
             HexField(name: name, color: color, text: model.hex(color), set: set)
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 15)
-        .padding(.top, 8)
-        .padding(.bottom, 16)
-        .frame(width: 272, height: 96)
+        .padding(.horizontal, KanifUI.Space.l)
+        .padding(.top, KanifUI.Space.s)
+        .padding(.bottom, KanifUI.Space.l)
+        .frame(width: ColorPickerView.column, height: 96)
         .background(shape.fill(color.color))
         .overlay(shape.strokeBorder(KanifUI.lineColor, lineWidth: 1))
         .animation(KanifUI.slow, value: color)
@@ -140,7 +157,7 @@ private struct HexField: View {
         TextField(name, text: $typed)
             .textFieldStyle(.plain)
             .labelsHidden()
-            .font(.system(size: 24, weight: .semibold).monospacedDigit())
+            .font(.system(size: KanifUI.Size.display, weight: .semibold).monospacedDigit())
             .focused($focused)
             .onSubmit { focused = false }
             .onChange(of: focused) { _, now in if !now { commit() } }
@@ -163,14 +180,14 @@ private struct Values: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Values").fontWeight(.semibold)
+                Text("Values").fontWeight(.medium)
                 Spacer()
                 Text("sRGB").fontWeight(.medium)
             }
-            .font(.system(size: 11))
+            .font(.system(size: KanifUI.Size.caption))
             .foregroundStyle(KanifUI.secondaryColor)
             .frame(height: 22)
-            .padding(.bottom, 3)
+            .padding(.bottom, KanifUI.Space.xxs)
             ForEach(ColorNotation.allCases) { ValueRow(notation: $0, model: model) }
         }
     }
@@ -187,22 +204,22 @@ private struct ValueRow: View {
         Button { model.copy(notation) } label: {
             HStack(spacing: 0) {
                 Text(notation.title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: KanifUI.Size.caption, weight: .medium))
                     .foregroundStyle(KanifUI.secondaryColor)
-                    .frame(width: 70, alignment: .leading)
+                    .frame(width: 56, alignment: .leading)
                 ZStack(alignment: .leading) {
                     Text(model.text(notation, model.color)).monospacedDigit().opacity(copied ? 0 : 1)
                     Text("Copied").foregroundStyle(KanifUI.accentColor).opacity(copied ? 1 : 0)
                 }
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: KanifUI.Size.body, weight: .medium))
                 .lineLimit(1)
-                Spacer(minLength: 8)
+                Spacer(minLength: KanifUI.Space.s)
                 Image(systemName: copied ? "checkmark" : "square.on.square")
-                    .font(.system(size: 12, weight: copied ? .semibold : .light))
+                    .font(.system(size: KanifUI.Glyph.small, weight: copied ? .semibold : .light))
                     .foregroundStyle(copied ? KanifUI.accentColor : hovering ? KanifUI.inkColor : KanifUI.secondaryColor)
                     .frame(width: 18)
             }
-            .frame(height: 31) // room to read one line from the next
+            .frame(height: KanifUI.Space.row) // room to read one line from the next
             .padding(.horizontal, 6)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? KanifUI.softColor : .clear))
             .contentShape(Rectangle())
@@ -227,55 +244,55 @@ private struct Contrast: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         VStack(spacing: 0) {
             HStack {
-                Text("Contrast").font(.system(size: 11, weight: .semibold)).foregroundStyle(KanifUI.secondaryColor)
+                Text("Contrast").font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
                 Spacer()
                 Text(String(format: "%.2f:1", ratio))
-                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                    .font(.system(size: KanifUI.Size.body, weight: .semibold).monospacedDigit())
                     .contentTransition(.numericText(value: ratio))
                     .animation(KanifUI.moderate, value: ratio)
             }
             .frame(height: 22)
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: KanifUI.Space.xs) {
                 TextField("Sample", text: $model.specimen, prompt: Text(""))
                     .textFieldStyle(.plain)
                     .overlay(alignment: .leading) {
                         if model.specimen.isEmpty { Text("Type your own text").allowsHitTesting(false) } // in the color tried
                     }
                     .labelsHidden()
-                    .font(.system(size: 23, weight: .semibold))
+                    .font(.system(size: KanifUI.Size.display, weight: .semibold))
                     .help("Type your own text")
-                Text("jumps over the lazy dog").font(.system(size: 13))
+                Text("jumps over the lazy dog").font(.system(size: KanifUI.Size.body))
             }
             .foregroundStyle(model.color.color)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, KanifUI.Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 108)
             .background(shape.fill(model.background.color))
             .overlay(shape.strokeBorder(KanifUI.lineColor, lineWidth: 1))
-            .padding(.top, 2)
-            .padding(.bottom, 9)
+            .padding(.top, KanifUI.Space.xxs)
+            .padding(.bottom, KanifUI.Space.s)
             grade("Normal text", "Under 24 px, or 19 px bold", aa: ratio >= 4.5, aaa: ratio >= 7)
             grade("Large text", "From 24 px, or 19 px bold", aa: ratio >= 3, aaa: ratio >= 4.5)
         }
     }
 
     private func grade(_ title: String, _ help: String, aa: Bool, aaa: Bool) -> some View {
-        HStack(spacing: 20) {
-            Text(title).font(.system(size: 13))
+        HStack(spacing: KanifUI.Space.xl) {
+            Text(title).font(.system(size: KanifUI.Size.body))
             Spacer(minLength: 0)
             result("AA", aa)
             result("AAA", aaa)
         }
-        .frame(height: 31)
+        .frame(height: KanifUI.Space.row)
         .help(help)
     }
 
     private func result(_ level: String, _ passes: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: KanifUI.Space.s) {
             Text(level)
             Text(passes ? "Pass" : "Fail").foregroundStyle(passes ? KanifUI.inkColor : KanifUI.errorColor)
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(.system(size: KanifUI.Size.secondary, weight: .medium))
     }
 }
 
@@ -285,16 +302,16 @@ private struct VariantsBar: View {
     @ObservedObject var model: ColorWindow
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 20) {
+        VStack(spacing: KanifUI.Space.s) {
+            HStack(spacing: KanifUI.Space.xl) {
                 ForEach(ColorWindow.Variants.allCases, id: \.self) { variants in
                     let chosen = model.variants == variants
                     Button { model.variants = variants } label: {
                         Text(variants.title)
-                            .font(.system(size: 13, weight: .semibold)).hidden()
+                            .font(.system(size: KanifUI.Size.secondary, weight: .semibold)).hidden()
                             .overlay {
                                 Text(variants.title)
-                                    .font(.system(size: 13, weight: chosen ? .semibold : .medium))
+                                    .font(.system(size: KanifUI.Size.secondary, weight: chosen ? .semibold : .medium))
                                     .foregroundStyle(chosen ? KanifUI.accentColor : KanifUI.secondaryColor)
                             }
                             .contentShape(Rectangle())
@@ -331,7 +348,7 @@ private struct VariantsBar: View {
     private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .medium))
+            .font(.system(size: KanifUI.Size.secondary, weight: .medium))
             .foregroundStyle(KanifUI.accentColor)
     }
 
@@ -366,7 +383,7 @@ private struct VariantsBar: View {
             ("Triadic", [c, c.rotated(by: 120), c.rotated(by: 240)]),
             ("Square", [c, c.rotated(by: 90), c.rotated(by: 180), c.rotated(by: 270)]),
         ]
-        return HStack(spacing: 10) { // the five of them, the same width: the longest name fits
+        return HStack(spacing: KanifUI.Space.s) { // the five of them, the same width: the longest name fits
             ForEach(sets, id: \.0) { Strip(title: $0, colors: $1, model: model) }
         }
         .help(c.hsb.s < 0.03 ? "A gray has no hue, so its harmonies are the same gray." : "")
@@ -375,16 +392,17 @@ private struct VariantsBar: View {
     @ViewBuilder private var history: some View {
         if model.history.isEmpty {
             Text("The colors you pick show up here, kept between launches.")
-                .font(.system(size: 12))
+                .font(.system(size: KanifUI.Size.secondary))
+                .lineSpacing(KanifUI.Space.line)
                 .foregroundStyle(KanifUI.secondaryColor)
                 .frame(maxWidth: .infinity, minHeight: 43)
         } else {
             ScrollView(.horizontal) {
                 // Colors that have nothing to do with each other: apart, ten across the width.
-                HStack(spacing: 8) {
+                HStack(spacing: KanifUI.Space.s) {
                     ForEach(model.history, id: \.self) { color in
                         Chip(color: color, id: "history.\(color.hex)", name: model.hex(color), isHistory: true, model: model)
-                            .frame(width: (598 - 9 * 8) / 10)
+                            .frame(width: (ColorPickerView.inner - 9 * KanifUI.Space.s) / 10)
                     }
                 }
             }
@@ -424,9 +442,9 @@ private struct Strip: View {
     @ObservedObject var model: ColorWindow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: KanifUI.Space.xs) {
             Band(colors: colors, ids: colors.indices.map { "\(title).\($0)" }, model: model)
-            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Text(title).font(.system(size: KanifUI.Size.small, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -453,20 +471,20 @@ private struct Chip: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: leading ? 6 : 0, bottomLeadingRadius: leading ? 6 : 0,
                                            bottomTrailingRadius: trailing ? 6 : 0, topTrailingRadius: trailing ? 6 : 0, style: .continuous)
         Button { isHistory ? model.use(color) : model.sample(color, id: id) } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: KanifUI.Space.xs) {
                 shape.fill(color.color)
                     .overlay { if isHistory { shape.strokeBorder(KanifUI.lineColor, lineWidth: 1) } }
                     .overlay {
                         if current || copied {
                             Image(systemName: "checkmark")
-                                .font(.system(size: 14, weight: .regular))
+                                .font(.system(size: KanifUI.Glyph.small, weight: .regular))
                                 .foregroundStyle(color.prefersDarkText ? Color.black.opacity(0.75) : Color.white)
                         }
                     }
                     .frame(height: Self.height)
                 if let name {
                     Text(copied ? "Copied" : hovering ? model.hex(color) : name)
-                        .font(.system(size: 11).monospacedDigit())
+                        .font(.system(size: KanifUI.Size.small).monospacedDigit())
                         .foregroundStyle(copied ? KanifUI.accentColor : current || hovering ? KanifUI.inkColor : KanifUI.secondaryColor)
                         .lineLimit(1)
                         .fixedSize()
@@ -497,18 +515,13 @@ private struct Chip: View {
 
 // MARK: - Settings
 
-/// Over the window (the gear or ⌘,).
+/// In the place of the picker (the gear or ⌘,; the gear again or Esc to go back).
 private struct ColorSettings: View {
     @ObservedObject var model: ColorWindow
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Color Picker Settings")
-                .font(.system(size: 13, weight: .semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, KanifUI.margin)
-                .frame(height: 42)
-            KanifUI.lineColor.frame(height: 1).padding(.bottom, 10)
+            KanifUI.lineColor.frame(height: 1).padding(.bottom, KanifUI.Space.s)
             SettingRow("Copy format") {
                 ValuePicker("Copy format", selection: $model.preferred, options: ColorNotation.allCases, title: \.title)
             }
@@ -522,11 +535,8 @@ private struct ColorSettings: View {
             SettingRow("History limit") {
                 ValuePicker("History limit", selection: $model.historyLimit, options: ColorWindow.historyLimits) { "\($0) colors" }
             }
-            DoneBar { model.showingSettings = false }.padding(.top, 10)
         }
-        .frame(width: 364)
-        .background(KanifUI.bodyColor)
-        .kanifInk()
+        .padding(.bottom, KanifUI.Space.l)
         .onExitCommand { model.showingSettings = false }
     }
 }

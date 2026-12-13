@@ -64,30 +64,30 @@ private struct ToastView: View {
     /// half a point less would send the last word to a second line. Only a message longer than a
     /// confirmation (an error in macOS's words) takes several.
     @ViewBuilder private var message: some View {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        let line = Text(text).font(.system(size: 13, weight: .medium).monospacedDigit())
+        let font = NSFont.monospacedDigitSystemFont(ofSize: KanifUI.Size.body, weight: .medium)
+        let line = Text(text).font(.system(size: KanifUI.Size.body, weight: .medium).monospacedDigit())
         if (text as NSString).size(withAttributes: [.font: font]).width <= Self.widest {
             line.lineLimit(1).fixedSize()
         } else {
-            line.frame(width: Self.widest, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            line.lineSpacing(KanifUI.Space.line).frame(width: Self.widest, alignment: .leading).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: KanifUI.Space.s) {
             if let swatch {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(swatch)
                     .frame(width: 16, height: 16)
                     .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 1))
             } else {
-                Image(systemName: symbol).font(.system(size: 15, weight: .light)).foregroundStyle(KanifUI.accentColor)
+                Image(systemName: symbol).font(.system(size: KanifUI.Glyph.regular, weight: .light)).foregroundStyle(KanifUI.accentColor)
                     .frame(width: 19)
             }
             message
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, KanifUI.Space.margin)
+        .padding(.vertical, KanifUI.Space.m)
         .frame(minHeight: 42)
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(KanifUI.bodyColor))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 0.5))

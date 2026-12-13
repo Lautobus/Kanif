@@ -1,0 +1,400 @@
+import AppKit
+import QuartzCore
+
+/// The panel under the menu bar icon, drawn by Kanif rather than by an NSPopover, so that Kanif
+/// moves it itself, always in the same way: its frame changes size on a spring, soft and slightly
+/// elastic (`KanifUI.panelSpring`), the arrow staying on the icon, while its content is faded out.
+/// From the tools to the wider settings and back; and as it opens, born at its arrow (`seed`),
+/// the content fading in as the frame nears its size. Closed by the user (a click elsewhere or on
+/// the icon, Esc), exactly the opening played backwards; closed by a tool it launches, quicker
+/// (`KanifUI.panelClosing`), so that the capture can start: the content fades out as the frame
+/// goes back into the arrow. An NSPopover
+/// takes a new size at once, and moved by hand its arrow stays where it was.
+///
+/// It does what the popover did: it hangs from the menu bar, its arrow on the icon (along the
+/// screen's edge when the icon is too close to it), closes on a click anywhere else, when another
+/// app or window comes forward, on the icon or with Esc; it has the keyboard. Its background,
+/// corners and arrow are drawn in AppKit (`MenuPanelFrame`) with the window's frame, the only
+/// background, its edge left to macOS's shadow (a line of its own drew a second outline), so that nothing lags behind the frame; the SwiftUI content sits under the arrow,
+/// clipped to the corners, without a background of its own. Its appearance is the app's, so Kanif's
+/// theme (macOS's unless chosen), followed live; never the menu bar's own, which turns dark over a
+/// dark wallpaper whatever macOS's mode.
+@MainActor
+final class MenuPanel: NSPanel {
+    static let arrowHeight: CGFloat = 9
+    /// How far the tip goes into the menu bar's bottom line: it meets the bar, no sliver between.
+    static let intoMenuBar: CGFloat = 1
+    static let arrowWidth: CGFloat = 22
+    static let radius: CGFloat = 10
+    /// From the screen's edge, when the icon is close to it.
+    static let screenMargin: CGFloat = 8
+    /// Where the panel is born as it opens and where it goes back as it closes: its arrow on a
+    /// sliver of body.
+    static let seed = CGSize(width: arrowWidth + 2 * radius, height: 2 * radius)
+
+    /// The menu bar icon, in screen coordinates.
+    var anchor: NSRect = .zero
+    /// Its screen without the menu bar and the Dock: the panel hangs from its top.
+    var screenArea: NSRect = .zero
+    /// The content's size, under the arrow, as it is now (mid-move included).
+    private(set) var contentSize: CGSize = .zero
+    /// Keeps the panel open while something of Kanif has to take the focus (a folder chooser).
+    var staysOpen = false
+    /// A click anywhere else on the screen closes it (off in the tests, which the user's own clicks
+    /// would close).
+    var closesOnClicksElsewhere = true
+    /// Called once the panel is closed and gone.
+    var didClose: () -> Void = {}
+
+    private let frameView = MenuPanelFrame()
+    private let content: NSView
+    private var motion: PanelMove?
+    private var displayLink: CADisplayLink?
+    private var clicksElsewhere: Any?
+    private var closing = false
+
+    init(content: NSView) {
+        self.content = content
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 248, height: 300), styleMask: [.borderless],
+                   backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        level = .popUpMenu
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        animationBehavior = .none
+        isMovable = false
+        contentView = frameView
+        content.wantsLayer = true
+        content.layer?.cornerRadius = Self.radius
+        content.layer?.cornerCurve = .continuous
+        content.layer?.masksToBounds = true
+        frameView.addSubview(content)
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    // MARK: Where it goes
+
+    /// Where the panel goes for a content size: its frame, and its arrow's height.
+    ///
+    /// The arrow's tip just into the menu bar's bottom line (`intoMenuBar`), whatever the bar's
+    /// height (on a Mac with a notch it is 38 pt for 22 pt icons), and the body an arrow lower.
+    /// Never a tip deep in the bar, where its colour hides it, nor just short of the line: the
+    /// eye then carries the arrow on across it and sees a second, ghost tip in the bar. With the
+    /// menu bar hidden, the tip is at the icon.
+    ///
+    /// Centred on the icon, kept on screen, on whole points. Mid-move, its width goes two points
+    /// at a time and each edge one point, both alike: no edge falls between two points, which
+    /// macOS would round one way then the other, and which shimmers from one frame to the next.
+    static func placement(for size: CGSize, under anchor: NSRect, in area: NSRect) -> (frame: NSRect, arrow: CGFloat) {
+        let width = (size.width / 2).rounded() * 2
+        let tip = (min(anchor.minY, area.maxY) + intoMenuBar).rounded()
+        let arrow = arrowHeight, bodyTop = tip - arrow
+        let height = size.height.rounded(.up) + arrow
+        var x = (anchor.midX - width / 2).rounded()
+        x = min(max(x, (area.minX + screenMargin).rounded()), (area.maxX - screenMargin - width).rounded())
+        return (NSRect(x: x, y: bodyTop + arrow - height, width: width, height: height), arrow)
+    }
+
+    /// Where the arrow's tip is, from the panel's left edge: on the icon, clear of the corners.
+    static func arrowX(for frame: NSRect, under anchor: NSRect) -> CGFloat {
+        let inset = radius + arrowWidth / 2
+        return min(max(anchor.midX - frame.minX, inset), frame.width - inset)
+    }
+
+    // MARK: Moving
+
+    /// Takes `size` at once, stopping a move under way.
+    func resize(to size: CGSize) {
+        settleContent()
+        motion = nil
+        layOut(size)
+    }
+
+    /// Takes `size` on the panel's spring; `done` runs once it has settled.
+    func spring(to size: CGSize, done: @escaping () -> Void) {
+        let s = KanifUI.panelSpring
+        move(to: size, along: .spring(duration: s.duration, bounce: s.bounce), near: nil, done: done)
+    }
+
+    /// For the tests: the panel's frame is moving.
+    var isMoving: Bool { motion != nil }
+
+    private func move(to size: CGSize, along curve: PanelMove.Curve, near: (() -> Void)?, done: @escaping () -> Void) {
+        settleContent()
+        motion = PanelMove(from: contentSize, to: size, start: CACurrentMediaTime(), curve: curve, near: near, done: done)
+        if displayLink == nil {
+            // Paced by the icon's screen, frame by frame.
+            displayLink = (screen ?? NSScreen.main)?.displayLink(target: self, selector: #selector(step(_:)))
+            displayLink?.add(to: .main, forMode: .common)
+        }
+        // No screen to pace it: straight to the end.
+        if displayLink == nil, let motion {
+            self.motion = nil
+            layOut(size)
+            motion.near?()
+            motion.done()
+        }
+    }
+
+    /// A move cut short before its content had faded in: it shows now.
+    private func settleContent() {
+        if let near = motion?.near {
+            motion?.near = nil
+            near()
+        }
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        guard let move = motion else {
+            link.invalidate()
+            displayLink = nil
+            return
+        }
+        let elapsed = CACurrentMediaTime() - move.start
+        let (p, finished) = move.curve.progress(at: elapsed)
+        layOut(finished ? move.to : CGSize(width: move.from.width + (move.to.width - move.from.width) * p,
+                                           height: move.from.height + (move.to.height - move.from.height) * p))
+        if p >= 0.9 { settleContent() }
+        // What a move does at its own moments (the reversed opening's fades).
+        while let cue = motion?.cues.first, elapsed >= cue.time {
+            motion?.cues.removeFirst()
+            cue.run()
+        }
+        if finished {
+            motion = nil
+            link.invalidate()
+            displayLink = nil
+            move.done()
+        }
+    }
+
+    private func layOut(_ size: CGSize) {
+        let (frame, arrow) = Self.placement(for: size, under: anchor, in: screenArea)
+        contentSize = CGSize(width: frame.width, height: frame.height - arrow)
+        setFrame(frame, display: true)
+        content.frame = NSRect(x: 0, y: 0, width: frame.width, height: frame.height - arrow)
+        frameView.arrowHeight = arrow
+        frameView.arrowX = Self.arrowX(for: frame, under: anchor)
+        invalidateShadow()
+    }
+
+    // MARK: Opening and closing
+
+    /// Born at its arrow, the frame grows to `size` on the panel's spring, and the content fades
+    /// in as it nears it, as between the tools and the settings. With Reduce Motion, a fade only.
+    func open(size: CGSize) {
+        closing = false
+        motion = nil
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        content.alphaValue = still ? 1 : 0
+        layOut(still ? size : Self.seed)
+        alphaValue = 0
+        makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = still ? 0.12 : 0.06
+            animator().alphaValue = 1
+        }
+        if !still {
+            let s = KanifUI.panelSpring
+            move(to: size, along: .spring(duration: s.duration, bounce: s.bounce), near: { [weak self] in
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = PageSwapTiming.fadeIn
+                    self?.content.animator().alphaValue = 1
+                }
+            }, done: {})
+        }
+        // A click in another app or on the desktop: the panel goes, as a popover would.
+        guard closesOnClicksElsewhere else { return }
+        clicksElsewhere = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dismiss() }
+        }
+    }
+
+    /// Closed by the user: the opening played backwards. The frame takes the spring in reverse
+    /// (a breath outward, then back into the arrow faster and faster), the content fading out at
+    /// the very moment it faded in, the panel itself at the end as it appeared. `quickly`: closed by
+    /// a tool it launches; the content and the panel fade out as the frame goes back into the arrow,
+    /// ease-in, gone before a capture is taken.
+    func dismiss(quickly: Bool = false) {
+        guard isVisible, !closing else { return }
+        closing = true
+        if let clicksElsewhere { NSEvent.removeMonitor(clicksElsewhere) }
+        clicksElsewhere = nil
+        let finish = { [weak self] in
+            guard let self, self.closing else { return }
+            self.orderOut(nil)
+            self.closing = false
+            self.motion = nil
+            self.content.alphaValue = 1
+            self.didClose()
+        }
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard !quickly, !still else {
+            let duration = KanifUI.panelClosing
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                animator().alphaValue = 0
+                content.animator().alphaValue = 0
+            }
+            if still {
+                DispatchQueue.main.asyncAfter(deadline: .now() + duration) { MainActor.assumeIsolated { finish() } }
+            } else {
+                move(to: Self.seed, along: .easeIn(duration: duration), near: nil, done: finish)
+            }
+            return
+        }
+        let s = KanifUI.panelSpring
+        let length = PanelMove.Curve.settleTime(duration: s.duration, bounce: s.bounce)
+        let fadedIn = PanelMove.Curve.timeToReach(0.9, duration: s.duration, bounce: s.bounce)
+        // The opening's fade-in, at the same moments, backwards.
+        let contentOut = max(0, length - fadedIn - PageSwapTiming.fadeIn)
+        move(to: Self.seed, along: .springBackwards(duration: s.duration, bounce: s.bounce, length: length), near: nil, done: finish)
+        motion?.cues = [
+            (contentOut, { [weak self] in
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = PageSwapTiming.fadeIn
+                    self?.content.animator().alphaValue = 0
+                }
+            }),
+            (max(0, length - 0.06), { [weak self] in
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.06
+                    self?.animator().alphaValue = 0
+                }
+            }),
+        ]
+    }
+
+    var isOpen: Bool { isVisible && !closing }
+
+    /// Another window of Kanif, or another app, came forward.
+    override func resignKey() {
+        super.resignKey()
+        if !staysOpen { dismiss() }
+    }
+
+    override func cancelOperation(_ sender: Any?) { dismiss() }
+}
+
+/// A move of the panel's frame from one size to another.
+private struct PanelMove {
+    enum Curve {
+        /// SwiftUI's `.spring(duration:bounce:)`: soft, a little past the end, then settled.
+        case spring(duration: Double, bounce: Double)
+        /// Slow first, then away.
+        case easeIn(duration: Double)
+        /// The spring played backwards over its `length`: the opening, reversed.
+        case springBackwards(duration: Double, bounce: Double, length: Double)
+
+        /// How far along, 0 to 1 (a little past 1 for a moment on a spring), and whether it is over.
+        func progress(at t: Double) -> (Double, Bool) {
+            switch self {
+            case .spring(let duration, let bounce):
+                let value = Self.spring(t, duration: duration, bounce: bounce)
+                let settled = t > duration && abs(1 - value) < 0.002
+                return (settled ? 1 : value, settled)
+            case .easeIn(let duration):
+                let x = min(max(t / duration, 0), 1)
+                return (x * x * x, t >= duration)
+            case .springBackwards(let duration, let bounce, let length):
+                guard t < length else { return (1, true) }
+                return (1 - Self.spring(length - t, duration: duration, bounce: bounce), false)
+            }
+        }
+
+        /// SwiftUI's spring, from 0 at t = 0 toward 1.
+        static func spring(_ t: Double, duration: Double, bounce: Double) -> Double {
+            let omega = 2 * Double.pi / duration
+            let zeta = 1 - bounce
+            let damped = omega * (1 - zeta * zeta).squareRoot()
+            return 1 - exp(-zeta * omega * t) * (cos(damped * t) + zeta * omega / damped * sin(damped * t))
+        }
+
+        /// When the spring has settled, as `progress` says it.
+        static func settleTime(duration: Double, bounce: Double) -> Double {
+            var t = duration
+            while t < 4 * duration, abs(1 - spring(t, duration: duration, bounce: bounce)) >= 0.002 { t += 1.0 / 240 }
+            return t
+        }
+
+        /// When the spring first covers `fraction` of the way.
+        static func timeToReach(_ fraction: Double, duration: Double, bounce: Double) -> Double {
+            var t = 0.0
+            while t < duration, spring(t, duration: duration, bounce: bounce) < fraction { t += 1.0 / 240 }
+            return t
+        }
+    }
+
+    let from: CGSize
+    let to: CGSize
+    let start: CFTimeInterval
+    let curve: Curve
+    /// Once, when the move has covered 90 % of the way: the content fades in.
+    var near: (() -> Void)?
+    let done: () -> Void
+    /// At their time from the start, once each, in order.
+    var cues: [(time: Double, run: () -> Void)] = []
+}
+
+extension MenuPanel {
+    /// For the tests: the spring's progress at a time.
+    static func springProgress(at t: Double) -> (Double, Bool) {
+        let s = KanifUI.panelSpring
+        return PanelMove.Curve.spring(duration: s.duration, bounce: s.bounce).progress(at: t)
+    }
+}
+
+/// The panel's background: one shape, the rounded body and the arrow on top, Kanif's background
+/// colour and a hairline around it.
+final class MenuPanelFrame: NSView {
+    var arrowX: CGFloat = 124 { didSet { if arrowX != oldValue { needsDisplay = true } } }
+    var arrowHeight = MenuPanel.arrowHeight { didSet { if arrowHeight != oldValue { needsDisplay = true } } }
+
+    override var isFlipped: Bool { false }
+
+    /// Kanif's theme changed while the panel shows: its colours again.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    /// The shape filled with Kanif's background, and nothing else: macOS's shadow draws its edge.
+    override func draw(_ dirtyRect: NSRect) {
+        KanifUI.body.setFill()
+        Self.shape(in: bounds, arrowX: arrowX, arrowHeight: arrowHeight).fill()
+    }
+
+    static func shape(in bounds: NSRect, arrowX: CGFloat, arrowHeight ah: CGFloat) -> NSBezierPath {
+        let r = MenuPanel.radius, aw = MenuPanel.arrowWidth
+        let body = NSRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height - ah)
+        let path = NSBezierPath()
+        let top = body.maxY
+        path.move(to: NSPoint(x: body.minX + r, y: body.minY))
+        path.line(to: NSPoint(x: body.maxX - r, y: body.minY))
+        path.curve(to: NSPoint(x: body.maxX, y: body.minY + r), controlPoint1: NSPoint(x: body.maxX - r * 0.45, y: body.minY),
+                   controlPoint2: NSPoint(x: body.maxX, y: body.minY + r * 0.45))
+        path.line(to: NSPoint(x: body.maxX, y: top - r))
+        path.curve(to: NSPoint(x: body.maxX - r, y: top), controlPoint1: NSPoint(x: body.maxX, y: top - r * 0.45),
+                   controlPoint2: NSPoint(x: body.maxX - r * 0.45, y: top))
+        // The arrow, its tip rounded rather than sharp.
+        path.line(to: NSPoint(x: arrowX + aw / 2, y: top))
+        path.curve(to: NSPoint(x: arrowX, y: top + ah), controlPoint1: NSPoint(x: arrowX + aw * 0.24, y: top),
+                   controlPoint2: NSPoint(x: arrowX + aw * 0.17, y: top + ah))
+        path.curve(to: NSPoint(x: arrowX - aw / 2, y: top), controlPoint1: NSPoint(x: arrowX - aw * 0.17, y: top + ah),
+                   controlPoint2: NSPoint(x: arrowX - aw * 0.24, y: top))
+        path.line(to: NSPoint(x: body.minX + r, y: top))
+        path.curve(to: NSPoint(x: body.minX, y: top - r), controlPoint1: NSPoint(x: body.minX + r * 0.45, y: top),
+                   controlPoint2: NSPoint(x: body.minX, y: top - r * 0.45))
+        path.line(to: NSPoint(x: body.minX, y: body.minY + r))
+        path.curve(to: NSPoint(x: body.minX + r, y: body.minY), controlPoint1: NSPoint(x: body.minX, y: body.minY + r * 0.45),
+                   controlPoint2: NSPoint(x: body.minX + r * 0.45, y: body.minY))
+        path.close()
+        return path
+    }
+}
