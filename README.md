@@ -14,7 +14,7 @@ Capture and record the screen, pick text and colors, download and convert video 
 
 One click on the knife in the menu bar opens the list. Kanif is a toolbox to make your own: the gear, then Tools, switches each tool on or off, and sets their order, Kanif's or yours. The gear again brings the list back.
 
-**Capture**: choose what to take, then what to do with it: Copy (to the clipboard, without a file), Save… (macOS's thumbnail, to mark up or crop, then a file) or Record (a video, until you press Stop). At the end of its row, Ask can be set to one of them: the capture then goes straight to it every time.
+**Capture**: choose what to take, then what to do with it: Copy (to the clipboard, without a file), Save… (macOS's thumbnail, to mark up or crop, then a file) or Record (a video, until you press Stop). At the end of its row, Ask opens these choices: pick one and the capture starts, straight to it, then and every time after.
 
 | Tool | What it does |
 |---|---|

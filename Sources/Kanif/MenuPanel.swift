@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import QuartzCore
 
 /// The panel under the menu bar icon, drawn by Kanif rather than by an NSPopover, so that Kanif
@@ -173,9 +174,15 @@ final class MenuPanel: NSPanel {
         }
         // A click in another app or on the desktop: the panel goes, as a popover would.
         guard closesOnClicksElsewhere else { return }
-        clicksElsewhere = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.dismiss() }
-        }
+        clicksElsewhere = ClicksElsewhere.watch(but: { [weak self] in self?.covers($0) ?? false }) { [weak self] in self?.dismiss() }
+    }
+
+    /// Whether a click at this point of the screen is for the panel: on it (its shape, not the empty
+    /// strip beside its arrow), on the menu of one of its values, or on its icon, which closes it itself.
+    func covers(_ point: NSPoint) -> Bool {
+        let inside = NSPoint(x: point.x - frame.minX, y: point.y - frame.minY)
+        return MenuPanelFrame.shape(in: frameView.bounds, arrowX: frameView.arrowX, arrowHeight: frameView.arrowHeight).contains(inside)
+            || KanifMenu.shared.covers(point) || anchor.contains(point)
     }
 
     /// Closed by the user: the opening played backwards. The frame takes the spring in reverse
@@ -246,13 +253,49 @@ final class MenuPanel: NSPanel {
 
     var isOpen: Bool { isVisible && closing == nil }
 
+    /// On its way out, it takes no more clicks: a menu would open on a panel that goes, and outlive it.
+    override func sendEvent(_ event: NSEvent) {
+        if closing != nil, [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) { return }
+        super.sendEvent(event)
+    }
+
     /// Another window of Kanif, or another app, came forward.
     override func resignKey() {
         super.resignKey()
-        if !staysOpen { dismiss() }
+        guard !staysOpen else { return }
+        if isOpen { ClicksElsewhere.log.notice("The panel closes: it has lost the keyboard") }
+        dismiss()
     }
 
     override func cancelOperation(_ sender: Any?) { dismiss() }
+}
+
+/// The clicks that land elsewhere than on Kanif: in another app, on the desktop. The panel and the menus
+/// close on them, with this one watch.
+///
+/// macOS hands over the clicks it sends to other apps, and is sometimes wrong: the first click after
+/// another app was in front may come as one for that app although it lands on the panel, which then
+/// closed under the pointer. So what counts is where the click lands.
+@MainActor
+enum ClicksElsewhere {
+    static let log = Logger(subsystem: "com.lautobus.kanif", category: "panel")
+
+    /// Runs `clicked` at each click, but for those on a point that `ours` covers. Stopped with
+    /// NSEvent.removeMonitor.
+    static func watch(but ours: @escaping (NSPoint) -> Bool, _ clicked: @escaping () -> Void) -> Any? {
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
+            MainActor.assumeIsolated { take(event.screenPoint, ours, clicked) }
+        }
+    }
+
+    static func take(_ point: NSPoint, _ ours: (NSPoint) -> Bool, _ clicked: () -> Void) {
+        if ours(point) { log.notice("macOS took a click on Kanif for a click elsewhere: ignored") } else { clicked() }
+    }
+}
+
+extension NSEvent {
+    /// Where the pointer was, on the screen, whatever window the event is for.
+    var screenPoint: NSPoint { window.map { $0.convertPoint(toScreen: locationInWindow) } ?? locationInWindow }
 }
 
 /// Moves a frame along one of Kanif's curves, frame by frame at the screen's pace: the panel, and the

@@ -234,7 +234,7 @@ private struct ToolList: View {
                                        help: value.help(model), inset: tool.isOn == nil ? end : KanifUI.Space.s,
                                        openings: valueOpenings[tool.id, default: 0], hover: { over in
                                            if over { overValue = tool.id } else if overValue == tool.id { overValue = nil }
-                                       }, opened: { openValue = $0 ? tool.id : nil }) { value.lines(model) }
+                                       }, opened: { openValue = $0 ? tool.id : nil }) { value.lines(model, tool) }
                             .padding(.trailing, KanifUI.Space.margin - end + (tool.isOn == nil ? 0 : KanifUI.switchSize.width + KanifUI.Space.s))
                     }
                 }

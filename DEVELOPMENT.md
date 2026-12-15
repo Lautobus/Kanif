@@ -125,7 +125,7 @@ To check the windows without opening anything, add `--snapshot-window window.png
 
 Without `--snapshot-window`, they open on screen.
 
-A picture doesn't prove that a control works: test a button with a real click (`NSWindow.sendEvent`, the release posted first with `NSApp.postEvent`), not by calling its action. A value's menu follows the events as the app gets them: post them with `NSApp.postEvent`, with `KanifMenu.testArea` set (it keeps the menu off the screen and deaf to the user's own clicks). Cut the file choosers out of such a test (`runModal`): a click beside its target opens a real one on the user's screen. A drag the same way: the press, the moves (`leftMouseDragged`, a few milliseconds apart) and the release, posted in that order to the window off screen. In December 2026 the capture bar drew perfectly and ignored every click, because the view holding it swallowed them.
+A picture doesn't prove that a control works: test a button with a real click (`NSWindow.sendEvent`, the release posted first with `NSApp.postEvent`), not by calling its action. A value's menu follows the events as the app gets them: post them with `NSApp.postEvent`, with `KanifMenu.testArea` set (it keeps the menu off the screen and deaf to the user's own clicks). Cut the file choosers out of such a test (`runModal`): a click beside its target opens a real one on the user's screen. A drag the same way: the press, the moves (`leftMouseDragged`, a few milliseconds apart) and the release, posted in that order to the window off screen. In December 2026 the capture bar drew perfectly and ignored every click, because the view holding it swallowed them. Such a test is never the app in front: it can't lose the keyboard, and macOS sends it no click of another app. Say those yourself (`ClicksElsewhere.take`). On a real Mac, Kanif writes why its panel stayed or went against what one would expect: `/usr/bin/log show --last 1h --predicate 'subsystem == "com.lautobus.kanif"'`.
 
 ## Kanif's settings
 
@@ -137,7 +137,7 @@ A page of the panel (`PanelSettings.swift`), three tabs, from the panel's gear o
 
 **What the tool apps have at work** (`ToolWork.swift`): each one tells Kanif over distributed notifications (`com.lautobus.kanif.work`: files left, percentage, failure; never a name nor a link) when what its row would say changes, from the one place that writes its Dock icon (`DockProgress.update`). Kanif asks once as it starts, hears only its own tools, and watches them until they end, a crash included. A development build run on its own says nothing: no identity.
 
-**In the panel, not in the settings** (`ToolValue`): what happens once an area, a window or the screen is chosen (`afterSelecting.area`, `.window`, `.screen`: ask, copy, save, record).
+**In the panel, not in the settings** (`ToolValue`): what happens once an area, a window or the screen is chosen (`afterSelecting.area`, `.window`, `.screen`: ask, copy, save, record). Choosing one also takes the capture.
 
 **Stay Awake** has its settings in its own menu, on its row (`ToolboxModel.setAwake`, `awakeLines`): how long it lasts (`stayAwake.minutes`, 0: until switched off, the first time) and whether the display may sleep (`stayAwake.displaySleeps`: a system assertion instead of a display one). Both are kept; whether it is on isn't: it starts off.
 

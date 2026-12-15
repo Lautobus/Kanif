@@ -35,17 +35,21 @@ struct ToolValue {
     let text: @MainActor (ToolboxModel, Date) -> String
     /// In full, for its tooltip and VoiceOver.
     let help: @MainActor (ToolboxModel) -> String
-    let lines: @MainActor (ToolboxModel) -> [MenuLine]
+    let lines: @MainActor (ToolboxModel, Tool) -> [MenuLine]
 
     /// What a capture does once its target is chosen: ask with the bar, or go straight to one result.
+    /// Choosing one in the menu takes the capture at once, and keeps it for the next ones.
     static func result(of target: CaptureTarget) -> ToolValue {
         ToolValue(label: "Capture \(target.title), after selecting", text: { m, _ in (m.afterSelecting[target] ?? .ask).short },
                   help: { m in
                       let after = m.afterSelecting[target] ?? .ask
-                      return (after == .ask ? "Asks what to do once selected." : "\(after.title), straight after selecting.") + " Click to change."
-                  }, lines: { m in
+                      return (after == .ask ? "Asks what to do once selected." : "\(after.title), straight after selecting.") + " Click to capture another way."
+                  }, lines: { m, tool in
                       AfterSelecting.allCases.map { after in
-                          .choice(after.title, chosen: (m.afterSelecting[target] ?? .ask) == after) { m.setAfterSelecting(target, after) }
+                          .choice(after.title, chosen: (m.afterSelecting[target] ?? .ask) == after) {
+                              m.setAfterSelecting(target, after)
+                              m.run(tool)
+                          }
                       }
                   })
     }
@@ -118,7 +122,7 @@ enum ToolCatalog {
                               help: { m in
                                   m.awakeUntil.map { "Until \($0.formatted(date: .omitted, time: .shortened)). Click to change." }
                                       ?? "Until you turn it off. Click to set a time."
-                              }, lines: { m in m.awakeLines }),
+                              }, lines: { m, _ in m.awakeLines }),
              run: { m in m.setAwake(!m.keepAwake) }),
         Tool(id: "hidden", name: "Hidden Files", shortName: "Hidden Files", symbol: .system("eye"), group: .system,
              help: "Shows or hides hidden files in the Finder.",

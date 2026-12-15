@@ -56,6 +56,8 @@ final class KanifMenu: ObservableObject {
 
     private var content: () -> [MenuLine] = { [] }
     private var window: MenuWindow?
+    /// The last one closed, for as long as it takes to go back into its value.
+    private weak var leaving: MenuWindow?
     /// What was pressed to open it, on the screen.
     private var target: NSRect = .zero
     private var monitors: [Any] = []
@@ -67,6 +69,8 @@ final class KanifMenu: ObservableObject {
     var isOpen: Bool { window != nil }
     /// Where the menu is, or is going while it opens.
     var frame: NSRect { window?.target ?? .zero }
+    /// Whether a click at this point of the screen is for the menu: on it, or on the value that opened it.
+    func covers(_ point: NSPoint) -> Bool { isOpen && (frame.contains(point) || target.contains(point)) }
     /// For the tests, far from any screen: what stands for its visible part.
     var testArea: NSRect?
     var panel: NSPanel? { window }
@@ -115,10 +119,13 @@ final class KanifMenu: ObservableObject {
         watch(parent)
     }
 
-    /// `atOnce`: a tool is about to freeze the screen, the menu must not be in the picture.
+    /// `atOnce`: a tool is about to freeze the screen, the menu must not be in the picture, even if it
+    /// was already closing the slow way (a capture launched by a choice in it).
     func close(atOnce: Bool = false) {
+        if atOnce { leaving?.leave(atOnce: true) }
         guard let menu = window else { return }
         window = nil
+        leaving = menu
         monitors.forEach { NSEvent.removeMonitor($0) }
         monitors = []
         observers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -162,9 +169,7 @@ final class KanifMenu: ObservableObject {
                 MainActor.assumeIsolated { self?.handle(event) ?? false } ? nil : event
             },
             // A click in another app (not in the tests, which the user's own clicks would close).
-            testArea != nil ? nil : NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                MainActor.assumeIsolated { self?.close() }
-            },
+            testArea != nil ? nil : ClicksElsewhere.watch(but: { [weak self] in self?.covers($0) ?? false }) { [weak self] in self?.close() },
         ].compactMap { $0 }
         observers = [(NSApplication.didResignActiveNotification, nil as AnyObject?), (NSWindow.willCloseNotification, parent),
                      (NSWindow.willMiniaturizeNotification, parent)].map { name, object in
@@ -178,7 +183,7 @@ final class KanifMenu: ObservableObject {
     private func handle(_ event: NSEvent) -> Bool {
         guard let window else { return false }
         if event.type == .keyDown { return key(event) }
-        let point = event.window.map { $0.convertPoint(toScreen: event.locationInWindow) } ?? event.locationInWindow
+        let point = event.screenPoint
         switch event.type {
         case .scrollWheel:
             if frame.contains(point) {
