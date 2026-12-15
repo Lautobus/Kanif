@@ -55,6 +55,9 @@ enum AfterSelecting: String, CaseIterable {
         }
     }
 
+    /// In the capture's row.
+    var short: String { self == .ask ? "Ask" : title }
+
     /// nil: ask.
     var result: CaptureResult? { CaptureResult(rawValue: rawValue) }
 }
@@ -62,7 +65,15 @@ enum AfterSelecting: String, CaseIterable {
 @MainActor
 final class ToolboxModel: ObservableObject {
     @Published var banner: Banner?
-    @Published var keepAwake = false
+    /// Stay Awake is on (see setAwake).
+    @Published private(set) var keepAwake = false
+    /// When it turns itself off; nil: never.
+    @Published private(set) var awakeUntil: Date?
+    /// How long it stays on once switched on, in minutes; nil: until switched off.
+    @Published private(set) var awakeMinutes: Int?
+    /// It keeps the Mac awake, but lets the display sleep.
+    @Published private(set) var awakeDisplaySleeps: Bool
+    private var awakeEnd: Timer?
     @Published var hiddenFilesVisible = false
     @Published var launchAtLogin = false
     @Published private(set) var isRecording = false
@@ -104,6 +115,9 @@ final class ToolboxModel: ObservableObject {
     /// Changes when the place or the format of screenshots does (macOS keeps them, see Screenshots).
     @Published private(set) var screenshotSettings = 0
 
+    /// What the tool apps have at work, by tool id (see ToolWork).
+    @Published private(set) var work: [String: ToolWork] = [:]
+
     let tools = ToolCatalog.all
     /// Set by AppDelegate.
     /// Closes the panel quickly: a tool it launches is about to start (a capture must not see it).
@@ -134,6 +148,8 @@ final class ToolboxModel: ObservableObject {
         static let disabledTools = "disabledTools"
         static let toolOrder = "toolOrder"
         static let customOrder = "customToolOrder"
+        static let awakeMinutes = "stayAwake.minutes"
+        static let awakeDisplaySleeps = "stayAwake.displaySleeps"
         static func after(_ target: CaptureTarget) -> String { "afterSelecting.\(target.rawValue)" }
     }
 
@@ -144,6 +160,8 @@ final class ToolboxModel: ObservableObject {
         afterSelecting = Dictionary(uniqueKeysWithValues: CaptureTarget.allCases.map { target in
             (target, defaults.string(forKey: Keys.after(target)).flatMap(AfterSelecting.init(rawValue:)) ?? .ask)
         })
+        awakeMinutes = (defaults.object(forKey: Keys.awakeMinutes) as? Int).flatMap { $0 > 0 ? $0 : nil }
+        awakeDisplaySleeps = defaults.bool(forKey: Keys.awakeDisplaySleeps)
         disabledIDs = Set(defaults.stringArray(forKey: Keys.disabledTools) ?? [])
         toolOrder = defaults.string(forKey: Keys.toolOrder).flatMap(ToolOrder.init(rawValue:)) ?? .standard
         customOrder = defaults.stringArray(forKey: Keys.customOrder) ?? []
@@ -262,7 +280,7 @@ final class ToolboxModel: ObservableObject {
 
     /// Switched off, a tool leaves the panel. Stay Awake stops first: nothing would be left to stop it.
     func setEnabled(_ tool: Tool, _ on: Bool) {
-        if !on, tool.id == "awake", keepAwake { keepAwake = SystemTools.setKeepAwake(false) }
+        if !on, tool.id == "awake", keepAwake { setAwake(false) }
         if on { disabledIDs.remove(tool.id) } else { disabledIDs.insert(tool.id) }
         UserDefaults.standard.set(disabledIDs.sorted(), forKey: Keys.disabledTools)
     }
@@ -313,6 +331,63 @@ final class ToolboxModel: ObservableObject {
 
     func reactivatePreviousApp() {
         if let app = previousApp, app != NSRunningApplication.current { app.activate() }
+    }
+
+    // MARK: The tool apps at work
+
+    func setWork(_ work: ToolWork, of id: String) {
+        let said = work.text == nil ? nil : work
+        if self.work[id] != said { self.work[id] = said }
+    }
+
+    // MARK: Stay Awake
+
+    /// On, it lasts the time chosen last, then turns itself off.
+    func setAwake(_ on: Bool) {
+        awakeEnd?.invalidate()
+        awakeEnd = nil
+        keepAwake = SystemTools.setKeepAwake(on, displaySleeps: awakeDisplaySleeps)
+        awakeUntil = keepAwake ? awakeMinutes.map { Date().addingTimeInterval(Double($0) * 60) } : nil
+        guard let awakeUntil else { return }
+        // At that time of day: a Mac put to sleep by hand turns it off as it wakes, if it is past.
+        let end = Timer(fire: awakeUntil, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setAwake(false) }
+        }
+        RunLoop.main.add(end, forMode: .common)
+        awakeEnd = end
+    }
+
+    /// From its menu: counted from now.
+    func setAwakeMinutes(_ minutes: Int?) {
+        awakeMinutes = minutes
+        UserDefaults.standard.set(minutes ?? 0, forKey: Keys.awakeMinutes)
+        if keepAwake { setAwake(true) }
+    }
+
+    /// The time left doesn't change.
+    func setAwakeDisplaySleeps(_ on: Bool) {
+        awakeDisplaySleeps = on
+        UserDefaults.standard.set(on, forKey: Keys.awakeDisplaySleeps)
+        if keepAwake { keepAwake = SystemTools.setKeepAwake(true, displaySleeps: on) }
+    }
+
+    static let awakeTimes: [(minutes: Int?, title: String)] =
+        [(30, "30 minutes"), (60, "1 hour"), (120, "2 hours"), (240, "4 hours"), (nil, "Until I turn it off")]
+
+    /// What is left: 2:00, 0:42, and ∞ until switched off. The minute under way counts whole.
+    func awakeLeft(at now: Date = .now) -> String {
+        guard let awakeUntil else { return "∞" }
+        let minutes = max(Int((awakeUntil.timeIntervalSince(now) / 60).rounded(.up)), 0)
+        return String(format: "%d:%02d", minutes / 60, minutes % 60)
+    }
+
+    /// The menu of the time left.
+    var awakeLines: [MenuLine] {
+        Self.awakeTimes.map { time in
+            .choice(time.title, chosen: awakeMinutes == time.minutes) { [weak self] in self?.setAwakeMinutes(time.minutes) }
+        } + [.divider, .toggle("Let the display sleep", on: awakeDisplaySleeps) { [weak self] in
+            self.map { $0.setAwakeDisplaySleeps(!$0.awakeDisplaySleeps) }
+        }]
     }
 
     // MARK: Menu bar text (recording)

@@ -48,8 +48,7 @@ final class MenuPanel: NSPanel {
 
     private let frameView = MenuPanelFrame()
     private let content: NSView
-    private var motion: PanelMove?
-    private var displayLink: CADisplayLink?
+    private let motion = PanelMotion()
     private var clicksElsewhere: Any?
     /// The close under way: the opening played backwards (the user's), or the quick one (a tool's,
     /// or any with Reduce Motion), gone within `KanifUI.panelClosing`.
@@ -58,7 +57,7 @@ final class MenuPanel: NSPanel {
 
     init(content: NSView) {
         self.content = content
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 248, height: 300), styleMask: [.borderless],
+        super.init(contentRect: NSRect(x: 0, y: 0, width: KanifUI.Width.panel, height: 300), styleMask: [.borderless],
                    backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
@@ -113,8 +112,8 @@ final class MenuPanel: NSPanel {
 
     /// Takes `size` at once, stopping a move under way.
     func resize(to size: CGSize) {
-        settleContent()
-        motion = nil
+        motion.settle()
+        motion.stop()
         layOut(size)
     }
 
@@ -125,55 +124,16 @@ final class MenuPanel: NSPanel {
     }
 
     /// For the tests: the panel's frame is moving.
-    var isMoving: Bool { motion != nil }
+    var isMoving: Bool { motion.move != nil }
 
     private func move(to size: CGSize, along curve: PanelMove.Curve, near: (() -> Void)?, done: @escaping () -> Void) {
-        settleContent()
-        motion = PanelMove(from: contentSize, to: size, start: CACurrentMediaTime(), curve: curve, near: near, done: done)
-        if displayLink == nil {
-            // Paced by the icon's screen, frame by frame.
-            displayLink = (screen ?? NSScreen.main)?.displayLink(target: self, selector: #selector(step(_:)))
-            displayLink?.add(to: .main, forMode: .common)
-        }
-        // No screen to pace it: straight to the end.
-        if displayLink == nil, let motion {
-            self.motion = nil
-            layOut(size)
-            motion.near?()
-            motion.done()
-        }
-    }
-
-    /// A move cut short before its content had faded in: it shows now.
-    private func settleContent() {
-        if let near = motion?.near {
-            motion?.near = nil
-            near()
-        }
-    }
-
-    @objc private func step(_ link: CADisplayLink) {
-        guard let move = motion else {
-            link.invalidate()
-            displayLink = nil
-            return
-        }
-        let elapsed = CACurrentMediaTime() - move.start
-        let (p, finished) = move.curve.progress(at: elapsed)
-        layOut(finished ? move.to : CGSize(width: move.from.width + (move.to.width - move.from.width) * p,
-                                           height: move.from.height + (move.to.height - move.from.height) * p))
-        if p >= 0.9 { settleContent() }
-        // What a move does at its own moments (the reversed opening's fades).
-        while let cue = motion?.cues.first, elapsed >= cue.time {
-            motion?.cues.removeFirst()
-            cue.run()
-        }
-        if finished {
-            motion = nil
-            link.invalidate()
-            displayLink = nil
-            move.done()
-        }
+        motion.settle()
+        let from = contentSize
+        // Paced by the icon's screen, frame by frame.
+        motion.start(PanelMove(curve: curve, apply: { [weak self] p in
+            self?.layOut(p == 1 ? size : CGSize(width: from.width + (size.width - from.width) * p,
+                                                height: from.height + (size.height - from.height) * p))
+        }, near: near, done: done), on: screen ?? NSScreen.main)
     }
 
     private func layOut(_ size: CGSize) {
@@ -192,7 +152,7 @@ final class MenuPanel: NSPanel {
     /// in as it nears it, as between the tools and the settings. With Reduce Motion, a fade only.
     func open(size: CGSize) {
         closing = nil
-        motion = nil
+        motion.stop()
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         content.alphaValue = still ? 1 : 0
         layOut(still ? size : Self.seed)
@@ -230,6 +190,7 @@ final class MenuPanel: NSPanel {
     /// half a second, its frame still full and white while its content fades: in the capture.
     func dismiss(quickly: Bool = false) {
         guard isVisible else { return }
+        KanifMenu.shared.close(atOnce: quickly)
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let quick = quickly || still
         if let closing, closing == .quick || !quick { return }
@@ -237,12 +198,12 @@ final class MenuPanel: NSPanel {
         if let clicksElsewhere { NSEvent.removeMonitor(clicksElsewhere) }
         clicksElsewhere = nil
         // An opening cut short: its content doesn't fade in now that the panel goes.
-        motion?.near = nil
+        motion.move?.near = nil
         let finish = { [weak self] in
             guard let self, self.closing != nil else { return }
             self.orderOut(nil)
             self.closing = nil
-            self.motion = nil
+            self.motion.stop()
             self.content.alphaValue = 1
             self.didClose()
         }
@@ -267,7 +228,7 @@ final class MenuPanel: NSPanel {
         // The opening's fade-in, at the same moments, backwards.
         let contentOut = max(0, length - fadedIn - PageSwapTiming.fadeIn)
         move(to: Self.seed, along: .springBackwards(duration: s.duration, bounce: s.bounce, length: length), near: nil, done: finish)
-        motion?.cues = [
+        motion.move?.cues = [
             (contentOut, { [weak self] in
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = PageSwapTiming.fadeIn
@@ -294,8 +255,67 @@ final class MenuPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { dismiss() }
 }
 
-/// A move of the panel's frame from one size to another.
-private struct PanelMove {
+/// Moves a frame along one of Kanif's curves, frame by frame at the screen's pace: the panel, and the
+/// menus of its values (KanifMenu). One engine, so that they all move alike.
+@MainActor
+final class PanelMotion: NSObject {
+    /// The move under way.
+    var move: PanelMove?
+    private var displayLink: CADisplayLink?
+    private var began: CFTimeInterval = 0
+
+    func start(_ move: PanelMove, on screen: NSScreen?) {
+        self.move = move
+        began = CACurrentMediaTime()
+        if displayLink == nil {
+            displayLink = screen?.displayLink(target: self, selector: #selector(step(_:)))
+            displayLink?.add(to: .main, forMode: .common)
+        }
+        // No screen to pace it: straight to the end.
+        if displayLink == nil {
+            self.move = nil
+            move.apply(1)
+            move.near?()
+            move.done()
+        }
+    }
+
+    func stop() { move = nil }
+
+    /// A move cut short before its content had faded in: it shows now.
+    func settle() {
+        if let near = move?.near {
+            move?.near = nil
+            near()
+        }
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        guard let move else {
+            link.invalidate()
+            displayLink = nil
+            return
+        }
+        let elapsed = CACurrentMediaTime() - began
+        let (p, finished) = move.curve.progress(at: elapsed)
+        move.apply(finished ? 1 : p)
+        if p >= 0.9 { settle() }
+        // What a move does at its own moments (the reversed opening's fades).
+        while let cue = self.move?.cues.first, elapsed >= cue.time {
+            self.move?.cues.removeFirst()
+            cue.run()
+        }
+        if finished {
+            self.move = nil
+            link.invalidate()
+            displayLink = nil
+            move.done()
+        }
+    }
+}
+
+/// A move from where a frame is (0) to where it goes (1).
+struct PanelMove {
     enum Curve {
         /// SwiftUI's `.spring(duration:bounce:)`: soft, a little past the end, then settled.
         case spring(duration: Double, bounce: Double)
@@ -343,10 +363,9 @@ private struct PanelMove {
         }
     }
 
-    let from: CGSize
-    let to: CGSize
-    let start: CFTimeInterval
     let curve: Curve
+    /// The frame at this point of the way; 1 exactly at the end.
+    let apply: (CGFloat) -> Void
     /// Once, when the move has covered 90 % of the way: the content fades in.
     var near: (() -> Void)?
     let done: () -> Void
@@ -365,7 +384,7 @@ extension MenuPanel {
 /// The panel's background: one shape, the rounded body and the arrow on top, Kanif's background
 /// colour and a hairline around it.
 final class MenuPanelFrame: NSView {
-    var arrowX: CGFloat = 124 { didSet { if arrowX != oldValue { needsDisplay = true } } }
+    var arrowX: CGFloat = KanifUI.Width.panel / 2 { didSet { if arrowX != oldValue { needsDisplay = true } } }
     var arrowHeight = MenuPanel.arrowHeight { didSet { if arrowHeight != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { false }

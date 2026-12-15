@@ -77,6 +77,7 @@ final class ToolAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         launched = true
         KanifTheme.follow()
+        ToolWorkLine.startTelling(as: Bundle.main.object(forInfoDictionaryKey: "KanifTool") as? String)
         if Self.backgroundRun { DispatchQueue.main.async { self.goToBackground() } }
         if let snapshot = WindowSnapshot.request {
             // The window SwiftUI has just opened: transparent before anything else.

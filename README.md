@@ -14,7 +14,7 @@ Capture and record the screen, pick text and colors, download and convert video 
 
 One click on the knife in the menu bar opens the list. Kanif is a toolbox to make your own: the gear, then Tools, switches each tool on or off, and sets their order, Kanif's or yours. The gear again brings the list back.
 
-**Capture**: choose what to take, then what to do with it: Copy (to the clipboard, without a file), Save… (macOS's thumbnail, to mark up or crop, then a file) or Record (a video, until you press Stop). In the settings, each one can go straight to the same result every time.
+**Capture**: choose what to take, then what to do with it: Copy (to the clipboard, without a file), Save… (macOS's thumbnail, to mark up or crop, then a file) or Record (a video, until you press Stop). At the end of its row, Ask can be set to one of them: the capture then goes straight to it every time.
 
 | Tool | What it does |
 |---|---|
@@ -29,27 +29,22 @@ One click on the knife in the menu bar opens the list. Kanif is a toolbox to mak
 |---|---|
 | Pick Color | Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker shows it in every format, with its shades and harmonies. Build a palette around it (by hand, generated, or from an image), and check what it reads for as text on any background, with the nearest color that does. |
 | Extract Text | Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline). |
+| Read QR Code | Select the area around a code: a small window says what it holds. A link shows its whole address and opens only if you click Open. |
 
-**Media**: small apps of their own, with a Dock icon you can drop files on.
+**Media**: small apps of their own, with a Dock icon you can drop files on. While one works, its row in the panel says how far along it is.
 
 | Tool | What it does |
 |---|---|
 | Download Video | Downloads the video of a web page from its link (copied, pasted or dropped). Every subtitle comes in the file; quality, audio languages and the subtitle shown can be chosen per video, even after the download. |
 | Convert Video | Videos to MP4 (H.264 or HEVC) or MOV ProRes. Keeps or reduces the size. |
 | Convert Image | Images (HEIC from the iPhone, PNG, TIFF…) to JPEG, PNG, HEIC or TIFF. Keeps or reduces the size. |
-
-**QR codes**
-
-| Tool | What it does |
-|---|---|
 | Create QR Code | Makes the code of a link or a text, to copy or save as a PNG. |
-| Read QR Code | Says what a code holds: one on the screen, or in a picture you drop, paste or choose. A link shows its whole address and opens only if you click Open. |
 
 **System**
 
 | Tool | What it does |
 |---|---|
-| Stay Awake | Keeps the Mac and the display awake until you turn it off. |
+| Stay Awake | Keeps the Mac awake until you turn it off, or for a time: 30 minutes to 4 hours, counted down in the panel; click it to change it. The display can be left to sleep meanwhile. |
 | Hidden Files | Shows or hides hidden files in the Finder. |
 | Sleep Display | Turns the display off right away. |
 

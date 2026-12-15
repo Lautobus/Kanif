@@ -43,7 +43,7 @@ enum Capture {
 
     // MARK: Copy, Save & Record
 
-    /// An area. The target comes first, then what becomes of it: the setting's, or the bar's.
+    /// An area. The target comes first, then what becomes of it: the one set in its row, or the bar's.
     static func area(_ m: ToolboxModel) async {
         guard hasPermission(m) else { return }
         m.closePanel()
@@ -140,17 +140,8 @@ enum Capture {
         let shot = await ZoneSelector.shared.select(.copyText)
         m.reactivatePreviousApp()
         guard let shot else { return }
-        let text: String?
-        if let image = shot.image {
-            text = await recognizeText { VNImageRequestHandler(cgImage: image) }
-        } else {
-            // The screen couldn't be frozen: macOS takes the area as it is now.
-            try? await Task.sleep(for: .milliseconds(120))
-            let file = URL(fileURLWithPath: NSTemporaryDirectory() + "kanif-text.png")
-            await Shell.run(screencapture, ["-x", "-R", rectArgument(shot.rect), file.path])
-            text = await recognizeText { VNImageRequestHandler(url: file) }
-            try? FileManager.default.removeItem(at: file)
-        }
+        var text: String?
+        if let image = await picture(of: shot) { text = await recognizeText(image) }
         guard let text, !text.isEmpty else {
             ToastHUD.shared.show("No text found in this area", symbol: "exclamationmark.circle")
             return
@@ -161,7 +152,27 @@ enum Capture {
         ToastHUD.shared.show("Text copied · \(text.count) characters" + (lines > 1 ? ", \(lines) lines" : ""))
     }
 
-    private static func recognizeText(_ handler: @escaping @Sendable () -> VNImageRequestHandler) async -> String? {
+    /// What a QR code on the screen holds: its area selected like a text's, its window says it.
+    static func readCode(_ m: ToolboxModel) async {
+        guard hasPermission(m) else { return }
+        m.closePanel()
+        await CodeReader.shared.scan(returningTo: m.previousApp)
+    }
+
+    /// The area chosen, as a picture to read: the frozen screen's or, if it couldn't be frozen, the
+    /// area as it is now, taken by macOS.
+    static func picture(of shot: ZoneShot) async -> CGImage? {
+        if let image = shot.image { return image }
+        try? await Task.sleep(for: .milliseconds(120)) // let the overlay disappear
+        let file = URL(fileURLWithPath: NSTemporaryDirectory() + "kanif-area.png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        await Shell.run(screencapture, ["-x", "-R", rectArgument(shot.rect), file.path])
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+        // Decoded now: the file goes with this function.
+        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }
+
+    private static func recognizeText(_ image: CGImage) async -> String? {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNRecognizeTextRequest()
@@ -169,7 +180,7 @@ enum Capture {
                 request.usesLanguageCorrection = true
                 request.automaticallyDetectsLanguage = true
                 do {
-                    try handler().perform([request])
+                    try VNImageRequestHandler(cgImage: image).perform([request])
                     let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                     continuation.resume(returning: lines.joined(separator: "\n"))
                 } catch {

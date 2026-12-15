@@ -4,9 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Vision
 
-// QR codes: making one from a link or a text (Core Image), reading the ones in a picture or on the
-// screen (Vision). Everything happens on the Mac. A link found in a code is shown in full and
-// opens only when its button is clicked.
+// QR codes, two tools: Create QR Code makes one from a link or a text (Core Image), in its window;
+// Read QR Code is a gesture on the screen, like Extract Text (Vision), and its window only says what
+// the code holds. Everything happens on the Mac. A link found in a code is shown in full and opens
+// only when its button is clicked.
 
 enum QRCode {
     /// The code's picture: black on white, whole pixels, with the white border scanners need.
@@ -36,6 +37,15 @@ enum QRCode {
         NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
     }
 
+    /// The first reading after Kanif starts takes a second or two: macOS gets its recognition ready.
+    /// Asked while the area is being chosen, it is ready by the time there is something to read.
+    static func getReady() {
+        guard let blank = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage() else { return }
+        Task { _ = await read(blank) }
+    }
+
     /// What the QR codes of a picture say, the largest first.
     static func read(_ image: CGImage) async -> [String] {
         await withCheckedContinuation { continuation in
@@ -63,62 +73,64 @@ enum QRCode {
     }
 }
 
-// MARK: - Window
+// MARK: - Windows
 
-/// The QR Code window. It belongs to Kanif, like the Color Picker: reading a code on the screen
-/// uses Kanif's own selection and its one Screen Recording permission.
+/// What the two QR code windows share. They belong to Kanif, like the Color Picker: reading a code
+/// on the screen uses Kanif's own selection and its one Screen Recording permission.
 @MainActor
-final class CodeWindow: NSObject, ObservableObject, NSWindowDelegate {
-    static let shared = CodeWindow()
-
-    enum Page: String, CaseIterable {
-        case create, read
-        var title: String { rawValue.capitalized }
-    }
-
-    enum Reading {
-        case idle
-        /// The first reading takes a second or two: macOS gets its recognition ready.
-        case looking
-        case found([String], NSImage)
-        case none
-        /// The file isn't a picture macOS can read.
-        case unreadable
-    }
-
-    @Published var page: Page = .create
-    @Published var text = ""
-    @Published private(set) var reading: Reading = .idle
+class CodeWindow: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var lastCopied: String?
 
-    private var window: NSWindow?
+    private(set) var window: NSWindow?
     private var copiedReset: DispatchWorkItem?
+    private let title: String
+    private let placeKey: String
 
-    func open(_ page: Page, returningTo app: NSRunningApplication?) {
-        let window = prepare(page)
-        KanifWindows.shared.show(window, returningTo: app)
+    fileprivate init(_ title: String, placeKey: String) {
+        self.title = title
+        self.placeKey = placeKey
     }
 
-    private func prepare(_ page: Page) -> NSWindow {
-        self.page = page
+    /// Built the first time, then kept.
+    fileprivate func prepare<Content: View>(_ content: () -> Content) -> NSWindow {
         if let window { return window }
-        let made = KanifWindows.make("QR Code", width: KanifUI.Width.code, content: CodeView(model: self))
-        KanifWindows.place(made, "qrCode.topLeft")
+        let made = KanifWindows.make(title, width: KanifUI.Width.code, content: content())
+        KanifWindows.place(made, placeKey)
         made.delegate = self
         window = made
         return made
     }
 
     func windowDidMove(_ notification: Notification) {
-        if let window { KanifWindows.remember(window, "qrCode.topLeft") }
+        if let window { KanifWindows.remember(window, placeKey) }
     }
 
     func windowWillClose(_ notification: Notification) {
-        reading = .idle
         if let window { KanifWindows.shared.closed(window) }
     }
 
-    // MARK: Create
+    fileprivate func flashCopied(_ id: String) {
+        lastCopied = id
+        copiedReset?.cancel()
+        let reset = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { if self?.lastCopied == id { self?.lastCopied = nil } }
+        }
+        copiedReset = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: reset)
+    }
+}
+
+// MARK: - Create QR Code
+
+@MainActor
+final class CodeMaker: CodeWindow {
+    static let shared = CodeMaker("Create QR Code", placeKey: "qrCode.topLeft")
+
+    @Published var text = ""
+
+    func open(returningTo app: NSRunningApplication?) {
+        KanifWindows.shared.show(prepare { CreateCode(model: self) }, returningTo: app)
+    }
 
     func copyPicture(_ image: CGImage) {
         guard let png = QRCode.png(image) else { return }
@@ -138,71 +150,136 @@ final class CodeWindow: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
-    // MARK: Read
-
-    func read(_ image: CGImage) async {
-        page = .read
-        reading = .looking
-        let found = await QRCode.read(image)
-        let size = NSSize(width: image.width, height: image.height)
-        reading = found.isEmpty ? .none : .found(found, NSImage(cgImage: image, size: size))
-    }
-
-    func read(_ file: URL) async {
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  // Upright, and no larger than Vision needs.
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
-                  kCGImageSourceThumbnailMaxPixelSize: 4096,
-              ] as CFDictionary) else {
-            page = .read
-            reading = .unreadable
+    /// Edit › Paste, the field not being edited: the text copied takes its place.
+    @objc(paste:) func pasteMenuAction(_ sender: Any?) {
+        guard let copied = NSPasteboard.general.string(forType: .string) else {
+            NSSound.beep()
             return
         }
-        await read(image)
+        text = copied
     }
 
-    func chooseFile() {
-        guard let window else { return }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor in await self?.read(url) }
-        }
+    /// Developer aid: `--qr create [text]`.
+    func demo(_ text: String?) -> NSWindow {
+        if let text { self.text = text }
+        return prepare { CreateCode(model: self) }
+    }
+}
+
+// MARK: - Read QR Code
+
+@MainActor
+final class CodeReader: CodeWindow {
+    static let shared = CodeReader("Read QR Code", placeKey: "readCode.topLeft")
+
+    /// What the codes of the last picture read say, and that picture.
+    struct Found {
+        let texts: [String]
+        let picture: NSImage
     }
 
-    /// The window steps aside, the area is chosen like for a capture, then the window says what it holds.
-    func selectArea() async {
-        guard CGPreflightScreenCaptureAccess() else {
-            askForPermission()
-            return
-        }
-        window?.orderOut(nil)
+    @Published private(set) var found: Found?
+    /// Which of them is on show.
+    @Published private(set) var index = 0
+
+    private var scanning = false
+
+    /// The code on show.
+    var text: String { found?.texts[index] ?? "" }
+
+    /// The area around the code is chosen like for a capture, then the window says what it holds.
+    /// Nothing found or Esc: back to what was there, this window as it was or the app in front.
+    func scan(returningTo app: NSRunningApplication?) async {
+        guard !scanning else { return }
+        scanning = true
+        defer { scanning = false }
+        let wasShown = window?.isVisible == true
+        window?.orderOut(nil) // out of the way of what's under it
+        QRCode.getReady()
         try? await Task.sleep(for: .milliseconds(180))
         let shot = await ZoneSelector.shared.select(.readCode)
-        if let image = shot?.image { await read(image) }
-        if let window { KanifWindows.shared.show(window) }
+        if let shot {
+            if let image = await Capture.picture(of: shot), await read(image) {
+                show(returningTo: app)
+                return
+            }
+            ToastHUD.shared.show("No QR code found in this area", symbol: "exclamationmark.circle")
+        }
+        if wasShown {
+            show(returningTo: app)
+        } else if let app, app != NSRunningApplication.current {
+            app.activate()
+        }
     }
 
-    /// Set by AppDelegate: the same question as for the captures (see Capture.hasPermission).
-    var askForPermission: () -> Void = {}
+    /// Scan again, in the window: the same question about the permission as from the panel.
+    func scanAgain() async {
+        guard hasPermission() else { return }
+        await scan(returningTo: nil)
+    }
 
-    func startAgain() { reading = .idle }
+    /// Set by AppDelegate (see Capture.hasPermission).
+    var hasPermission: () -> Bool = { true }
 
-    /// Edit › Paste: a picture to read, whichever page is open.
+    private func show(returningTo app: NSRunningApplication?) {
+        KanifWindows.shared.show(prepare { FoundCode(model: self) }, returningTo: app)
+    }
+
+    override func windowWillClose(_ notification: Notification) {
+        super.windowWillClose(notification)
+        found = nil
+    }
+
+    /// The next code of the same picture.
+    func showNext() {
+        guard let found else { return }
+        index = (index + 1) % found.texts.count
+    }
+
+    func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        flashCopied(text)
+    }
+
+    /// Whether the picture holds a code: then it takes the place of the one on show.
+    private func read(_ image: CGImage) async -> Bool {
+        let texts = await QRCode.read(image)
+        guard !texts.isEmpty else { return false }
+        index = 0
+        found = Found(texts: texts, picture: NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height)))
+        return true
+    }
+
+    // MARK: A picture, dropped on the window or pasted in it
+
+    private func take(_ image: CGImage?) async {
+        if let image, await read(image) { return }
+        NSSound.beep()
+        ToastHUD.shared.show(image == nil ? "Kanif can't read this image" : "No QR code found in this image", symbol: "exclamationmark.circle")
+    }
+
+    private func take(_ file: URL) async {
+        let source = CGImageSourceCreateWithURL(file as CFURL, nil)
+        await take(source.flatMap {
+            CGImageSourceCreateThumbnailAtIndex($0, 0, [
+                // Upright, and no larger than Vision needs.
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 4096,
+            ] as CFDictionary)
+        })
+    }
+
     @objc(paste:) func pasteMenuAction(_ sender: Any?) {
         let pasteboard = NSPasteboard.general
         if let file = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first {
-            Task { await read(file) }
+            Task { await take(file) }
         } else if let image = NSImage(pasteboard: pasteboard)?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            Task { await read(image) }
-        } else if page == .create, let copied = pasteboard.string(forType: .string) {
-            text = copied
+            Task { await take(image) }
         } else {
             NSSound.beep()
-            ToastHUD.shared.show("No picture in the clipboard", symbol: "exclamationmark.circle")
+            ToastHUD.shared.show("No image in the clipboard", symbol: "exclamationmark.circle")
         }
     }
 
@@ -211,79 +288,36 @@ final class CodeWindow: NSObject, ObservableObject, NSWindowDelegate {
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
                 guard let url = (object as? NSURL) as URL? else { return }
-                Task { @MainActor in await CodeWindow.shared.read(url) }
+                Task { @MainActor in await self.take(url) }
             }
             return true
         }
         guard provider.canLoadObject(ofClass: NSImage.self) else { return false }
         _ = provider.loadObject(ofClass: NSImage.self) { object, _ in
-            guard let image = (object as? NSImage)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-            Task { @MainActor in await CodeWindow.shared.read(image) }
+            let image = (object as? NSImage)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            Task { @MainActor in await self.take(image) }
         }
         return true
     }
 
-    func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        flashCopied(text)
-    }
-
-    private func flashCopied(_ id: String) {
-        lastCopied = id
-        copiedReset?.cancel()
-        let reset = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { if self?.lastCopied == id { self?.lastCopied = nil } }
-        }
-        copiedReset = reset
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: reset)
-    }
-
-    /// Developer aid: `--qr create [text]`, `--qr read [picture]`.
-    func demo(_ page: String, _ value: String?) -> NSWindow {
-        let window = prepare(Page(rawValue: page) ?? .create)
-        if let value, self.page == .create { text = value }
-        if let value, self.page == .read { Task { await read(URL(fileURLWithPath: value)) } }
-        return window
+    /// Developer aid: `--qr read <picture>`.
+    func demo(_ picture: String) -> NSWindow {
+        Task { await take(URL(fileURLWithPath: picture)) }
+        return prepare { FoundCode(model: self) }
     }
 }
 
 // MARK: - Views
 
-private struct CodeView: View {
-    @ObservedObject var model: CodeWindow
-    @State private var targeted = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            KanifUI.lineColor.frame(height: 1)
-            SegmentTabs(tabs: CodeWindow.Page.allCases, selection: model.page, title: \.title) { model.page = $0 }
-                .padding(.horizontal, KanifUI.Space.margin)
-                .padding(.top, KanifUI.Space.s)
-                .padding(.bottom, KanifUI.Space.m)
-            SameHeightPages(pages: CodeWindow.Page.allCases, showing: model.page) { page in
-                switch page {
-                case .create: CreateCode(model: model)
-                case .read: ReadCode(model: model, targeted: targeted)
-                }
-            }
-            // Room for Create with a text on two lines, down to its footer.
-            .frame(height: 355, alignment: .top)
-        }
-        .frame(width: KanifUI.Width.code)
-        .kanifInk()
-        .onDrop(of: [.fileURL, .image], isTargeted: $targeted) { model.receive($0) }
-    }
-}
-
 private struct CreateCode: View {
-    @ObservedObject var model: CodeWindow
+    @ObservedObject var model: CodeMaker
     @FocusState private var focused: Bool
 
     var body: some View {
         let image = QRCode.image(of: model.text)
         let tooLong = image == nil && !model.text.isEmpty
         VStack(spacing: 0) {
+            KanifUI.lineColor.frame(height: 1)
             VStack(alignment: .leading, spacing: 0) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(KanifUI.softColor)
@@ -322,6 +356,7 @@ private struct CreateCode: View {
                     .accessibilityLabel("URL or text")
             }
             .padding(.horizontal, KanifUI.Space.margin)
+            .padding(.top, KanifUI.Space.margin)
             Spacer(minLength: 0)
             Footer {
                 Text(image.map { "PNG  ·  \($0.width) px" } ?? "PNG")
@@ -333,110 +368,82 @@ private struct CreateCode: View {
             }
             .disabled(image == nil)
         }
-        .onAppear { focused = model.page == .create }
-    }
-}
-
-private struct ReadCode: View {
-    @ObservedObject var model: CodeWindow
-    let targeted: Bool
-
-    var body: some View {
-        VStack(spacing: 0) {
-            switch model.reading {
-            case .found(let texts, let image): FoundCode(model: model, texts: texts, image: image, targeted: targeted)
-            case .idle:
-                zone(symbol: "qrcode.viewfinder", title: "Drop an image here", message: "Or paste an image with ⌘V", tint: KanifUI.accentColor)
-            case .looking:
-                zone(symbol: "qrcode.viewfinder", title: "Reading the image…", message: " ", tint: KanifUI.secondaryColor)
-            case .none:
-                zone(symbol: "exclamationmark.triangle", title: "No QR code found",
-                     message: "Include the whole code and its border.", tint: KanifUI.errorColor)
-            case .unreadable:
-                zone(symbol: "exclamationmark.triangle", title: "Not an image Kanif can read",
-                     message: "PNG, JPEG, HEIC or a screenshot.", tint: KanifUI.errorColor)
-            }
-        }
-    }
-
-    private func zone(symbol: String, title: String, message: String, tint: Color) -> some View {
-        VStack(spacing: 0) {
-            DropZone(symbol: symbol, title: title, message: message, targeted: targeted, height: 219, tint: tint) { EmptyView() }
-            HStack(spacing: KanifUI.Space.s) {
-                Button { model.chooseFile() } label: { Text("Choose Image…").frame(maxWidth: .infinity) }
-                    .buttonStyle(KanifButtonStyle(prominent: false))
-                Button { Task { await model.selectArea() } } label: { Text("Select Area…").frame(maxWidth: .infinity) }
-                    .buttonStyle(KanifButtonStyle())
-            }
-            .padding(.top, KanifUI.Space.xl)
-            Text("PNG, JPEG, HEIC or a screenshot").font(.system(size: KanifUI.Size.secondary)).foregroundStyle(KanifUI.secondaryColor).padding(.top, KanifUI.Space.xl)
-        }
-        .padding(.horizontal, KanifUI.Space.margin)
+        // Room for a text on two lines, down to the footer: the window doesn't move while typing.
+        .frame(width: KanifUI.Width.code, height: 376)
+        .kanifInk()
+        .onAppear { focused = true }
     }
 }
 
 /// What the code says: the site in large and the whole address for a link, the text otherwise.
 private struct FoundCode: View {
-    @ObservedObject var model: CodeWindow
-    let texts: [String]
-    let image: NSImage
-    let targeted: Bool
-    @State private var index = 0
-
-    private var text: String { texts[min(index, texts.count - 1)] }
+    @ObservedObject var model: CodeReader
+    @State private var targeted = false
 
     var body: some View {
+        VStack(spacing: 0) {
+            KanifUI.lineColor.frame(height: 1)
+            if let found = model.found { content(found) }
+        }
+        .frame(width: KanifUI.Width.code)
+        .kanifInk()
+        .onDrop(of: [.fileURL, .image], isTargeted: $targeted) { model.receive($0) }
+    }
+
+    @ViewBuilder private func content(_ found: CodeReader.Found) -> some View {
+        let text = model.text, count = found.texts.count
         let link = QRCode.webLink(text)
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .padding(KanifUI.Space.s)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 149)
-                    .background(shape.fill(targeted ? KanifUI.blueColor.opacity(0.10) : KanifUI.softColor))
-                HStack {
-                    Text(link == nil ? "Text" : "Web address").font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
-                    Spacer()
-                    if texts.count > 1 {
-                        Button("Code \(index + 1) of \(texts.count)") { index = (index + 1) % texts.count }
-                            .buttonStyle(.plain)
-                            .font(.system(size: KanifUI.Size.small, weight: .medium))
-                            .foregroundStyle(KanifUI.accentColor)
-                            .help("Show the next one")
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            Image(nsImage: found.picture)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .padding(KanifUI.Space.s)
+                .frame(maxWidth: .infinity)
+                .frame(height: 149)
+                .background(shape.fill(targeted ? KanifUI.blueColor.opacity(0.10) : KanifUI.softColor))
+            HStack {
+                Text(link == nil ? "Text" : "Web address").font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
+                Spacer()
+                if count > 1 {
+                    Button("Code \(model.index + 1) of \(count)") { model.showNext() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: KanifUI.Size.small, weight: .medium))
+                        .foregroundStyle(KanifUI.accentColor)
+                        .help("Show the next one")
                 }
-                .padding(.top, KanifUI.Space.m)
-                .padding(.bottom, KanifUI.Space.xs)
-                if let link {
-                    Text(link.host() ?? "").font(.system(size: KanifUI.Size.display, weight: .semibold)).lineLimit(1).truncationMode(.head)
-                        .textSelection(.enabled)
-                }
-                // The whole of it, however long: nothing hidden before opening.
-                ScrollView {
-                    Text(text)
-                        .font(.system(size: KanifUI.Size.body))
-                        .foregroundStyle(link == nil ? KanifUI.inkColor : KanifUI.secondaryColor)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: .infinity)
-                .padding(.top, KanifUI.Space.xxs)
             }
-            .padding(.horizontal, KanifUI.Space.margin)
-            Footer {
-                Button("Scan again") { model.startAgain() }.buttonStyle(KanifButtonStyle(prominent: false))
-            } trailing: {
-                Button(model.lastCopied == text ? "Copied" : link == nil ? "Copy Text" : "Copy URL") { model.copy(text) }
-                    .buttonStyle(KanifButtonStyle(minWidth: 92))
-                if let link {
-                    Button("Open ↗") { NSWorkspace.shared.open(link) }
-                        .buttonStyle(KanifButtonStyle(prominent: false, minWidth: 92))
-                        .help("Open \(text) in the browser")
-                }
+            .padding(.top, KanifUI.Space.m)
+            .padding(.bottom, KanifUI.Space.xs)
+            if let link {
+                Text(link.host() ?? "").font(.system(size: KanifUI.Size.display, weight: .semibold)).lineLimit(1).truncationMode(.head)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, KanifUI.Space.margin)
+        .padding(.top, KanifUI.Space.margin)
+        // The whole of it, however long: nothing hidden before opening. The window is as tall as it
+        // needs; a very long text scrolls.
+        CappedScroll(maxHeight: 160) {
+            Text(text)
+                .font(.system(size: KanifUI.Size.body))
+                .foregroundStyle(link == nil ? KanifUI.inkColor : KanifUI.secondaryColor)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, KanifUI.Space.margin)
+        }
+        .padding(.top, KanifUI.Space.xxs)
+        .padding(.bottom, KanifUI.Space.s)
+        Footer {
+            Button("Scan again") { Task { await model.scanAgain() } }.buttonStyle(KanifButtonStyle(prominent: false))
+        } trailing: {
+            Button(model.lastCopied == text ? "Copied" : link == nil ? "Copy Text" : "Copy URL") { model.copy() }
+                .buttonStyle(KanifButtonStyle(minWidth: 92))
+            if let link {
+                Button("Open ↗") { NSWorkspace.shared.open(link) }
+                    .buttonStyle(KanifButtonStyle(prominent: false, minWidth: 92))
+                    .help("Open \(text) in the browser")
             }
         }
     }

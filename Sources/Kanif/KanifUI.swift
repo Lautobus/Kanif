@@ -8,7 +8,8 @@ import SwiftUI
 enum KanifUI {
     /// Each window has its width; the height follows the content.
     enum Width {
-        static let panel: CGFloat = 248
+        /// Room for the longest capture and its result, « Capture Window… » and « Record ».
+        static let panel: CGFloat = 274
         static let settings: CGFloat = 420
         static let download: CGFloat = 416
         static let convert: CGFloat = 402
@@ -75,6 +76,9 @@ enum KanifUI {
     static let body = dynamic(light: hex(0xFFFFFF), dark: hex(0x303135))
     static let ink = dynamic(light: hex(0x222222), dark: hex(0xF8F8F6))
     static let secondaryInk = dynamic(light: hex(0x676767), dark: hex(0xC5C6CB))
+    /// A switch that is off.
+    static let switchTrack = dynamic(light: hex(0x222222, 0.13), dark: hex(0xF8F8F6, 0.22))
+    static let switchSize = CGSize(width: 26, height: 15)
     static let line = dynamic(light: hex(0x222222, 0.13), dark: hex(0xF8F8F6, 0.13))
     /// Behind a control: a field, a menu, a plain button.
     static let soft = dynamic(light: hex(0x222222, 0.045), dark: hex(0xF8F8F6, 0.055))
@@ -113,6 +117,9 @@ enum KanifUI {
     /// The panel closing: the opening backwards (the content and the frame back into the arrow),
     /// quicker, ease-in. Under the 180 ms a capture waits after closing it: never in the picture.
     static let panelClosing: TimeInterval = 0.15
+    /// The menu of a value: the panel's spring, quicker since it is smaller, its lines' fade, and its
+    /// closing a third quicker than its opening.
+    static let menuSpring = (duration: 0.3, bounce: 0.25, fade: 0.1, closing: 0.7)
 
     /// A symbol's filled form when SF Symbols has one (gearshape → gearshape.fill): the sign that
     /// what it opens is showing.
@@ -316,18 +323,7 @@ struct ValuePicker<Value: Hashable>: View {
 
     var body: some View {
         if enabled {
-            Menu {
-                Picker(label, selection: $selection) {
-                    ForEach(options, id: \.self) { Text(title($0)).tag($0) }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                ValueLabel(text: title(selection))
-            }
-            .kanifMenu()
-            .accessibilityLabel(label)
-            .accessibilityValue(title(selection))
+            MenuValue(label: label, text: title(selection)) { MenuLine.choices(options, $selection, title: title) }
         } else {
             UnavailableValue(text: title(selection)).accessibilityLabel(label)
         }
@@ -344,19 +340,70 @@ struct UnavailableValue: View {
     }
 }
 
-/// What such a menu shows, for the ones that don't just pick a value.
+/// How a value that opens a menu looks, the same everywhere: blue text and two chevrons, what goes with
+/// it in gray before it; under the pointer, or its menu open, white on a blue tile, as a row of the
+/// panel or of the menu. `MenuValue` is the one to use; alone, for a value whose target is larger than
+/// it (a row of the panel).
 struct ValueLabel: View {
     let text: String
-    var symbol = "chevron.up.chevron.down"
+    /// Before the value: its name, when nothing else says it, or a pictogram.
+    var lead: String? = nil
+    var symbol: String? = nil
+    var size = KanifUI.Size.body
+    /// A value with nothing to choose from: plain gray text.
+    var opens = true
+    var lit = false
+    /// The row it is in is blue.
+    var onBlue = false
+
+    /// How far the tile goes around the text: 26 pt high, a button's height, around a setting's value.
+    static func tile(_ size: CGFloat) -> CGSize {
+        CGSize(width: 7, height: size == KanifUI.Size.body ? 4 : size == KanifUI.Size.small ? 3 : 5)
+    }
 
     var body: some View {
-        HStack(spacing: KanifUI.Space.s) {
-            Text(text).font(.system(size: KanifUI.Size.body)).lineLimit(1).truncationMode(.middle)
-            Image(systemName: symbol).font(.system(size: KanifUI.Glyph.tiny, weight: .regular))
+        let white = lit || onBlue
+        HStack(spacing: KanifUI.Space.xs) {
+            if let symbol {
+                Image(systemName: symbol).font(.system(size: KanifUI.Glyph.small, weight: .light))
+                    .foregroundStyle(white ? Color.white : KanifUI.secondaryColor)
+            }
+            if let lead { Text(lead).foregroundStyle(white ? Color.white : KanifUI.secondaryColor).fixedSize() }
+            Text(text).lineLimit(1).truncationMode(.middle)
+            if opens {
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: KanifUI.Glyph.tiny, weight: .regular))
+                    .padding(.leading, size == KanifUI.Size.body ? KanifUI.Space.xs : 0)
+            }
         }
-        .foregroundStyle(KanifUI.accentColor)
-        .padding(.vertical, KanifUI.Space.xs)
+        .font(.system(size: size, weight: size == KanifUI.Size.body ? .regular : .medium).monospacedDigit())
+        .foregroundStyle(white ? Color.white : opens ? KanifUI.accentColor : KanifUI.secondaryColor)
+        .background {
+            // Around the text, which keeps its place: the tile goes into the margins.
+            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(lit ? KanifUI.selectionColor : .clear)
+                .padding(.horizontal, -Self.tile(size).width).padding(.vertical, -Self.tile(size).height)
+        }
         .contentShape(Rectangle())
+    }
+}
+
+/// A value that opens Kanif's menu (KanifMenu): every one in Kanif but those of the panel's rows.
+struct MenuValue: View {
+    /// What it sets, for VoiceOver.
+    let label: String
+    let text: String
+    var lead: String? = nil
+    var symbol: String? = nil
+    var size = KanifUI.Size.body
+    var edge = KanifMenu.Edge.trailing
+    var help = ""
+    let lines: () -> [MenuLine]
+    @State private var over = false
+    @State private var open = false
+
+    var body: some View {
+        ValueLabel(text: text, lead: lead, symbol: symbol, size: size, lit: over || open)
+            .opensMenu(label, value: text, edge: edge, help: help, around: ValueLabel.tile(size), inset: ValueLabel.tile(size).width,
+                       hover: { over = $0 }, opened: { open = $0 }, lines: lines)
     }
 }
 
@@ -371,14 +418,29 @@ extension View {
         }
     }
 
-    /// A menu drawn by its own label only.
-    func kanifMenu() -> some View {
-        menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-    }
-
-    /// An on/off setting.
+    /// An on/off setting, or the state of an on/off tool: Kanif's one switch.
     func kanifSwitch(tint: Color = KanifUI.blueColor) -> some View {
-        toggleStyle(.switch).controlSize(.mini).tint(tint).labelsHidden()
+        toggleStyle(KanifSwitchStyle(tint: tint))
+    }
+}
+
+/// macOS's mini switch, drawn by Kanif: macOS grays its own in a window that doesn't have the
+/// keyboard, as a value's menu (KanifMenu), and on then looks like off.
+private struct KanifSwitchStyle: ToggleStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            Capsule().fill(configuration.isOn ? tint : Color(nsColor: KanifUI.switchTrack))
+                .frame(width: KanifUI.switchSize.width, height: KanifUI.switchSize.height)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle().fill(.white).padding(1.2).shadow(color: .black.opacity(0.22), radius: 0.8, y: 0.4)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(KanifUI.moderate, value: configuration.isOn)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
     }
 }
 
@@ -1089,7 +1151,7 @@ struct IndeterminateLine: View {
 
 // MARK: - Footer, empty state
 
-/// The bottom of a page or a window, the same everywhere (the settings, QR Code, the file tools,
+/// The bottom of a page or a window, the same everywhere (the settings, the QR codes, the file tools,
 /// signing in): a hairline inside the margins, then what to know on the left, in secondary text,
 /// and what to do on the right, buttons. It ends the page: nothing comes under it.
 struct Footer<Leading: View, Trailing: View>: View {
@@ -1755,12 +1817,13 @@ enum WindowSnapshot {
 // MARK: - Dock
 
 /// The tool's Dock icon carries the work: a progress bar and the number of files left, or « ! »
-/// when something failed.
+/// when something failed. Its row in Kanif's panel says the same (see ToolWork).
 @MainActor
 enum DockProgress {
     private static var bar: NSProgressIndicator?
 
     static func update(fraction: Double?, remaining: Int, failed: Bool) {
+        ToolWorkLine.tell(ToolWork(remaining: remaining, fraction: fraction, failed: failed))
         let tile = NSApp.dockTile
         if failed && remaining == 0 {
             tile.badgeLabel = "!"

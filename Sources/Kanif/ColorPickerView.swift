@@ -230,24 +230,10 @@ private struct PalettePage: View {
             .padding(.top, KanifUI.Space.m)
             Spacer(minLength: 0)
             Footer {
-                Menu {
-                    Picker("Copy as", selection: $model.paletteFormat) {
-                        ForEach(PaletteFormat.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } label: {
-                    HStack(spacing: KanifUI.Space.xs) {
-                        Text("Copy as")
-                        Text(model.paletteFormat.title).foregroundStyle(KanifUI.accentColor)
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: KanifUI.Glyph.tiny))
-                            .foregroundStyle(KanifUI.accentColor)
-                    }
-                    .contentShape(Rectangle())
+                MenuValue(label: "Copy as", text: model.paletteFormat.title, lead: "Copy as", size: KanifUI.Size.secondary, edge: .leading) {
+                    MenuLine.choices(PaletteFormat.allCases, $model.paletteFormat, title: \.title)
                 }
-                .kanifMenu()
-                .accessibilityLabel("Copy as")
-                .accessibilityValue(model.paletteFormat.title)
+                .fixedSize()
             } trailing: {
                 Button("Save…") { model.askToSavePalette() }
                     .buttonStyle(KanifButtonStyle(prominent: false))
@@ -435,21 +421,13 @@ private struct SavedPalettesMenu: View {
     @ObservedObject var model: ColorWindow
 
     var body: some View {
-        Menu {
-            if model.savedPalettes.isEmpty {
-                Text("No saved palette yet")
-            } else {
-                ForEach(model.savedPalettes, id: \.self) { name in
-                    Button(name) { model.loadPalette(named: name) }
-                }
-            }
-            Divider()
-            Button("Show in Finder") { model.showColorLists() }
-        } label: {
-            ValueLabel(text: "Saved Palettes")
+        MenuValue(label: "Saved Palettes", text: "Saved Palettes",
+                  help: "Palettes kept in macOS's color lists, also in the Colors panel of Pages, Keynote, TextEdit…") {
+            (model.savedPalettes.isEmpty ? [.header("No saved palette yet")]
+                : model.savedPalettes.map { name in .action(name) { model.loadPalette(named: name) } })
+                + [.divider, .action("Show in Finder") { model.showColorLists() }]
         }
-        .kanifMenu()
-        .help("Palettes kept in macOS's color lists, also in the Colors panel of Pages, Keynote, TextEdit…")
+        .fixedSize()
     }
 }
 
@@ -535,24 +513,13 @@ private struct ColorChip: View {
             VStack(alignment: .leading, spacing: 0) {
                 Group {
                     if choices {
-                        Menu {
-                            choice(.white, "White")
-                            choice(.black, "Black")
-                            Divider()
-                            ForEach(model.palette) { choice($0.color, model.hex($0.color)) }
-                            if !model.history.isEmpty {
-                                Divider()
-                                ForEach(model.history.prefix(12), id: \.self) { choice($0, model.hex($0)) }
-                            }
-                        } label: {
-                            HStack(spacing: 3) {
-                                Text(name)
-                                Image(systemName: "chevron.down").font(.system(size: KanifUI.Glyph.tiny, weight: .semibold))
-                            }
-                            .contentShape(Rectangle())
+                        MenuValue(label: name, text: name, size: KanifUI.Size.small, edge: .leading,
+                                  help: "White, black, a color of the palette or one picked before") {
+                            [choice(.white, "White"), choice(.black, "Black"), .divider]
+                                + model.palette.map { choice($0.color, model.hex($0.color)) }
+                                + (model.history.isEmpty ? [] : [.divider] + model.history.prefix(12).map { choice($0, model.hex($0)) })
                         }
-                        .kanifMenu()
-                        .help("White, black, a color of the palette or one picked before")
+                        .fixedSize()
                     } else {
                         Text(name)
                     }
@@ -579,22 +546,8 @@ private struct ColorChip: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 1))
     }
 
-    private func choice(_ color: RGBColor, _ title: String) -> some View {
-        Button { set(color) } label: {
-            Label { Text(title) } icon: { Image(nsImage: Self.dot(color)) }
-        }
-    }
-
-    /// A round swatch for a menu item.
-    static func dot(_ color: RGBColor) -> NSImage {
-        NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
-            let path = NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5))
-            color.nsColor.setFill()
-            path.fill()
-            NSColor.black.withAlphaComponent(0.15).setStroke()
-            path.stroke()
-            return true
-        }
+    private func choice(_ value: RGBColor, _ title: String) -> MenuLine {
+        .choice(title, chosen: value == color, swatch: value.nsColor) { set(value) }
     }
 }
 

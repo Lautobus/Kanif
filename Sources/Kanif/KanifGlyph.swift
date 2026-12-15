@@ -1,7 +1,7 @@
 import AppKit
 
-/// Kanif's marks. In the menu bar, the cube of the Dock icon: a 16-point template, drawn on the
-/// pixel grid (Kanif-MenuBar, direction A), the squircle filled, its eyes and smile cut out. For the
+/// Kanif's marks. In the menu bar, the cube of the Dock icon in outline, with its eyes and smile: a
+/// template, drawn on the pixel grid (Kanif-MenuBar, direction B). For the
 /// app icon's old drawing, still the pocket knife ("canif") in a Z.
 enum KanifGlyph {
     /// One-color glyph of `size` points, rendered at `scale`× in its own bitmap (the rivet holes and the
@@ -19,49 +19,53 @@ enum KanifGlyph {
     /// highlight on a click, dimmed on another screen's menu bar).
     static var menuBarImage: NSImage { menuBarImage(badged: false) }
 
-    /// The menu bar icon's box, in points.
-    static let menuBarSize: CGFloat = 16
+    /// The menu bar icon's box, in points: the cube is 16 points, with one around it. As tall as the
+    /// apps beside it (16 or 17), a little more than macOS's own symbols.
+    static let menuBarSize: CGFloat = 18
 
-    /// The cube, from KanifSolidTemplate.svg (16 × 16, y down there, y up here): a squircle with
-    /// continuous corners, two round eyes and a filled smile, cut out (even-odd).
-    static func cubePath(in rect: CGRect) -> NSBezierPath {
-        let k = rect.width / 16
-        func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: rect.minX + x * k, y: rect.minY + (16 - y) * k) }
-        let path = NSBezierPath()
-        path.windingRule = .evenOdd
-        path.move(to: p(8, 1))
-        path.curve(to: p(13.65, 2.35), controlPoint1: p(10.8, 1), controlPoint2: p(12.35, 1))
-        path.curve(to: p(15, 8), controlPoint1: p(15, 3.65), controlPoint2: p(15, 5.2))
-        path.curve(to: p(13.65, 13.65), controlPoint1: p(15, 10.8), controlPoint2: p(15, 12.35))
-        path.curve(to: p(8, 15), controlPoint1: p(12.35, 15), controlPoint2: p(10.8, 15))
-        path.curve(to: p(2.35, 13.65), controlPoint1: p(5.2, 15), controlPoint2: p(3.65, 15))
-        path.curve(to: p(1, 8), controlPoint1: p(1, 12.35), controlPoint2: p(1, 10.8))
-        path.curve(to: p(2.35, 2.35), controlPoint1: p(1, 5.2), controlPoint2: p(1, 3.65))
-        path.curve(to: p(8, 1), controlPoint1: p(3.65, 1), controlPoint2: p(5.2, 1))
-        path.close()
-        for x: CGFloat in [5, 11] { path.appendOval(in: NSRect(x: rect.minX + (x - 1) * k, y: rect.minY + (16 - 7 - 1) * k, width: 2 * k, height: 2 * k)) }
-        path.move(to: p(5.95, 9.86))
-        path.curve(to: p(7.01, 9.18), controlPoint1: p(5.55, 9.16), controlPoint2: p(6.56, 8.53))
-        path.curve(to: p(8.99, 9.18), controlPoint1: p(7.48, 9.91), controlPoint2: p(8.52, 9.91))
-        path.curve(to: p(10.05, 9.86), controlPoint1: p(9.44, 8.53), controlPoint2: p(10.45, 9.16))
-        path.curve(to: p(5.95, 9.86), controlPoint1: p(9.18, 11.38), controlPoint2: p(6.82, 11.38))
-        path.close()
-        return path
+    /// The cube, from KanifOutlineTemplate.svg (Kanif-MenuBar, direction B) enlarged from 14 points to
+    /// 16: a squircle's outline, two round eyes and a smile. Its edges, its line (1.5) and its eyes
+    /// (2.5) fall on whole pixels of a Retina screen: no gray along the line.
+    private static func drawCube(in rect: CGRect) {
+        let k = rect.width / menuBarSize
+        func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: rect.minX + x * k, y: rect.minY + (menuBarSize - y) * k) } // y down, as in the SVG
+        let outline = NSBezierPath()
+        outline.lineWidth = 1.5 * k
+        outline.move(to: p(9, 1.75))
+        outline.curve(to: p(14.852, 3.148), controlPoint1: p(11.9, 1.75), controlPoint2: p(13.505, 1.75))
+        outline.curve(to: p(16.25, 9), controlPoint1: p(16.25, 4.495), controlPoint2: p(16.25, 6.1))
+        outline.curve(to: p(14.852, 14.852), controlPoint1: p(16.25, 11.9), controlPoint2: p(16.25, 13.505))
+        outline.curve(to: p(9, 16.25), controlPoint1: p(13.505, 16.25), controlPoint2: p(11.9, 16.25))
+        outline.curve(to: p(3.148, 14.852), controlPoint1: p(6.1, 16.25), controlPoint2: p(4.495, 16.25))
+        outline.curve(to: p(1.75, 9), controlPoint1: p(1.75, 13.505), controlPoint2: p(1.75, 11.9))
+        outline.curve(to: p(3.148, 3.148), controlPoint1: p(1.75, 6.1), controlPoint2: p(1.75, 4.495))
+        outline.curve(to: p(9, 1.75), controlPoint1: p(4.495, 1.75), controlPoint2: p(6.1, 1.75))
+        outline.close()
+        outline.stroke()
+        let face = NSBezierPath()
+        for x: CGFloat in [4.5, 11] { face.appendOval(in: NSRect(origin: p(x, 9), size: NSSize(width: 2.5 * k, height: 2.5 * k))) }
+        face.move(to: p(6.657, 11.126))
+        face.curve(to: p(7.869, 10.349), controlPoint1: p(6.2, 10.326), controlPoint2: p(7.354, 9.606))
+        face.curve(to: p(10.131, 10.349), controlPoint1: p(8.406, 11.183), controlPoint2: p(9.594, 11.183))
+        face.curve(to: p(11.343, 11.126), controlPoint1: p(10.646, 9.606), controlPoint2: p(11.8, 10.326))
+        face.curve(to: p(6.657, 11.126), controlPoint1: p(10.349, 12.863), controlPoint2: p(7.651, 12.863))
+        face.close()
+        face.fill()
     }
 
     /// Where the update dot sits on the menu bar icon: over its top right corner (origin at the
     /// bottom left), like the badge of a notification.
-    static let updateDot = CGRect(x: 11.5, y: 11.5, width: 4.5, height: 4.5)
+    static let updateDot = CGRect(x: 13, y: 13, width: 5, height: 5)
 
-    /// `badged`: a new version of Kanif is waiting (see Updates). The cube keeps a thin notch around
-    /// where the update dot goes, so that the dot stands apart on any bar; the dot itself is
+    /// `badged`: a new version of Kanif is waiting (see Updates). The cube's outline stops
+    /// short of where the update dot goes, so that the dot stands apart on any bar; the dot itself is
     /// `MenuBarUpdateDot`, in red, over the icon. A template either way.
     static func menuBarImage(badged: Bool) -> NSImage {
         let image = NSImage(size: NSSize(width: menuBarSize, height: menuBarSize), flipped: false) { rect in
             guard let context = NSGraphicsContext.current else { return false }
             context.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
-            NSColor.black.setFill()
-            cubePath(in: rect).fill()
+            NSColor.black.set()
+            drawCube(in: rect)
             if badged {
                 context.compositingOperation = .destinationOut
                 NSBezierPath(ovalIn: updateDot.insetBy(dx: -1, dy: -1)).fill() // clear of the right eye
@@ -91,7 +95,8 @@ enum KanifGlyph {
             NSRect(x: 0, y: y, width: size.width, height: cell * zoom).fill()
             for (column, badged) in [false, true].enumerated() {
                 let icon = menuBarImage(badged: badged)
-                let frame = NSRect(x: (CGFloat(column) * cell + 7) * zoom, y: y + 7 * zoom, width: menuBarSize * zoom, height: menuBarSize * zoom)
+                let margin = (cell - menuBarSize) / 2
+                let frame = NSRect(x: (CGFloat(column) * cell + margin) * zoom, y: y + margin * zoom, width: menuBarSize * zoom, height: menuBarSize * zoom)
                 // Tinted as macOS tints a template: black on a light bar, white on a dark one.
                 let tinted = NSImage(size: frame.size, flipped: false) { rect in
                     icon.draw(in: rect)
@@ -262,7 +267,7 @@ enum KanifAppIcon {
 }
 
 /// The update dot, in the system red of the Dock's badges, over the menu bar icon. A view of its own
-/// on the status item's button: inside the icon it would be a template like the knife, so one color
+/// on the status item's button: inside the icon it would be a template like the cube, so one color
 /// with it. It follows the icon when the button changes width (the recording time beside it).
 final class MenuBarUpdateDot: NSView {
     static let color = NSColor.systemRed

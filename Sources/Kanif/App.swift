@@ -131,7 +131,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KanifTheme.follow()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            // Filled, like most menu bar icons: the outline version reads poorly at this size.
             button.image = KanifGlyph.menuBarImage
             button.imagePosition = .imageLeading
             button.toolTip = "Kanif"
@@ -155,6 +154,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.model.panelWillOpen()
         }
 
+        // The tool apps say what they have at work, for their rows.
+        ToolWorkLine.listen { [model] id, work in model.setWork(work, of: id) }
+
         // Updates: a new version puts a dot on the icon and a line in the panel (see Updates).
         updates = Updates()
         model.updates = updates
@@ -172,14 +174,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.panel.staysOpen = keep
             if !keep { self.panel.makeKey() }
         }
-        CodeWindow.shared.askForPermission = { [model] in _ = Capture.hasPermission(model) }
+        CodeReader.shared.hasPermission = { [model] in Capture.hasPermission(model) }
         model.setMenuBarTitle = { [weak self] title in
             self?.statusItem.button?.attributedTitle = title ?? NSAttributedString(string: "")
         }
 
         // Developer aids: `--open <tool id>` runs a tool at launch, `--show-panel` opens the panel
         // (to check it on screen), `--settings [capture|tools|dock]` the panel on Kanif's settings
-        // or the Tools in Dock window, `--qr create|read [text or picture]` the QR Code window. With `--snapshot-window
+        // or the Tools in Dock window, `--qr create [text]` or `--qr read <picture>` a QR code window. With `--snapshot-window
         // file.png`, they are drawn off screen into a PNG instead (see WindowSnapshot).
         let arguments = DeveloperAids.arguments
         func value(after flag: String, offset: Int = 1) -> String? {
@@ -220,7 +222,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if arguments.contains("--qr") {
-            WindowSnapshot.takeOrShow(CodeWindow.shared.demo(value(after: "--qr") ?? "create", value(after: "--qr", offset: 2)))
+            let given = value(after: "--qr", offset: 2)
+            if value(after: "--qr") == "read", let given {
+                WindowSnapshot.takeOrShow(CodeReader.shared.demo(given))
+            } else {
+                WindowSnapshot.takeOrShow(CodeMaker.shared.demo(given))
+            }
         }
         // `--demo-recording-hud`: the recording capsule with a running timer, without recording anything.
         if arguments.contains("--demo-recording-hud") {

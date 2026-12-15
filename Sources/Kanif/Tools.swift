@@ -3,13 +3,13 @@ import SwiftUI
 /// The groups of the panel's list, in order, a hairline between them. No group has a title:
 /// the names say it all, and what to do with a capture is asked by the bar after choosing it.
 enum ToolGroup: Int, CaseIterable, Hashable {
-    case capture, pick, media, code, system
+    case capture, pick, media, system
 }
 
 struct Tool: Identifiable {
     let id: String
-    /// As the panel's list says it. An ellipsis: a second choice comes after it, as Copy, Save or
-    /// Record once a capture's target is chosen.
+    /// As the panel's list says it, whatever its settings. An ellipsis: the tool does several things,
+    /// as Copy, Save or Record for a capture.
     let name: String
     /// In the settings.
     let shortName: String
@@ -18,7 +18,37 @@ struct Tool: Identifiable {
     let help: String
     /// For on/off tools: the switch at the end of the row.
     var isOn: (@MainActor (ToolboxModel) -> Bool)? = nil
+    /// What it is set to, at the end of its row, a click on which opens its menu: the setting is there
+    /// and nowhere else.
+    var value: ToolValue? = nil
     var run: @MainActor (ToolboxModel) async -> Void = { _ in }
+
+    /// The value to show now: always, but for an on/off tool only while it is on.
+    @MainActor func shownValue(in model: ToolboxModel) -> ToolValue? { isOn?(model) ?? true ? value : nil }
+}
+
+/// The value of a tool, in its row.
+struct ToolValue {
+    let label: String
+    /// It counts down: written again every second.
+    var counts = false
+    let text: @MainActor (ToolboxModel, Date) -> String
+    /// In full, for its tooltip and VoiceOver.
+    let help: @MainActor (ToolboxModel) -> String
+    let lines: @MainActor (ToolboxModel) -> [MenuLine]
+
+    /// What a capture does once its target is chosen: ask with the bar, or go straight to one result.
+    static func result(of target: CaptureTarget) -> ToolValue {
+        ToolValue(label: "Capture \(target.title), after selecting", text: { m, _ in (m.afterSelecting[target] ?? .ask).short },
+                  help: { m in
+                      let after = m.afterSelecting[target] ?? .ask
+                      return (after == .ask ? "Asks what to do once selected." : "\(after.title), straight after selecting.") + " Click to change."
+                  }, lines: { m in
+                      AfterSelecting.allCases.map { after in
+                          .choice(after.title, chosen: (m.afterSelecting[target] ?? .ask) == after) { m.setAfterSelecting(target, after) }
+                      }
+                  })
+    }
 }
 
 /// Every tool in the panel. To add a tool, add an entry here; its code goes in Capture.swift,
@@ -29,12 +59,15 @@ enum ToolCatalog {
         // MARK: Captures: what to take first, what to do with it next (see CaptureResult)
         Tool(id: "zone", name: "Capture Area…", shortName: "Capture Area", symbol: .area, group: .capture,
              help: "Drag across an area, or click one corner then the other (the loupe helps you aim), and adjust it with the handles. Then copy, save or record it.",
+             value: .result(of: .area),
              run: { m in await Capture.area(m) }),
         Tool(id: "window", name: "Capture Window…", shortName: "Capture Window", symbol: .window, group: .capture,
              help: "Click a window, then copy, save or record it. Esc to cancel.",
+             value: .result(of: .window),
              run: { m in await Capture.window(m) }),
         Tool(id: "screen", name: "Capture Screen…", shortName: "Capture Screen", symbol: .screen, group: .capture,
              help: "Copy, save or record the whole screen under the pointer.",
+             value: .result(of: .screen),
              run: { m in await Capture.screen(m) }),
         Tool(id: "scroll-capture", name: "Scrolling Capture…", shortName: "Scrolling Capture", symbol: .scroll, group: .capture,
              help: "Click a window where it scrolls (only that part lights up when its app tells Kanif): Kanif scrolls it to the end, makes one tall picture and puts it back where it was. Return stops there, Esc cancels. Needs the Accessibility permission to scroll by itself.",
@@ -47,10 +80,12 @@ enum ToolCatalog {
         Tool(id: "text-zone", name: "Extract Text", shortName: "Extract Text", symbol: .system("text.viewfinder"), group: .pick,
              help: "Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline).",
              run: { m in await Capture.textFromZone(m) }),
+        Tool(id: "qr-read", name: "Read QR Code", shortName: "Read QR Code", symbol: .system("viewfinder"), group: .pick,
+             help: "Select the area around a QR code, adjust it, then click inside: Kanif says what the code holds, to copy or open. Nothing opens by itself.",
+             run: { m in await Capture.readCode(m) }),
 
         // MARK: Media
-        Tool(id: "download-video", name: "Download Video", shortName: "Download Video",
-             symbol: .system("square.and.arrow.down"), group: .media,
+        Tool(id: "download-video", name: "Download Video", shortName: "Download Video", symbol: .system("square.and.arrow.down"), group: .media,
              help: "Downloads the video of a web page from its link (copied, pasted or dropped).",
              run: { m in
                  m.closePanel()
@@ -68,26 +103,23 @@ enum ToolCatalog {
                  m.closePanel()
                  ToolApps.launch("convert-image", from: m)
              }),
-
-        // MARK: QR codes
-        Tool(id: "qr-create", name: "Create QR Code…", shortName: "Create QR Code", symbol: .system("qrcode"), group: .code,
+        Tool(id: "qr-create", name: "Create QR Code", shortName: "Create QR Code", symbol: .system("qrcode"), group: .media,
              help: "Makes the QR code of a link or a text, to copy or save as a picture.",
              run: { m in
                  m.closePanel()
-                 CodeWindow.shared.open(.create, returningTo: m.previousApp)
-             }),
-        Tool(id: "qr-read", name: "Read QR Code…", shortName: "Read QR Code", symbol: .system("viewfinder"), group: .code,
-             help: "Says what a QR code holds: one on the screen, or in a picture you drop, paste or choose. Nothing opens by itself.",
-             run: { m in
-                 m.closePanel()
-                 CodeWindow.shared.open(.read, returningTo: m.previousApp)
+                 CodeMaker.shared.open(returningTo: m.previousApp)
              }),
 
         // MARK: System
         Tool(id: "awake", name: "Stay Awake", shortName: "Stay Awake", symbol: .system("moon"), group: .system,
-             help: "Keeps the Mac and the display awake until you turn it off.",
+             help: "Keeps the Mac awake, for a time or until you turn it off. Once it is on, click the time to change it.",
              isOn: { m in m.keepAwake },
-             run: { m in m.keepAwake = SystemTools.setKeepAwake(!m.keepAwake) }),
+             value: ToolValue(label: "Stay Awake, time left", counts: true, text: { m, now in m.awakeLeft(at: now) },
+                              help: { m in
+                                  m.awakeUntil.map { "Until \($0.formatted(date: .omitted, time: .shortened)). Click to change." }
+                                      ?? "Until you turn it off. Click to set a time."
+                              }, lines: { m in m.awakeLines }),
+             run: { m in m.setAwake(!m.keepAwake) }),
         Tool(id: "hidden", name: "Hidden Files", shortName: "Hidden Files", symbol: .system("eye"), group: .system,
              help: "Shows or hides hidden files in the Finder.",
              isOn: { m in m.hiddenFilesVisible },

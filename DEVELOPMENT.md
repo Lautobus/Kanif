@@ -107,11 +107,11 @@ To check the window during or after real work: `.build/release/Kanif --tool down
 
 ## Kanif's own windows
 
-The Color Picker, QR Code, the settings and Tools in Dock belong to Kanif itself (not tool apps), to keep a single permission: the loupe and the selection freeze the screen with the Screen Recording permission. While one of them is open, Kanif becomes a regular app (Dock, ⌘Tab, Kanif / Edit / View / Window menus); it goes back to a menu bar app when the last one closes (`KanifWindows`). ⌘Q and the Dock's Quit only close the windows; Kanif quits only from its settings (or at logout), and asks first if a recording is in progress.
+The Color Picker, Create QR Code, Read QR Code, the settings and Tools in Dock belong to Kanif itself (not tool apps), to keep a single permission: the loupe and the selection freeze the screen with the Screen Recording permission. While one of them is open, Kanif becomes a regular app (Dock, ⌘Tab, Kanif / Edit / View / Window menus); it goes back to a menu bar app when the last one closes (`KanifWindows`). ⌘Q and the Dock's Quit only close the windows; Kanif quits only from its settings (or at logout), and asks first if a recording is in progress.
 
 **Color Picker**: three tabs (View menu, ⌘1…⌘3). Color: the color on show, its values (a click copies), Scale, Tints, Shades, Tones, Harmony and History. Palette: 2 to 8 colors, lockable, dragged and checked as in the Finder (`ReorderStrip`), their shades, Generate, an image's colors, macOS's color lists (~/Library/Colors, `NSColorList`). Contrast: the color as text on a background, and what it reads for. Trying a color changes the color only: the starting color stays, Restore goes back. The palette is kept between launches (`colorPicker.palette`, `colorPicker.paletteLocks`). ↩ picks into the tab on show; on Palette the space bar generates, Delete removes the checked blocks; ⌘Z undoes (the window's UndoManager, from ColorWindow). Right-click a color for another format.
 
-**QR Code**: Create (Core Image) and Read (Vision): a picture dropped, pasted or chosen, or an area of the screen. Only an http(s) address with a site gets an Open button, its whole address in sight; nothing opens by itself.
+**QR codes**: two tools, each with its window (`CodeMaker`, `CodeReader`, on a shared `CodeWindow`). Create QR Code: a link or a text (Core Image). Read QR Code: a gesture, like Extract Text: the area is selected, then read (Vision), and the window only shows what was found; nothing found, a message and everything stays as it was. Vision's first reading takes a second or two, so it is readied while the area is being chosen (`QRCode.getReady`). Scan again selects another area. A picture dropped on that window or pasted in it is read too, without a word about it in the window: a code in a picture is nearly always on the screen already. Only an http(s) address with a site gets an Open button, its whole address in sight; nothing opens by itself.
 
 To check the windows without opening anything, add `--snapshot-window window.png` to one of these: the window draws off screen into the PNG, title bar included, then the app quits (no screenshot, so no permission):
 
@@ -125,15 +125,21 @@ To check the windows without opening anything, add `--snapshot-window window.png
 
 Without `--snapshot-window`, they open on screen.
 
-A picture doesn't prove that a control works: test a button with a real click (`NSWindow.sendEvent`, the release posted first with `NSApp.postEvent`), not by calling its action. A drag the same way: the press, the moves (`leftMouseDragged`, a few milliseconds apart) and the release, posted in that order to the window off screen. In December 2026 the capture bar drew perfectly and ignored every click, because the view holding it swallowed them.
+A picture doesn't prove that a control works: test a button with a real click (`NSWindow.sendEvent`, the release posted first with `NSApp.postEvent`), not by calling its action. A value's menu follows the events as the app gets them: post them with `NSApp.postEvent`, with `KanifMenu.testArea` set (it keeps the menu off the screen and deaf to the user's own clicks). Cut the file choosers out of such a test (`runModal`): a click beside its target opens a real one on the user's screen. A drag the same way: the press, the moves (`leftMouseDragged`, a few milliseconds apart) and the release, posted in that order to the window off screen. In December 2026 the capture bar drew perfectly and ignored every click, because the view holding it swallowed them.
 
 ## Kanif's settings
 
 A page of the panel (`PanelSettings.swift`), three tabs, from the panel's gear or Kanif › Settings… (⌘,), which opens the panel on them. The gear again or Esc brings the tools back; each opening starts on the tools. While the folder chooser of Capture is open, the popover is `.applicationDefined` (`keepPanelOpen`), else it would close.
 
 - **General**: open at login, Tools in Dock, drop on the menu bar icon, updates, the theme (`theme`, read by the tool apps too), Quit Kanif.
-- **Capture**: what happens after selecting an area, a window or the screen (`afterSelecting.area`, `.window`, `.screen`: ask, copy, save, record). Where screenshots go and their format are macOS's own settings (`com.apple.screencapture`, `location` and `type`): changing them here changes them for ⇧⌘3 and ⇧⌘4 too.
+- **Capture**: Where screenshots go and their format are macOS's own settings (`com.apple.screencapture`, `location` and `type`): changing them here changes them for ⇧⌘3 and ⇧⌘4 too.
 - **Tools**: which tools are in the panel (`disabledTools`: off, a tool is not in the panel and dropped files don't go to it; Stay Awake stops first), and their order (`toolOrder`: `standard`, Kanif's, in groups, or `custom`; `customToolOrder`: every tool, on or off, so one switched back on finds its place, and the separators, `separator-1`, `separator-2`…, which the panel draws as hairlines; a tool the saved order doesn't know comes last; empty, it is Kanif's order with a separator between two groups, which Reset brings back). The panel's height comes out of it (`PanelMetrics`). The panel has no right-click menu: this is the one place.
+
+**What the tool apps have at work** (`ToolWork.swift`): each one tells Kanif over distributed notifications (`com.lautobus.kanif.work`: files left, percentage, failure; never a name nor a link) when what its row would say changes, from the one place that writes its Dock icon (`DockProgress.update`). Kanif asks once as it starts, hears only its own tools, and watches them until they end, a crash included. A development build run on its own says nothing: no identity.
+
+**In the panel, not in the settings** (`ToolValue`): what happens once an area, a window or the screen is chosen (`afterSelecting.area`, `.window`, `.screen`: ask, copy, save, record).
+
+**Stay Awake** has its settings in its own menu, on its row (`ToolboxModel.setAwake`, `awakeLines`): how long it lasts (`stayAwake.minutes`, 0: until switched off, the first time) and whether the display may sleep (`stayAwake.displaySleeps`: a system assertion instead of a display one). Both are kept; whether it is on isn't: it starts off.
 
 Nothing reads the settings of earlier versions: tools switched off or moved down in 2.5 and 2.6 start again switched on, in Kanif's order.
 
@@ -152,7 +158,7 @@ Kanif depends on nothing installed on the Mac. It carries in `Contents/MacOS`:
 
 ## Adding a tool
 
-1. Add an entry in `Sources/Kanif/Tools.swift` (`ToolCatalog.all`): id, name (a verb and its object; an ellipsis if a second choice comes after it, as Copy, Save or Record after a capture), short name for the settings, pictogram, group, help, action. Its place in the catalogue is its place in Kanif's order; in a Custom order saved before it existed, it comes last.
+1. Add an entry in `Sources/Kanif/Tools.swift` (`ToolCatalog.all`): id, name (a verb and its object; an ellipsis if it does several things, as Copy, Save or Record for a capture), short name for the settings, pictogram, group, help, action; with something to set while using it, its `ToolValue`. Its place in the catalogue is its place in Kanif's order; in a Custom order saved before it existed, it comes last.
 2. Put its code in `Capture.swift`, `SystemTools.swift` or a new file.
 3. Pictogram (`PanelSymbol`): an SF Symbol in the light weight, or a drawing with the same stroke.
 4. A tool app also needs a Dock icon: its tile in `ToolTiles` (`ToolIcon.swift`), drawn in code in `ToolPictogram.swift`, never with an SF Symbol: their license forbids them in app icons.
@@ -167,7 +173,9 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 | File | Role |
 |---|---|
 | `App.swift` | Startup, menu bar icon, opening the panel |
-| `MenuPanel.swift` | The panel's window, drawn by Kanif: its shape and arrow, where it hangs, opening and closing like a popover, its spring between two sizes |
+| `KanifMenu.swift` | The one menu of Kanif (`opensMenu`, `MenuLine`): its lines, its window, pointer and keyboard |
+| `ToolWork.swift` | What the tool apps have at work, from them to their rows in the panel |
+| `MenuPanel.swift` | `PanelMotion`, the spring the panel and the menus share, and the panel's window, drawn by Kanif: its shape and arrow, where it hangs, opening and closing like a popover, its spring between two sizes |
 | `ToolsPanel.swift` | The panel: its two pages (tools, settings) and their header, the list and its measures, the highlight, the keyboard |
 | `PanelSettings.swift` | Kanif's settings in the panel (general, capture, tools: switches and order) and the Tools in Dock window |
 | `KanifWindows.swift` | Kanif's own windows: in the Dock while one is open, the focus given back; the theme |
@@ -175,7 +183,7 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 | `Tools.swift` | The tools, their groups, the panel's pictograms |
 | `ToolIcon.swift` | The tiles: Dock icons of the tool apps, pictures of the site |
 | `ToolPictogram.swift` | The tiles' pictograms, drawn in code (no SF Symbol) |
-| `KanifGlyph.swift` | Kanif's knife: menu bar icon and app icon |
+| `KanifGlyph.swift` | The menu bar icon (the cube) and its update dot; the old knife |
 | `Capture.swift` | Copy, save or record an area (from the frozen screen: its own pixels and colour profile, the same file as ⇧⌘4), a window or the screen (through `screencapture`, with macOS's own thumbnail); text from an area |
 | `CaptureBar.swift` | The bar beside what is chosen: Copy, Save…, Record, and where it goes |
 | `ZoneSelector.swift` | The one selector for areas, windows, screens and pixels, on the frozen screen: loupe and crosshair, an area to adjust (handles, move), the bar or a click inside; `--snapshot-selection` draws its states |
@@ -185,7 +193,7 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 | `ColorPicker.swift` | The Color Picker: colors and notations, picking, history, undo; Kanif's menus |
 | `ColorPalette.swift` | Its palette: Generate, an image's main colors, macOS's color lists, Copy as; what a text pair reads for |
 | `ColorPickerView.swift` | Its window: the tabs Color, Palette, Contrast, and its settings |
-| `QRCode.swift` | QR codes: making, reading, and their window |
+| `QRCode.swift` | QR codes: making, reading, and their two windows |
 | `RecordingHUD.swift` | The floating plate with the Stop button while recording |
 | `ToastHUD.swift` | The small confirmation under the menu bar (text copied…) |
 | `SystemTools.swift` | Stay awake, hidden files, display sleep |

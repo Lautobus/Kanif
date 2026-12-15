@@ -149,18 +149,11 @@ struct FileToolHead<Format: Hashable, Size: Hashable>: View {
         HStack {
             Button("Add files…", action: add).buttonStyle(KanifButtonStyle(prominent: false))
             Spacer(minLength: KanifUI.Space.s)
-            Menu {
-                Picker("Format", selection: $format) { ForEach(formats, id: \.self) { Text(formatTitle($0)).tag($0) } }
-                    .pickerStyle(.inline)
-                Picker("Size", selection: $size) { ForEach(sizes, id: \.self) { Text(sizeTitle($0)).tag($0) } }
-                    .pickerStyle(.inline)
-            } label: {
-                ValueLabel(text: "\(formatTitle(format))  ·  \(sizeTitle(size))", symbol: "chevron.down")
+            MenuValue(label: "Output", text: "\(formatTitle(format))  ·  \(sizeTitle(size))", help: help) {
+                [.header("Format")] + MenuLine.choices(formats, $format, title: formatTitle)
+                    + [.divider, .header("Size")] + MenuLine.choices(sizes, $size, title: sizeTitle)
             }
-            .kanifMenu()
-            .help(help)
-            .accessibilityLabel("Output")
-            .accessibilityValue("\(formatTitle(format)), \(sizeTitle(size))")
+            .fixedSize()
         }
     }
 }
@@ -256,18 +249,13 @@ struct OutputSettings<Choices: View>: View {
         VStack(spacing: 0) {
             SettingSection("Output").padding(.top, KanifUI.Space.m)
             SettingRow("Save to") {
-                Menu {
-                    Toggle("Next to the original", isOn: Binding(get: { folderPath.isEmpty }, set: { if $0 { folderPath = "" } }))
-                    if !folderPath.isEmpty {
-                        Toggle(FileManager.default.displayName(atPath: folderPath), isOn: .constant(true))
-                    }
-                    Button("Choose a Folder…", action: choose)
-                } label: {
-                    ValueLabel(text: folderPath.isEmpty ? "Next to the original" : FileManager.default.displayName(atPath: folderPath))
+                let folder = FileManager.default.displayName(atPath: folderPath)
+                MenuValue(label: "Save to", text: folderPath.isEmpty ? "Next to the original" : folder,
+                          help: folderPath.isEmpty ? "" : (folderPath as NSString).abbreviatingWithTildeInPath) {
+                    [.choice("Next to the original", chosen: folderPath.isEmpty) { folderPath = "" }]
+                        + (folderPath.isEmpty ? [] : [.choice(folder, chosen: true) {}])
+                        + [.action("Choose a Folder…", run: choose)]
                 }
-                .kanifMenu()
-                .help(folderPath.isEmpty ? "" : (folderPath as NSString).abbreviatingWithTildeInPath)
-                .accessibilityLabel("Save to")
             }
             choices
         }

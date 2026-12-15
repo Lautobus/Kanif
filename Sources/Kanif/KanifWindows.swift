@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Kanif's own windows (Color Picker, QR Code, the settings, Tools in Dock). Kanif lives in the
+/// Kanif's own windows (Color Picker, the two of QR codes, the settings, Tools in Dock). Kanif lives in the
 /// menu bar; while one of them is open it is a regular app, in the Dock and in ⌘Tab with its
 /// menus, so the window stays at hand once the panel has closed. When the last one closes, Kanif
 /// goes back to the menu bar and the app used before comes back in front.

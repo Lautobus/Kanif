@@ -90,6 +90,11 @@ private struct ToolList: View {
     @State private var byKeyboard = false
     /// There is more under the edge.
     @State private var moreBelow = false
+    /// The tool whose value is under the pointer, and the one whose value's menu is open.
+    @State private var overValue: String?
+    @State private var openValue: String?
+    /// Counts, tool by tool, the menus asked for with →.
+    @State private var valueOpenings: [String: Int] = [:]
 
     init(model: ToolboxModel, row: String?) {
         self.model = model
@@ -196,21 +201,58 @@ private struct ToolList: View {
     private func rows(_ tools: [Tool]) -> some View {
         VStack(spacing: PanelMetrics.rowSpacing) {
             ForEach(tools) { tool in
-                PanelRow(title: tool.name, symbol: tool.symbol, highlighted: highlighted == tool.id,
+                let value = tool.shownValue(in: model)
+                // On its value, only the value lights up: a click there opens its menu, nothing else.
+                let lit = highlighted == tool.id && !(value != nil && (overValue == tool.id || openValue == tool.id))
+                PanelRow(title: tool.name, symbol: tool.symbol, highlighted: lit,
                          help: tool.help, hover: { hover(tool.id, $0) }) {
                     model.run(tool)
                 } accessory: {
-                    if let isOn = tool.isOn {
-                        Toggle(tool.shortName, isOn: .constant(isOn(model)))
-                            .kanifSwitch(tint: highlighted == tool.id ? Color.white.opacity(0.35) : KanifUI.blueColor)
-                            .allowsHitTesting(false) // the whole row is the switch
-                            .accessibilityHidden(true)
+                    HStack(spacing: KanifUI.Space.s) {
+                        if let value { valueLabel(value, of: tool.id, onBlue: lit) }
+                        // What a tool app has at work: to read, not to click.
+                        if let work = model.work[tool.id]?.text {
+                            ValueLabel(text: work, size: KanifUI.Size.secondary, opens: false, onBlue: lit).fixedSize()
+                        }
+                        if let isOn = tool.isOn {
+                            Toggle(tool.shortName, isOn: .constant(isOn(model)))
+                                .kanifSwitch(tint: lit ? Color.white.opacity(0.35) : KanifUI.blueColor)
+                                .allowsHitTesting(false) // the whole row is the switch
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
+                .overlay(alignment: .trailing) {
+                    if let value {
+                        // As tall as the row, from the name to halfway to the switch, or to the row's end.
+                        let end = tool.isOn == nil ? KanifUI.Space.m : KanifUI.Space.xs
+                        valueLabel(value, of: tool.id).hidden()
+                            .padding(.leading, KanifUI.Space.s)
+                            .padding(.trailing, end)
+                            .frame(height: PanelMetrics.row)
+                            .opensMenu(value.label, value: value.text(model, .now), edge: tool.isOn == nil ? .trailing : .leading,
+                                       help: value.help(model), inset: tool.isOn == nil ? end : KanifUI.Space.s,
+                                       openings: valueOpenings[tool.id, default: 0], hover: { over in
+                                           if over { overValue = tool.id } else if overValue == tool.id { overValue = nil }
+                                       }, opened: { openValue = $0 ? tool.id : nil }) { value.lines(model) }
+                            .padding(.trailing, KanifUI.Space.margin - end + (tool.isOn == nil ? 0 : KanifUI.switchSize.width + KanifUI.Space.s))
                     }
                 }
                 .id(tool.id)
-                .accessibilityValue(tool.isOn.map { $0(model) ? "On" : "Off" } ?? "")
+                .accessibilityValue(tool.isOn.map { $0(model) ? "On" : "Off" } ?? model.work[tool.id]?.text ?? "")
             }
         }
+    }
+
+    private func valueLabel(_ value: ToolValue, of id: String, onBlue: Bool = false) -> some View {
+        func label(_ now: Date) -> ValueLabel {
+            ValueLabel(text: value.text(model, now), size: KanifUI.Size.secondary, lit: overValue == id || openValue == id, onBlue: onBlue)
+        }
+        return Group {
+            if value.counts { TimelineView(.periodic(from: .now, by: 1)) { label($0.date) } } else { label(.now) }
+        }
+        .fixedSize()
+        .accessibilityHidden(true)
     }
 
     // MARK: Using it
@@ -228,6 +270,8 @@ private struct ToolList: View {
         case .down: highlighted = order.isEmpty ? nil : order[index.map { ($0 + 1) % order.count } ?? 0].id
         case .up: highlighted = order.isEmpty ? nil : order[index.map { ($0 + order.count - 1) % order.count } ?? order.count - 1].id
         case .go: if let index { model.run(order[index]) }
+        case .right:
+            if let index, order[index].shownValue(in: model) != nil { valueOpenings[order[index].id, default: 0] += 1 }
         case .close: model.dismissPanel()
         case .selectAll, .delete: break
         }
@@ -295,7 +339,7 @@ private struct PanelRow<Accessory: View>: View {
 
 // MARK: - Keyboard
 
-enum PanelKey { case up, down, go, close, selectAll, delete }
+enum PanelKey { case up, down, right, go, close, selectAll, delete }
 
 /// Takes the panel's keyboard: arrows, Return or Space, Esc. First in line each time the panel
 /// opens. With the settings showing: Esc (a selection first, then back to the tools), and in
@@ -333,6 +377,7 @@ private struct KeyCatcher: NSViewRepresentable {
             switch event.keyCode {
             case 125: press(.down)
             case 126: press(.up)
+            case 124: press(.right)
             case 36, 76, 49: press(.go)
             case 53: press(.close)
             case 51, 117: press(.delete)

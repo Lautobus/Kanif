@@ -920,7 +920,7 @@ struct ChoiceBar: View {
 
     var body: some View {
         if let offer = job.offer, let choice = job.choice {
-            HStack(spacing: KanifUI.Space.s) {
+            HStack(spacing: KanifUI.Space.l) {
                 if !offer.qualities.isEmpty { quality(offer, choice) }
                 if !offer.subtitles.isEmpty { subtitles(offer, choice) }
                 audio(offer, choice)
@@ -937,25 +937,20 @@ struct ChoiceBar: View {
     private func change(_ edit: (inout VideoChoice) -> Void) {
         guard var choice = job.choice else { return }
         edit(&choice)
+        guard choice != job.choice else { return } // the one it has already
         VideoDownloader.shared.change(job, to: choice)
     }
 
     // MARK: Quality
 
     private func quality(_ offer: VideoOffer, _ choice: VideoChoice) -> some View {
-        Menu {
-            ForEach(offer.qualities, id: \.height) { quality in
-                Toggle(isOn: Binding(get: { choice.height == quality.height },
-                                     set: { if $0 { change { $0.height = quality.height } } })) {
-                    Text(label(quality))
-                }
+        let title = choice.height.map { "\($0)p" } ?? "Best"
+        return MenuValue(label: "Quality", text: title, size: KanifUI.Size.secondary, edge: .leading, help: "Quality") {
+            offer.qualities.map { quality in
+                .choice(label(quality), chosen: choice.height == quality.height) { change { $0.height = quality.height } }
             }
-        } label: {
-            ChoiceLabel(text: choice.height.map { "\($0)p" } ?? "Best", symbol: nil)
         }
-        .accessibilityLabel("Quality")
-        .kanifMenu()
-        .help("Quality")
+        .fixedSize()
     }
 
     /// "1080p · ≈ 1.2 GB" before the download; after it, what a change would fetch.
@@ -972,22 +967,15 @@ struct ChoiceBar: View {
 
     /// Every subtitle is in the file: the menu picks the one shown when the video opens.
     private func subtitles(_ offer: VideoOffer, _ choice: VideoChoice) -> some View {
-        Menu {
-            Toggle(isOn: Binding(get: { choice.subtitle == nil }, set: { if $0 { change { $0.subtitle = nil } } })) {
-                Text("None Shown")
-            }
-            Divider()
-            ForEach(offer.subtitles, id: \.key) { track in
-                Toggle(isOn: Binding(get: { choice.subtitle == track.key }, set: { if $0 { change { $0.subtitle = track.key } } })) {
-                    Text(track.name)
+        let title = choice.subtitle.flatMap { offer.subtitle($0)?.shortName } ?? "Off"
+        return MenuValue(label: "Subtitles shown", text: title, symbol: "captions.bubble", size: KanifUI.Size.secondary, edge: .leading,
+                         help: "Shown when the video opens. All \(offer.subtitles.count) subtitles are in the file, to pick in the player.") {
+            [.choice("None Shown", chosen: choice.subtitle == nil) { change { $0.subtitle = nil } }, .divider]
+                + offer.subtitles.map { track in
+                    .choice(track.name, chosen: choice.subtitle == track.key) { change { $0.subtitle = track.key } }
                 }
-            }
-        } label: {
-            ChoiceLabel(text: choice.subtitle.flatMap { offer.subtitle($0)?.shortName } ?? "Off", symbol: "captions.bubble")
         }
-        .kanifMenu()
-        .help("Shown when the video opens. All \(offer.subtitles.count) subtitles are in the file, to pick in the player.")
-        .accessibilityLabel("Subtitles shown")
+        .fixedSize()
     }
 
 
@@ -996,21 +984,15 @@ struct ChoiceBar: View {
     /// One sound in the file, chosen like the quality.
     @ViewBuilder private func audio(_ offer: VideoOffer, _ choice: VideoChoice) -> some View {
         if offer.audios.count > 1 {
-            Menu {
-                ForEach(offer.audios, id: \.key) { track in
-                    Toggle(isOn: Binding(get: { choice.audios == [track.key] },
-                                         set: { if $0 { change { $0.audios = [track.key] } } })) {
-                        Text(track.name)
-                    }
+            MenuValue(label: "Audio", text: audioTitle(offer, choice), symbol: "speaker.wave.2", size: KanifUI.Size.secondary, edge: .leading, help: "Audio") {
+                offer.audios.map { track in
+                    .choice(track.name, chosen: choice.audios == [track.key]) { change { $0.audios = [track.key] } }
                 }
-            } label: {
-                ChoiceLabel(text: audioTitle(offer, choice), symbol: "speaker.wave.2")
             }
-            .kanifMenu()
-            .help("Audio")
-            .accessibilityLabel("Audio")
+            .fixedSize()
         } else if let only = offer.audios.first {
-            ChoiceLabel(text: only.shortName, symbol: "speaker.wave.2", opens: false)
+            ValueLabel(text: only.shortName, symbol: "speaker.wave.2", size: KanifUI.Size.secondary, opens: false)
+                .fixedSize()
                 .help("The only audio track")
         }
     }
@@ -1019,28 +1001,6 @@ struct ChoiceBar: View {
     private func audioTitle(_ offer: VideoOffer, _ choice: VideoChoice) -> String {
         let tracks = choice.audios.compactMap { offer.audio($0) }
         return tracks.count == 1 ? tracks[0].shortName : "\(tracks.count) tracks"
-    }
-}
-
-/// A menu of the row: what is chosen, on a soft tile.
-private struct ChoiceLabel: View {
-    let text: String
-    let symbol: String?
-    /// A single track has nothing to choose: no tile, no chevron.
-    var opens = true
-
-    var body: some View {
-        HStack(spacing: KanifUI.Space.xs) {
-            if let symbol { Image(systemName: symbol).font(.system(size: KanifUI.Glyph.small, weight: .light)).foregroundStyle(KanifUI.secondaryColor) }
-            Text(text).font(.system(size: KanifUI.Size.secondary, weight: .medium)).foregroundStyle(opens ? KanifUI.inkColor : KanifUI.secondaryColor).lineLimit(1)
-            if opens {
-                Image(systemName: "chevron.down").font(.system(size: KanifUI.Glyph.tiny, weight: .medium)).foregroundStyle(KanifUI.secondaryColor).padding(.leading, KanifUI.Space.xs)
-            }
-        }
-        .padding(.horizontal, opens ? KanifUI.Space.s : KanifUI.Space.xxs)
-        .frame(height: 25)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(opens ? KanifUI.softColor : .clear))
-        .contentShape(Rectangle())
     }
 }
 

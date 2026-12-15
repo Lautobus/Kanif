@@ -5,17 +5,20 @@ import IOKit.pwr_mgt
 enum SystemTools {
     private static var awakeAssertion: IOPMAssertionID = 0
 
-    /// Keeps the Mac and the display awake while on. Returns the new state.
-    static func setKeepAwake(_ on: Bool) -> Bool {
+    /// Keeps the Mac awake while on, and its display unless it may sleep. Returns the new state.
+    /// Asked again while on, it takes the new kind before letting go of the old one.
+    static func setKeepAwake(_ on: Bool, displaySleeps: Bool = false) -> Bool {
+        let before = awakeAssertion
+        defer { if on, before != 0, awakeAssertion != before { IOPMAssertionRelease(before) } }
         if on {
             var id: IOPMAssertionID = 0
             let result = IOPMAssertionCreateWithName(
-                kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+                (displaySleeps ? kIOPMAssertionTypePreventUserIdleSystemSleep : kIOPMAssertionTypePreventUserIdleDisplaySleep) as CFString,
                 IOPMAssertionLevel(kIOPMAssertionLevelOn),
                 "Stay Awake (Kanif)" as CFString,
                 &id
             )
-            guard result == kIOReturnSuccess else { return false }
+            guard result == kIOReturnSuccess else { return before != 0 }
             awakeAssertion = id
             return true
         }

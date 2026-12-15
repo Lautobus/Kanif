@@ -132,16 +132,6 @@ private struct CaptureSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingSection("After selecting")
-            ForEach(CaptureTarget.allCases, id: \.self) { target in
-                SettingRow(target.title) {
-                    ValuePicker(target.title, selection: Binding(
-                        get: { model.afterSelecting[target] ?? .ask },
-                        set: { model.setAfterSelecting(target, $0) }
-                    ), options: AfterSelecting.allCases, title: \.title)
-                }
-            }
-            RowDivider()
             SettingRow("Save location") { FolderMenu(model: model) }
             SettingRow("Image format", detail: "Both are shared with macOS's ⇧⌘3 and ⇧⌘4.") {
                 ValuePicker("Image format", selection: Binding(get: { Screenshots.format }, set: { model.setCaptureFormat($0) }),
@@ -168,21 +158,10 @@ private struct FolderMenu: View {
     var body: some View {
         let current = model.captureFolderURL
         let folders = usual.contains { same($0, current) } ? usual : usual + [current]
-        Menu {
-            ForEach(folders, id: \.path) { folder in
-                Toggle(isOn: Binding(get: { same(folder, current) }, set: { if $0 { model.setCaptureFolder(folder) } })) {
-                    Text(name(folder))
-                }
-            }
-            Button("Other…", action: choose)
-            Divider()
-            Button("Show in Finder") { NSWorkspace.shared.open(current) }
-        } label: {
-            ValueLabel(text: name(current))
+        MenuValue(label: "Save location", text: name(current)) {
+            folders.map { folder in .choice(name(folder), chosen: same(folder, current)) { model.setCaptureFolder(folder) } }
+                + [.action("Other…", run: choose), .divider, .action("Show in Finder") { NSWorkspace.shared.open(current) }]
         }
-        .kanifMenu()
-        .accessibilityLabel("Save location")
-        .accessibilityValue(name(current))
     }
 
     private func name(_ folder: URL) -> String { FileManager.default.displayName(atPath: folder.path) }
