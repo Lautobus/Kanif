@@ -8,6 +8,24 @@
     <description>New versions of Kanif.</description>
     <language>en</language>
     <item>
+      <title>Kanif 2.6.2</title>
+      <pubDate>Tue, 15 Dec 2026 02:37:31 +0000</pubDate>
+      <sparkle:version>202612150334</sparkle:version>
+      <sparkle:shortVersionString>2.6.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description sparkle:format="markdown"><![CDATA[**A new Color Picker**, lists you drag into order, and the same footer in every window.
+
+- **A new Color Picker, in three tabs.** Color shows the color you picked, its values and its shades, as before. Palette builds 2 to 8 colors together: lock the ones you keep and Generate the others (space bar), adjust each one with its lighter and darker shades, take the main colors of an image, drag them into order, and copy them as CSS variables or a list. Saved palettes go into macOS's color lists, so the Colors panel of Pages, Keynote or TextEdit shows them too. Contrast writes your text on its background and says in plain words what it reads for (large titles, body text, small print), with the nearest color that does, one click away. ⌘Z undoes.
+- **Drag your tools into order.** In Settings › Tools, with your own order, drag a line by its name, or several at once: select them as in the Finder (a click, ⌘, ⇧, ⌘A). Separators move the same way: add them at the bottom, drag them into place, Delete removes the ones selected.
+- **Convert Media is now two tools**, Convert Video and Convert Image, each with its own window and its own switch.
+- **The same footer everywhere**: Settings, QR Code, the file tools and the sign-in window all end the same way.
+- Fixed: the panel could stay on screen, empty, in a capture taken right after it closed.
+- Clicking a tab no longer draws a blue frame around it.
+]]></description>
+      <enclosure url="https://github.com/Lautobus/Kanif/releases/download/v2.6.2/Kanif-2.6.2.dmg" length="73934395" type="application/octet-stream" sparkle:edSignature="8aRWPG5HWgzhcIO52BaOOZnoz8SLhGSys00F0MdR/fMZ3WN6XKbOt4RTK5SDB1rYfs8/WOEUPqmG03aO//yiDQ=="/>
+    </item>
+    <item>
       <title>Kanif 2.6.1</title>
       <pubDate>Sun, 13 Dec 2026 14:46:48 +0000</pubDate>
       <sparkle:version>202612131544</sparkle:version>
