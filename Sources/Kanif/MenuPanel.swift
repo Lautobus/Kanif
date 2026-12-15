@@ -51,7 +51,10 @@ final class MenuPanel: NSPanel {
     private var motion: PanelMove?
     private var displayLink: CADisplayLink?
     private var clicksElsewhere: Any?
-    private var closing = false
+    /// The close under way: the opening played backwards (the user's), or the quick one (a tool's,
+    /// or any with Reduce Motion), gone within `KanifUI.panelClosing`.
+    private enum Closing { case backwards, quick }
+    private var closing: Closing?
 
     init(content: NSView) {
         self.content = content
@@ -188,7 +191,7 @@ final class MenuPanel: NSPanel {
     /// Born at its arrow, the frame grows to `size` on the panel's spring, and the content fades
     /// in as it nears it, as between the tools and the settings. With Reduce Motion, a fade only.
     func open(size: CGSize) {
-        closing = false
+        closing = nil
         motion = nil
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         content.alphaValue = still ? 1 : 0
@@ -220,21 +223,30 @@ final class MenuPanel: NSPanel {
     /// the very moment it faded in, the panel itself at the end as it appeared. `quickly`: closed by
     /// a tool it launches; the content and the panel fade out as the frame goes back into the arrow,
     /// ease-in, gone before a capture is taken.
+    ///
+    /// A close under way goes on, but for one case: the user's, slow, when a tool asks. The tool is
+    /// about to freeze the screen, so the quick close takes over from where the panel is (its size,
+    /// its fades), and the panel is gone in time. Without it the user's close would carry on for
+    /// half a second, its frame still full and white while its content fades: in the capture.
     func dismiss(quickly: Bool = false) {
-        guard isVisible, !closing else { return }
-        closing = true
+        guard isVisible else { return }
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let quick = quickly || still
+        if let closing, closing == .quick || !quick { return }
+        closing = quick ? .quick : .backwards
         if let clicksElsewhere { NSEvent.removeMonitor(clicksElsewhere) }
         clicksElsewhere = nil
+        // An opening cut short: its content doesn't fade in now that the panel goes.
+        motion?.near = nil
         let finish = { [weak self] in
-            guard let self, self.closing else { return }
+            guard let self, self.closing != nil else { return }
             self.orderOut(nil)
-            self.closing = false
+            self.closing = nil
             self.motion = nil
             self.content.alphaValue = 1
             self.didClose()
         }
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard !quickly, !still else {
+        guard !quick else {
             let duration = KanifUI.panelClosing
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = duration
@@ -271,7 +283,7 @@ final class MenuPanel: NSPanel {
         ]
     }
 
-    var isOpen: Bool { isVisible && !closing }
+    var isOpen: Bool { isVisible && closing == nil }
 
     /// Another window of Kanif, or another app, came forward.
     override func resignKey() {

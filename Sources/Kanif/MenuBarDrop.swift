@@ -43,10 +43,9 @@ final class MenuBarDrop: NSObject, NSWindowDelegate, NSDraggingDestination {
         button?.highlight(false)
     }
 
-    /// Which tool gets what: only the tools switched on, Convert Media for videos and images.
+    /// Which tool gets what: only the tools switched on.
     private func routes(_ pasteboard: NSPasteboard) -> [(tool: String, files: [URL])] {
-        let media = model.isEnabled(id: "convert-media"), download = model.isEnabled(id: "download-video")
-        return Self.routes(pasteboard).filter { $0.tool == "download-video" ? download : media }
+        Self.routes(pasteboard).filter { model.isEnabled(id: $0.tool) }
     }
 
     private static func routes(_ pasteboard: NSPasteboard) -> [(tool: String, files: [URL])] {

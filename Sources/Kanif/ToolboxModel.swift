@@ -81,11 +81,18 @@ final class ToolboxModel: ObservableObject {
     @Published private(set) var disabledIDs: Set<String>
     /// The panel's order: the app's, or the one set in Settings › Tools.
     @Published private(set) var toolOrder: ToolOrder
-    /// Every tool in the Custom order, switched off or not, so one switched back on finds its place again.
+    /// Every tool in the Custom order, switched off or not, so one switched back on finds its place
+    /// again, and the separators between them. Empty: Kanif's order (see customItems).
     @Published private(set) var customOrder: [String]
     /// The panel shows Kanif's settings instead of the tools (the gear, ⌘,); the gear again or Esc brings them back.
     @Published private(set) var showingSettings = false
-    @Published var settingsPage: SettingsPage = .general
+    @Published var settingsPage: SettingsPage = .general {
+        didSet { if settingsPage != oldValue { selectedLines = [] } }
+    }
+    /// The lines selected in Settings › Tools (Custom), as in the Finder: a click, ⌘ or ⇧. They move
+    /// together; ⌘A takes them all, Delete removes the separators among them. Nothing is selected
+    /// as the panel opens.
+    @Published var selectedLines: Set<String> = []
     /// Off while the panel opens: it shows the tools or the settings at once, without the swap.
     @Published private(set) var swapAnimated = false
     /// Counts the panel's openings: nothing is highlighted as it opens, and the keyboard is its own.
@@ -148,6 +155,7 @@ final class ToolboxModel: ObservableObject {
     func panelWillOpen(settings: Bool = false) {
         banner = nil
         openings += 1
+        selectedLines = []
         swapAnimated = false
         showingSettings = settings
         refreshSettings()
@@ -159,8 +167,10 @@ final class ToolboxModel: ObservableObject {
 
     // MARK: Which tools, in which order (Settings › Tools)
 
-    /// The panel's list, part by part: in the Default order, the groups that still have a tool
-    /// switched on (a hairline between them); in the Custom order, one part without hairlines.
+    /// The panel's list, part by part, a hairline between two parts: in the Default order, the groups
+    /// that still have a tool switched on; in the Custom order, what lies between its separators. A
+    /// part without a tool switched on goes with its line: never a line at the top or the bottom, nor
+    /// two in a row.
     var panelSections: [[Tool]] {
         switch toolOrder {
         case .standard:
@@ -168,28 +178,82 @@ final class ToolboxModel: ObservableObject {
                 .map { group in tools.filter { $0.group == group && isEnabled($0) } }
                 .filter { !$0.isEmpty }
         case .custom:
-            let shown = orderedTools.filter(isEnabled)
-            return shown.isEmpty ? [] : [shown]
+            var parts: [[Tool]] = [[]]
+            for id in customItems {
+                if Self.isSeparator(id) {
+                    parts.append([])
+                } else if let tool = tool(id), isEnabled(tool) {
+                    parts[parts.count - 1].append(tool)
+                }
+            }
+            return parts.filter { !$0.isEmpty }
         }
     }
 
     /// The whole list, from top to bottom, as the arrow keys go through it.
     var panelTools: [Tool] { panelSections.flatMap { $0 } }
 
-    /// Every tool, switched on or off, in the order the settings show: the app's, or the Custom one.
-    var orderedTools: [Tool] {
-        guard toolOrder == .custom else { return tools }
-        let known = customOrder.compactMap { id in tools.first { $0.id == id } }
-        return known + tools.filter { tool in !known.contains { $0.id == tool.id } }
+    func tool(_ id: String) -> Tool? { tools.first { $0.id == id } }
+
+    /// A separator of the Custom order: a line of Settings › Tools, a hairline in the panel. Stored
+    /// among the tools' ids as `separator-1`, `separator-2`…
+    static func isSeparator(_ id: String) -> Bool { id.hasPrefix(separatorPrefix) }
+    private static let separatorPrefix = "separator-"
+
+    /// Kanif's order as the Custom one starts from it: the tools in their groups, a separator
+    /// between two groups.
+    var kanifItems: [String] {
+        var items: [String] = []
+        for (index, group) in ToolGroup.allCases.enumerated() {
+            let ids = tools.filter { $0.group == group }.map(\.id)
+            guard !ids.isEmpty else { continue }
+            if !items.isEmpty { items.append(Self.separatorPrefix + String(index)) }
+            items += ids
+        }
+        return items
     }
 
-    /// The Custom order is Kanif's own: nothing to reset.
-    var customIsKanifOrder: Bool { orderedTools.map(\.id) == tools.map(\.id) }
+    /// The Custom order, its separators included, as Settings › Tools shows it: the saved one (a tool
+    /// it doesn't know yet comes last), or Kanif's while none is saved.
+    var customItems: [String] {
+        guard !customOrder.isEmpty else { return kanifItems }
+        var seen = Set<String>()
+        let known = customOrder.filter { id in
+            (Self.isSeparator(id) || tool(id) != nil) && seen.insert(id).inserted
+        }
+        return known + tools.map(\.id).filter { !seen.contains($0) }
+    }
 
-    /// Back to Kanif's order in the Custom list. The switches stay as they are.
+    /// The Custom order is Kanif's own, separators in the same places: nothing to reset.
+    var customIsKanifOrder: Bool {
+        func shape(_ items: [String]) -> [String] { items.map { Self.isSeparator($0) ? "|" : $0 } }
+        return shape(customItems) == shape(kanifItems)
+    }
+
+    /// Back to Kanif's order and its separators in the Custom list. The switches stay as they are.
     func resetCustomOrder() {
         customOrder = []
         UserDefaults.standard.removeObject(forKey: Keys.customOrder)
+    }
+
+    /// A new separator, at the bottom of the Custom list, to drag to its place. Its id, to show it.
+    @discardableResult
+    func addSeparator() -> String {
+        let items = customItems
+        let last = items.compactMap { id in Self.isSeparator(id) ? Int(id.dropFirst(Self.separatorPrefix.count)) : nil }.max() ?? 0
+        let id = Self.separatorPrefix + String(last + 1)
+        saveCustomOrder(items + [id])
+        return id
+    }
+
+    func removeSeparator(_ id: String) {
+        guard Self.isSeparator(id) else { return }
+        saveCustomOrder(customItems.filter { $0 != id })
+    }
+
+    private func saveCustomOrder(_ ids: [String]) {
+        customOrder = ids
+        UserDefaults.standard.set(ids, forKey: Keys.customOrder)
     }
 
     func isEnabled(_ tool: Tool) -> Bool { !disabledIDs.contains(tool.id) }
@@ -204,54 +268,38 @@ final class ToolboxModel: ObservableObject {
     }
 
     func setToolOrder(_ order: ToolOrder) {
+        selectedLines = []
         toolOrder = order
         UserDefaults.standard.set(order.rawValue, forKey: Keys.toolOrder)
     }
 
-    /// Where a tool can go in the Custom order.
-    enum Move: CaseIterable {
-        case top, up, down, bottom
-
-        var title: String {
-            switch self {
-            case .top: "Move to Top"
-            case .up: "Move Up"
-            case .down: "Move Down"
-            case .bottom: "Move to Bottom"
-            }
-        }
-
-        var symbol: String {
-            switch self {
-            case .top: "arrow.up.to.line"
-            case .up: "arrow.up"
-            case .down: "arrow.down"
-            case .bottom: "arrow.down.to.line"
-            }
-        }
+    /// Lines of the Custom list put elsewhere together, dragged or by VoiceOver, in their order:
+    /// `index` is where they go among the others.
+    func place(_ moved: [String], at index: Int) {
+        let items = customItems
+        let rest = items.filter { !moved.contains($0) }
+        let at = min(max(index, 0), rest.count)
+        let ids = Array(rest[..<at]) + moved.filter { items.contains($0) } + Array(rest[at...])
+        guard ids != items else { return }
+        saveCustomOrder(ids)
     }
 
-    /// Whether the move would change anything: nothing goes above the first or below the last.
-    func canMove(_ tool: Tool, _ move: Move) -> Bool {
-        guard let index = orderedTools.firstIndex(where: { $0.id == tool.id }) else { return false }
-        switch move {
-        case .top, .up: return index > 0
-        case .down, .bottom: return index < orderedTools.count - 1
-        }
+    /// The Custom list is on screen, the only place where lines are selected.
+    private var customListShows: Bool { showingSettings && settingsPage == .tools && toolOrder == .custom }
+
+    /// ⌘A in Settings › Tools (Custom).
+    func selectAllLines() {
+        guard customListShows else { return }
+        selectedLines = Set(customItems)
     }
 
-    func move(_ tool: Tool, _ move: Move) {
-        var ids = orderedTools.map(\.id)
-        guard canMove(tool, move), let index = ids.firstIndex(of: tool.id) else { return }
-        ids.remove(at: index)
-        switch move {
-        case .top: ids.insert(tool.id, at: 0)
-        case .up: ids.insert(tool.id, at: index - 1)
-        case .down: ids.insert(tool.id, at: index + 1)
-        case .bottom: ids.append(tool.id)
-        }
-        customOrder = ids
-        UserDefaults.standard.set(ids, forKey: Keys.customOrder)
+    /// Delete in Settings › Tools (Custom): the separators selected go; a tool can only be switched off.
+    func removeSelectedSeparators() {
+        guard customListShows else { return }
+        let gone = selectedLines.filter(Self.isSeparator)
+        guard !gone.isEmpty else { return }
+        saveCustomOrder(customItems.filter { !gone.contains($0) })
+        selectedLines.subtract(gone)
     }
 
     func setAfterSelecting(_ target: CaptureTarget, _ after: AfterSelecting) {
@@ -336,6 +384,11 @@ final class ToolboxModel: ObservableObject {
     /// The gear again, or Esc: back to the tools.
     func closeSettings() {
         showingSettings = false
+    }
+
+    /// Esc in the settings: a selection goes first, as in the Finder; then back to the tools.
+    func escapeSettings() {
+        if !selectedLines.isEmpty { selectedLines = [] } else { closeSettings() }
     }
 
     func refreshSettings() {

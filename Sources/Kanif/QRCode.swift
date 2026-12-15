@@ -267,7 +267,8 @@ private struct CodeView: View {
                 case .read: ReadCode(model: model, targeted: targeted)
                 }
             }
-            .frame(height: 338, alignment: .top)
+            // Room for Create with a text on two lines, down to its footer.
+            .frame(height: 355, alignment: .top)
         }
         .frame(width: KanifUI.Width.code)
         .kanifInk()
@@ -282,55 +283,56 @@ private struct CreateCode: View {
     var body: some View {
         let image = QRCode.image(of: model.text)
         let tooLong = image == nil && !model.text.isEmpty
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(KanifUI.softColor)
-                if let image {
-                    Image(decorative: image, scale: 1)
-                        .resizable()
-                        .interpolation(.none)
-                        .frame(width: 165, height: 165)
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .onDrag {
-                            guard let png = QRCode.png(image) else { return NSItemProvider() }
-                            return NSItemProvider(item: png as NSData, typeIdentifier: UTType.png.identifier)
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(KanifUI.softColor)
+                    if let image {
+                        Image(decorative: image, scale: 1)
+                            .resizable()
+                            .interpolation(.none)
+                            .frame(width: 165, height: 165)
+                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .onDrag {
+                                guard let png = QRCode.png(image) else { return NSItemProvider() }
+                                return NSItemProvider(item: png as NSData, typeIdentifier: UTType.png.identifier)
+                            }
+                            .accessibilityLabel("QR code")
+                    } else {
+                        VStack(spacing: KanifUI.Space.s) {
+                            Image(systemName: tooLong ? "exclamationmark.triangle" : "qrcode").font(.system(size: KanifUI.Glyph.large, weight: .light))
+                            Text(tooLong ? "Too long for a QR code" : "Type or paste a link below").font(.system(size: KanifUI.Size.body, weight: .medium))
                         }
-                        .accessibilityLabel("QR code")
-                } else {
-                    VStack(spacing: KanifUI.Space.s) {
-                        Image(systemName: tooLong ? "exclamationmark.triangle" : "qrcode").font(.system(size: KanifUI.Glyph.large, weight: .light))
-                        Text(tooLong ? "Too long for a QR code" : "Type or paste a link below").font(.system(size: KanifUI.Size.body, weight: .medium))
+                        .foregroundStyle(tooLong ? KanifUI.errorColor : KanifUI.secondaryColor)
                     }
-                    .foregroundStyle(tooLong ? KanifUI.errorColor : KanifUI.secondaryColor)
                 }
+                .frame(height: 207)
+                Text("URL or text").font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
+                    .padding(.top, KanifUI.Space.m)
+                    .padding(.bottom, KanifUI.Space.s)
+                TextField("URL or text", text: $model.text, prompt: Text(""), axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .placeholder("https://", shown: model.text.isEmpty)
+                    .font(.system(size: KanifUI.Size.body))
+                    .lineLimit(1...2)
+                    .focused($focused)
+                    .padding(.horizontal, KanifUI.Space.s)
+                    .padding(.vertical, KanifUI.Space.xs)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(KanifUI.softColor))
+                    .accessibilityLabel("URL or text")
             }
-            .frame(height: 207)
-            Text("URL or text").font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
-                .padding(.top, KanifUI.Space.m)
-                .padding(.bottom, KanifUI.Space.s)
-            TextField("URL or text", text: $model.text, prompt: Text(""), axis: .vertical)
-                .textFieldStyle(.plain)
-                .placeholder("https://", shown: model.text.isEmpty)
-                .font(.system(size: KanifUI.Size.body))
-                .lineLimit(1...2)
-                .focused($focused)
-                .padding(.horizontal, KanifUI.Space.s)
-                .padding(.vertical, KanifUI.Space.xs)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(KanifUI.softColor))
-                .accessibilityLabel("URL or text")
+            .padding(.horizontal, KanifUI.Space.margin)
             Spacer(minLength: 0)
-            HStack(spacing: KanifUI.Space.s) {
-                Text(image.map { "PNG  ·  \($0.width) px" } ?? "PNG").font(.system(size: KanifUI.Size.secondary, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
-                Spacer()
+            Footer {
+                Text(image.map { "PNG  ·  \($0.width) px" } ?? "PNG")
+            } trailing: {
                 Button(model.lastCopied == "picture" ? "Copied" : "Copy") { if let image { model.copyPicture(image) } }
                     .buttonStyle(KanifButtonStyle(prominent: false, minWidth: 75))
                 Button("Save…") { if let image { model.savePicture(image) } }
                     .buttonStyle(KanifButtonStyle(minWidth: 91))
             }
             .disabled(image == nil)
-            .padding(.bottom, KanifUI.Space.l)
         }
-        .padding(.horizontal, KanifUI.Space.margin)
         .onAppear { focused = model.page == .create }
     }
 }
@@ -355,7 +357,6 @@ private struct ReadCode: View {
                      message: "PNG, JPEG, HEIC or a screenshot.", tint: KanifUI.errorColor)
             }
         }
-        .padding(.horizontal, KanifUI.Space.margin)
     }
 
     private func zone(symbol: String, title: String, message: String, tint: Color) -> some View {
@@ -370,6 +371,7 @@ private struct ReadCode: View {
             .padding(.top, KanifUI.Space.xl)
             Text("PNG, JPEG, HEIC or a screenshot").font(.system(size: KanifUI.Size.secondary)).foregroundStyle(KanifUI.secondaryColor).padding(.top, KanifUI.Space.xl)
         }
+        .padding(.horizontal, KanifUI.Space.margin)
     }
 }
 
@@ -386,46 +388,48 @@ private struct FoundCode: View {
     var body: some View {
         let link = QRCode.webLink(text)
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        VStack(alignment: .leading, spacing: 0) {
-            Image(nsImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .padding(KanifUI.Space.s)
-                .frame(maxWidth: .infinity)
-                .frame(height: 149)
-                .background(shape.fill(targeted ? KanifUI.blueColor.opacity(0.10) : KanifUI.softColor))
-            HStack {
-                Text(link == nil ? "Text" : "Web address").font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
-                Spacer()
-                if texts.count > 1 {
-                    Button("Code \(index + 1) of \(texts.count)") { index = (index + 1) % texts.count }
-                        .buttonStyle(.plain)
-                        .font(.system(size: KanifUI.Size.small, weight: .medium))
-                        .foregroundStyle(KanifUI.accentColor)
-                        .help("Show the next one")
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(KanifUI.Space.s)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 149)
+                    .background(shape.fill(targeted ? KanifUI.blueColor.opacity(0.10) : KanifUI.softColor))
+                HStack {
+                    Text(link == nil ? "Text" : "Web address").font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
+                    Spacer()
+                    if texts.count > 1 {
+                        Button("Code \(index + 1) of \(texts.count)") { index = (index + 1) % texts.count }
+                            .buttonStyle(.plain)
+                            .font(.system(size: KanifUI.Size.small, weight: .medium))
+                            .foregroundStyle(KanifUI.accentColor)
+                            .help("Show the next one")
+                    }
                 }
+                .padding(.top, KanifUI.Space.m)
+                .padding(.bottom, KanifUI.Space.xs)
+                if let link {
+                    Text(link.host() ?? "").font(.system(size: KanifUI.Size.display, weight: .semibold)).lineLimit(1).truncationMode(.head)
+                        .textSelection(.enabled)
+                }
+                // The whole of it, however long: nothing hidden before opening.
+                ScrollView {
+                    Text(text)
+                        .font(.system(size: KanifUI.Size.body))
+                        .foregroundStyle(link == nil ? KanifUI.inkColor : KanifUI.secondaryColor)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: .infinity)
+                .padding(.top, KanifUI.Space.xxs)
             }
-            .padding(.top, KanifUI.Space.m)
-            .padding(.bottom, KanifUI.Space.xs)
-            if let link {
-                Text(link.host() ?? "").font(.system(size: KanifUI.Size.display, weight: .semibold)).lineLimit(1).truncationMode(.head)
-                    .textSelection(.enabled)
-            }
-            // The whole of it, however long: nothing hidden before opening.
-            ScrollView {
-                Text(text)
-                    .font(.system(size: KanifUI.Size.body))
-                    .foregroundStyle(link == nil ? KanifUI.inkColor : KanifUI.secondaryColor)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: .infinity)
-            .padding(.top, KanifUI.Space.xxs)
-            KanifUI.lineColor.frame(height: 1)
-            HStack(spacing: KanifUI.Space.s) {
+            .padding(.horizontal, KanifUI.Space.margin)
+            Footer {
                 Button("Scan again") { model.startAgain() }.buttonStyle(KanifButtonStyle(prominent: false))
-                Spacer()
+            } trailing: {
                 Button(model.lastCopied == text ? "Copied" : link == nil ? "Copy Text" : "Copy URL") { model.copy(text) }
                     .buttonStyle(KanifButtonStyle(minWidth: 92))
                 if let link {
@@ -434,8 +438,6 @@ private struct FoundCode: View {
                         .help("Open \(text) in the browser")
                 }
             }
-            .padding(.top, KanifUI.Space.m)
-            .padding(.bottom, KanifUI.Space.l)
         }
     }
 }

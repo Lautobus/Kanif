@@ -110,21 +110,17 @@ private struct SignInView: View {
     var body: some View {
         VStack(spacing: 0) {
             SignInWebView(url: url)
-            HStack(spacing: KanifUI.Space.m) {
+            Footer {
                 Text("Sign in to \(site) on this page, then click Done: the download starts again with your account.")
                     .font(.system(size: KanifUI.Size.secondary))
                     .lineSpacing(KanifUI.Space.line)
-                    .foregroundStyle(KanifUI.secondaryColor)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: KanifUI.Space.s)
+            } trailing: {
                 Button("Done", action: close)
                     .buttonStyle(KanifButtonStyle())
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(.horizontal, KanifUI.Space.margin)
-            .padding(.vertical, KanifUI.Space.m)
             .background(KanifUI.bodyColor)
-            .overlay(alignment: .top) { KanifUI.lineColor.frame(height: 1) }
         }
         .frame(minWidth: 640, minHeight: 480)
     }

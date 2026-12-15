@@ -27,7 +27,7 @@ One click on the knife in the menu bar opens the list. Kanif is a toolbox to mak
 
 | Tool | What it does |
 |---|---|
-| Pick Color | Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker shows it in every format, with its contrast on any background, its shades and harmonies. |
+| Pick Color | Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker shows it in every format, with its shades and harmonies. Build a palette around it (by hand, generated, or from an image), and check what it reads for as text on any background, with the nearest color that does. |
 | Extract Text | Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline). |
 
 **Media**: small apps of their own, with a Dock icon you can drop files on.
@@ -35,7 +35,8 @@ One click on the knife in the menu bar opens the list. Kanif is a toolbox to mak
 | Tool | What it does |
 |---|---|
 | Download Video | Downloads the video of a web page from its link (copied, pasted or dropped). Every subtitle comes in the file; quality, audio languages and the subtitle shown can be chosen per video, even after the download. |
-| Convert Media | Videos to MP4 (H.264 or HEVC) or MOV ProRes; images (HEIC from the iPhone, PNG, TIFF…) to JPEG, PNG, HEIC or TIFF. Keeps or reduces the size. |
+| Convert Video | Videos to MP4 (H.264 or HEVC) or MOV ProRes. Keeps or reduces the size. |
+| Convert Image | Images (HEIC from the iPhone, PNG, TIFF…) to JPEG, PNG, HEIC or TIFF. Keeps or reduces the size. |
 
 **QR codes**
 

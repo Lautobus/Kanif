@@ -12,7 +12,7 @@ enum KanifUI {
         static let settings: CGFloat = 420
         static let download: CGFloat = 416
         static let convert: CGFloat = 402
-        static let color: CGFloat = 720
+        static let color: CGFloat = 480
         static let code: CGFloat = 370
         static let dock: CGFloat = 402
     }
@@ -81,6 +81,8 @@ enum KanifUI {
     static let hover = dynamic(light: hex(0x222222, 0.08), dark: hex(0xF8F8F6, 0.10))
     /// The panel's highlighted row, under white text.
     static let selection = dynamic(light: hex(0x315CE8), dark: hex(0x3662ED))
+    /// A selected line of a list: Kanif's blue, light enough for its text and its switch to stay as they are.
+    static let rowSelection = dynamic(light: hex(0x345FE9, 0.13), dark: hex(0x6E8CFF, 0.24))
     /// Blue text and pictograms on the background: what can be changed.
     static let accent = dynamic(light: hex(0x3057D9), dark: hex(0xA5BAFF))
     /// The main button, switches and progress.
@@ -97,6 +99,7 @@ enum KanifUI {
     static var softColor: Color { Color(nsColor: soft) }
     static var hoverColor: Color { Color(nsColor: hover) }
     static var selectionColor: Color { Color(nsColor: selection) }
+    static var rowSelectionColor: Color { Color(nsColor: rowSelection) }
     static var accentColor: Color { Color(nsColor: accent) }
     static var blueColor: Color { Color(nsColor: blue) }
     static var errorColor: Color { Color(nsColor: error) }
@@ -248,14 +251,14 @@ struct SymbolButton: View {
     }
 }
 
-/// The tabs of a window: a soft track, the chosen one on its own tile. Arrow keys move between
-/// them when the track has the keyboard.
+/// The tabs of a window: a soft track, the chosen one on its own tile. As macOS's own: a click
+/// doesn't take the keyboard (no focus ring); with keyboard navigation on (System Settings ›
+/// Keyboard), Tab reaches the track and the arrow keys move between the tabs.
 struct SegmentTabs<Tab: Hashable>: View {
     let tabs: [Tab]
     let selection: Tab
     let title: (Tab) -> String
     let select: (Tab) -> Void
-    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -284,8 +287,7 @@ struct SegmentTabs<Tab: Hashable>: View {
         }
         .padding(KanifUI.Space.xxs)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.softColor))
-        .focusable()
-        .focused($focused)
+        .focusable(interactions: .activate)
         .onKeyPress(.leftArrow) { move(-1) }
         .onKeyPress(.rightArrow) { move(1) }
     }
@@ -1085,9 +1087,46 @@ struct IndeterminateLine: View {
     }
 }
 
-// MARK: - Bottom line, empty state
+// MARK: - Footer, empty state
 
-/// The bottom of a file tool: where the results go (a click opens it), and the one cleanup action.
+/// The bottom of a page or a window, the same everywhere (the settings, QR Code, the file tools,
+/// signing in): a hairline inside the margins, then what to know on the left, in secondary text,
+/// and what to do on the right, buttons. It ends the page: nothing comes under it.
+struct Footer<Leading: View, Trailing: View>: View {
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+
+    init(@ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) {
+        self.leading = leading()
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            KanifUI.lineColor.frame(height: 1).padding(.horizontal, KanifUI.Space.margin)
+            HStack(spacing: KanifUI.Space.s) {
+                leading
+                    .font(.system(size: KanifUI.Size.secondary, weight: .medium))
+                    .foregroundStyle(KanifUI.secondaryColor)
+                Spacer(minLength: KanifUI.Space.s)
+                trailing
+            }
+            .frame(minHeight: 26) // a button's height (KanifButtonStyle)
+            .padding(.horizontal, KanifUI.Space.margin)
+            .padding(.vertical, KanifUI.Space.m)
+        }
+        // A hairline's room above it, as between groups (RowDivider).
+        .padding(.top, KanifUI.Space.s)
+    }
+}
+
+extension Footer where Leading == EmptyView {
+    init(@ViewBuilder trailing: () -> Trailing) {
+        self.init(leading: { EmptyView() }, trailing: trailing)
+    }
+}
+
+/// The footer of a file tool: where the results go (a click opens it), and the one cleanup action.
 struct FolderLine: View {
     let text: String
     /// nil: nowhere in particular (next to each original).
@@ -1096,27 +1135,22 @@ struct FolderLine: View {
     var clear: () -> Void = {}
 
     var body: some View {
-        HStack(spacing: KanifUI.Space.m) {
+        Footer {
             Button { if let folder { NSWorkspace.shared.open(folder) } } label: {
                 HStack(spacing: KanifUI.Space.s) {
                     Image(systemName: "folder").font(.system(size: KanifUI.Glyph.small, weight: .light))
-                    Text(text).lineLimit(1).truncationMode(.middle)
+                    Text(text).lineLimit(1).truncationMode(.middle).monospacedDigit()
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .allowsHitTesting(folder != nil)
             .help(folder.map { "Show \($0.path) in the Finder" } ?? "")
-            Spacer(minLength: KanifUI.Space.s)
+        } trailing: {
             if let clearTitle {
-                Button(clearTitle, action: clear).buttonStyle(.plain)
+                Button(clearTitle, action: clear).buttonStyle(KanifButtonStyle(prominent: false))
             }
         }
-        .font(.system(size: KanifUI.Size.secondary, weight: .medium).monospacedDigit())
-        .foregroundStyle(KanifUI.secondaryColor)
-        .padding(.horizontal, KanifUI.Space.margin)
-        .frame(height: 40)
-        .overlay(alignment: .top) { KanifUI.lineColor.frame(height: 1) }
     }
 }
 
@@ -1176,6 +1210,459 @@ struct CappedScroll<Content: View>: View {
                 .scrollIndicators(.visible) // a scroll bar as soon as there is more than fits
                 .scrollIndicatorsFlash(onAppear: true)
                 .scrollIndicatorsFlash(trigger: onScreen)
+        }
+    }
+}
+
+// MARK: - Reordering
+
+/// A list the pointer reorders, its rows all of one height, as in macOS's own lists, and whose rows
+/// are selected as in the Finder: a click takes one, ⌘-click adds or removes one, ⇧-click extends
+/// from the last one clicked (a selected row, in Kanif's light blue, keeps its text and its
+/// controls as they are). A row taken by its handle (`reorderHandle`: its name, never its controls)
+/// lifts a little and follows the pointer, with the other selected rows gathered under it; the
+/// others make room, with Kanif's spring; near the top or the bottom edge the list scrolls by
+/// itself; released, the rows land in their place, still selected, and `move` gets them, in their
+/// order, with where they go among the others. Past `maxHeight` it scrolls, as CappedScroll. No
+/// arrows on the screen: VoiceOver moves a row with its actions (Move to Top, Move Up, Move Down,
+/// Move to Bottom). Settings › Tools (Custom) uses it, and the Color Picker's palette will.
+struct ReorderList<Row: View>: View {
+    let ids: [String]
+    @Binding var selection: Set<String>
+    let maxHeight: CGFloat
+    var rowHeight: CGFloat
+    /// Room under the last row.
+    var bottomPadding: CGFloat
+    /// Where a row's tile (selected, lifted) stops on each side: the rows' own margins.
+    var inset: CGFloat
+    /// Rows released elsewhere, in their order, and where they go among the others.
+    let move: ([String], Int) -> Void
+    let row: (String) -> Row
+    @StateObject private var state = ReorderState()
+
+    init(ids: [String], selection: Binding<Set<String>>, maxHeight: CGFloat, rowHeight: CGFloat = KanifUI.Space.row,
+         bottomPadding: CGFloat = 0, inset: CGFloat = KanifUI.Space.margin - KanifUI.Space.m,
+         move: @escaping ([String], Int) -> Void, @ViewBuilder row: @escaping (String) -> Row) {
+        self.ids = ids
+        _selection = selection
+        self.maxHeight = maxHeight
+        self.rowHeight = rowHeight
+        self.bottomPadding = bottomPadding
+        self.inset = inset
+        self.move = move
+        self.row = row
+    }
+
+    var body: some View {
+        let _ = state.configure(ids: ids, pitch: rowHeight, selection: $selection, move: move, activate: { _ in })
+        CappedScroll(maxHeight: maxHeight) {
+            VStack(spacing: 0) {
+                ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+                    // Lifted rows make one block: the last one casts its shadow, the ones above cover its top.
+                    let place = state.lifted.firstIndex(of: id)
+                    let lifted = place != nil
+                    let shadow = place == state.lifted.count - 1
+                    let selected = selection.contains(id)
+                    row(id)
+                        .background {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(KanifUI.bodyColor)
+                                    .shadow(color: .black.opacity(shadow ? 0.16 : 0), radius: shadow ? 8 : 0, y: shadow ? 3 : 0)
+                                    .opacity(lifted ? 1 : 0)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(KanifUI.rowSelectionColor)
+                                    .opacity(selected ? 1 : 0)
+                                    .animation(KanifUI.fast, value: selected)
+                            }
+                            .padding(.horizontal, inset)
+                        }
+                        .scaleEffect(lifted ? 1.015 : 1)
+                        .offset(y: state.offset(of: id, at: index))
+                        .zIndex(place.map { 2 - Double($0) / 100 } ?? (state.isMoving(id) ? 1 : 0))
+                        .environment(\.reorderPosition, ReorderPosition(index: index, count: ids.count))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.bottom, bottomPadding)
+            .background(ScrollViewFinder { state.scrollView = $0 })
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(ReorderState.space)).minY }) { state.contentMoved(to: $0) }
+        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { state.viewportHeight = $0 }
+        .coordinateSpace(.named(ReorderState.space))
+        .environment(\.reorderState, state)
+    }
+}
+
+/// ReorderList across: items side by side, sharing the width, without scrolling (the Color
+/// Picker's palette). The same clicks, selection and drag; the item held lifts with its own shadow
+/// (an item draws its own selected look). `activate` gets the item pressed.
+struct ReorderStrip<Item: View>: View {
+    let ids: [String]
+    @Binding var selection: Set<String>
+    let move: ([String], Int) -> Void
+    let activate: (String) -> Void
+    let item: (String) -> Item
+    @StateObject private var state = ReorderState()
+    @State private var width: CGFloat = 0
+
+    init(ids: [String], selection: Binding<Set<String>>, move: @escaping ([String], Int) -> Void,
+         activate: @escaping (String) -> Void = { _ in }, @ViewBuilder item: @escaping (String) -> Item) {
+        self.ids = ids
+        _selection = selection
+        self.move = move
+        self.activate = activate
+        self.item = item
+    }
+
+    var body: some View {
+        let pitch = ids.isEmpty ? 1 : max(width / CGFloat(ids.count), 1)
+        let _ = state.configure(ids: ids, pitch: pitch, selection: $selection, move: move, activate: activate)
+        HStack(spacing: 0) {
+            ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+                let lifted = state.lifted.contains(id)
+                item(id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .shadow(color: .black.opacity(lifted ? 0.22 : 0), radius: lifted ? 8 : 0, y: lifted ? 3 : 0)
+                    .scaleEffect(lifted ? 1.03 : 1)
+                    .offset(x: state.offset(of: id, at: index))
+                    .zIndex(lifted ? 2 : state.isMoving(id) ? 1 : 0)
+                    .environment(\.reorderPosition, ReorderPosition(index: index, count: ids.count))
+                    .environment(\.reorderLifted, lifted)
+                    .accessibilityAddTraits(selection.contains(id) ? .isSelected : [])
+            }
+        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+        .coordinateSpace(.named(ReorderState.space))
+        .environment(\.reorderState, state)
+        .environment(\.reorderAxis, .horizontal)
+    }
+}
+
+extension View {
+    /// What a ReorderList's row is clicked and taken by: its name, never its controls. nil: the row
+    /// neither moves nor is selected.
+    func reorderHandle(_ id: String?) -> some View { modifier(ReorderHandle(id: id)) }
+}
+
+private struct ReorderHandle: ViewModifier {
+    let id: String?
+    @Environment(\.reorderState) private var state
+    @Environment(\.reorderPosition) private var position
+    @Environment(\.reorderAxis) private var axis
+    @GestureState private var holding = false
+
+    func body(content: Content) -> some View {
+        if let id, let state {
+            content
+                .contentShape(Rectangle())
+                // From the press: a click selects (with ⌘ or ⇧ as in the Finder), past 3 pt it drags.
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .named(ReorderState.space))
+                        .updating($holding) { _, holding, _ in holding = true }
+                        .onChanged {
+                            if axis == .horizontal {
+                                state.changed(id, at: $0.location.x, from: $0.startLocation.x)
+                            } else {
+                                state.changed(id, at: $0.location.y, from: $0.startLocation.y)
+                            }
+                        }
+                        .onEnded { _ in state.ended() }
+                )
+                // A press that stops without a release (the window closing) ends as a release would.
+                .onChange(of: holding) { _, now in if !now { state.ended() } }
+                // For VoiceOver, the row is its name, with the moves it can make.
+                .accessibilityElement(children: .combine)
+                .accessibilityActions {
+                    let across = axis == .horizontal
+                    if position.index > 0 {
+                        Button(across ? "Move to Start" : "Move to Top") { state.send(id, to: 0) }
+                        Button(across ? "Move Left" : "Move Up") { state.send(id, to: position.index - 1) }
+                    }
+                    if position.index < position.count - 1 {
+                        Button(across ? "Move Right" : "Move Down") { state.send(id, to: position.index + 1) }
+                        Button(across ? "Move to End" : "Move to Bottom") { state.send(id, to: position.count - 1) }
+                    }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// A ReorderList's clicks and drag: the selection's anchor, the rows held, where they would go, and
+/// the scrolling near the edges.
+@MainActor
+final class ReorderState: ObservableObject {
+    nonisolated static let space = "ReorderList"
+
+    /// The rows the pointer holds, in the list's order: they move as one block.
+    @Published private(set) var moving: [String] = []
+    /// The look of the rows held, in the list's order: lifted as they are taken, landed after the release.
+    @Published private(set) var lifted: [String] = []
+    /// Where the block would go among the other rows if released now.
+    @Published private(set) var target = 0
+    /// The block's top, in the list's own coordinates (scrolling included).
+    @Published private(set) var blockTop: CGFloat = 0
+    /// The rows released, and the rest of their way to their place.
+    @Published private(set) var landing: (ids: Set<String>, offset: CGFloat)?
+
+    var viewportHeight: CGFloat = 0
+    weak var scrollView: NSScrollView?
+    private var ids: [String] = []
+    private var pitch = KanifUI.Space.row
+    private var selection: Binding<Set<String>>?
+    private var move: ([String], Int) -> Void = { _, _ in }
+    private var activate: (String) -> Void = { _ in }
+
+    /// The row a ⇧-click extends from: the last one clicked without ⇧.
+    private var anchor: String?
+    /// What the last ⇧-click added, which the next one replaces (⇧-clicking nearer shrinks it).
+    private var extended: Set<String> = []
+    /// The press under way: its row, ⌘ or ⇧, and whether the row was selected already.
+    private var press: (id: String, command: Bool, shift: Bool, wasSelected: Bool, at: CGFloat)?
+    /// The rows that aren't held, in order, and their place among themselves.
+    private var others: [String] = []
+    private var otherIndex: [String: Int] = [:]
+    /// How far below the block's top the pointer holds it.
+    private var grab: CGFloat = 0
+    /// The pointer, in the list's frame (what shows of it).
+    private var pointer: CGFloat = 0
+    /// The content's top in the list's frame: minus how far it is scrolled.
+    private var contentTop: CGFloat = 0
+    private var scrollTimer: Timer?
+    private var speed: CGFloat = 0
+
+    func configure(ids: [String], pitch: CGFloat, selection: Binding<Set<String>>, move: @escaping ([String], Int) -> Void,
+                   activate: @escaping (String) -> Void) {
+        if moving.isEmpty { self.ids = ids } // while rows are held, the order is the one they were taken from
+        self.pitch = pitch
+        self.selection = selection
+        self.move = move
+        self.activate = activate
+    }
+
+    func isMoving(_ id: String) -> Bool { moving.contains(id) || landing?.ids.contains(id) == true }
+
+    private var selected: Set<String> {
+        get { selection?.wrappedValue ?? [] }
+        set { selection?.wrappedValue = newValue }
+    }
+
+    // MARK: Press, click, drag
+
+    func changed(_ id: String, at location: CGFloat, from start: CGFloat) {
+        if press == nil { pressed(id, at: start) }
+        pointer = location
+        if moving.isEmpty {
+            guard abs(location - start) >= 3, let press else { return }
+            lift(press.id)
+        }
+        follow()
+        scrollNearEdges()
+    }
+
+    /// As in the Finder, the press selects at once: a row alone, ⌘ adds it, ⇧ extends to it. A row
+    /// already selected waits for the release: it may be the start of a drag of the whole selection.
+    private func pressed(_ id: String, at start: CGFloat) {
+        let flags = NSApp.currentEvent?.modifierFlags ?? []
+        let command = flags.contains(.command), shift = flags.contains(.shift)
+        let wasSelected = selected.contains(id)
+        press = (id, command, shift, wasSelected, start)
+        landing = nil
+        if shift {
+            let from = anchor.flatMap { ids.firstIndex(of: $0) } ?? ids.firstIndex(of: id) ?? 0
+            let to = ids.firstIndex(of: id) ?? from
+            let range = Set(ids[min(from, to)...max(from, to)])
+            selected = selected.subtracting(extended).union(range)
+            extended = range
+            if anchor == nil { anchor = id }
+        } else if !wasSelected {
+            selected = command ? selected.union([id]) : [id]
+            anchor = id
+            extended = []
+        }
+        activate(id)
+    }
+
+    func ended() {
+        defer { press = nil }
+        guard !moving.isEmpty else {
+            // A click on a row that was selected: alone now, or out of the selection with ⌘.
+            if let press, press.wasSelected, !press.shift {
+                if press.command { selected.remove(press.id) } else { selected = [press.id] }
+                anchor = press.id
+                extended = []
+            }
+            return
+        }
+        stopScrolling()
+        let block = moving, place = target
+        let order = Array(others[..<place]) + block + Array(others[place...])
+        // The rows stay where the pointer left them while the list takes its new order, then land.
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) {
+            landing = (Set(block), blockTop - CGFloat(place) * pitch)
+            moving = []
+            if order != ids { move(block, place) }
+        }
+        DispatchQueue.main.async {
+            withAnimation(KanifUI.slow) {
+                self.landing = nil
+                self.lifted = []
+            }
+        }
+    }
+
+    /// The drag starts: the row held, and the other selected rows with it, in the list's order.
+    private func lift(_ id: String) {
+        guard let index = ids.firstIndex(of: id), let press else { return }
+        let block = ids.filter { selected.contains($0) || $0 == id }
+        others = ids.filter { !block.contains($0) }
+        otherIndex = Dictionary(uniqueKeysWithValues: others.enumerated().map { ($1, $0) })
+        let held = block.firstIndex(of: id) ?? 0
+        grab = press.at - contentTop - CGFloat(index - held) * pitch
+        blockTop = min(max(pointer - contentTop - grab, 0), CGFloat(others.count) * pitch)
+        // The selected rows gather under the one held; the others close up and make room.
+        withAnimation(KanifUI.slow) {
+            moving = block
+            target = Int((blockTop / pitch).rounded())
+            lifted = block
+        }
+    }
+
+    /// The block under the pointer, within the list; the others make room when its place changes.
+    private func follow() {
+        guard !moving.isEmpty else { return }
+        blockTop = min(max(pointer - contentTop - grab, 0), CGFloat(others.count) * pitch)
+        let place = Int((blockTop / pitch).rounded())
+        if place != target { withAnimation(KanifUI.slow) { target = place } }
+    }
+
+    /// The content scrolled (by the wheel, or near an edge during a drag).
+    func contentMoved(to top: CGFloat) {
+        contentTop = top
+        follow()
+    }
+
+    /// A row moved by VoiceOver: it slides to its place, the others with it.
+    func send(_ id: String, to index: Int) {
+        withAnimation(KanifUI.slow) { move([id], index) }
+    }
+
+    /// How far a row is drawn from its place: the block under the pointer, the others where they
+    /// will be if it is released now, the rows released on their way.
+    func offset(of id: String, at index: Int) -> CGFloat {
+        if let landing, landing.ids.contains(id) { return landing.offset }
+        guard !moving.isEmpty else { return 0 }
+        if let place = moving.firstIndex(of: id) { return blockTop + CGFloat(place - index) * pitch }
+        guard let other = otherIndex[id] else { return 0 }
+        let place = other < target ? other : other + moving.count
+        return CGFloat(place - index) * pitch
+    }
+
+    // MARK: Scrolling near the edges
+
+    /// Near the top or the bottom edge, or past it, the list scrolls: faster the closer to the edge.
+    private func scrollNearEdges() {
+        guard !moving.isEmpty, scrollView != nil else { return }
+        let edge: CGFloat = 28
+        if pointer < edge {
+            speed = -min(12, (edge - pointer) / 4)
+        } else if pointer > viewportHeight - edge {
+            speed = min(12, (pointer - viewportHeight + edge) / 4)
+        } else {
+            speed = 0
+        }
+        if speed == 0 {
+            stopScrolling()
+        } else if scrollTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scrollStep() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            scrollTimer = timer
+        }
+    }
+
+    private func scrollStep() {
+        guard !moving.isEmpty, speed != 0, let scrollView, let document = scrollView.documentView else {
+            stopScrolling()
+            return
+        }
+        let clip = scrollView.contentView
+        let room = max(0, document.frame.height - clip.bounds.height)
+        var origin = clip.bounds.origin
+        let y = min(max(origin.y + (document.isFlipped ? speed : -speed), 0), room)
+        guard y != origin.y else { return }
+        origin.y = y
+        clip.scroll(to: origin)
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    private func stopScrolling() {
+        scrollTimer?.invalidate()
+        scrollTimer = nil
+        speed = 0
+    }
+}
+
+/// A row's place in its ReorderList, for the moves VoiceOver offers.
+struct ReorderPosition: Equatable {
+    var index = 0
+    var count = 0
+}
+
+private struct ReorderStateKey: EnvironmentKey { static let defaultValue: ReorderState? = nil }
+
+/// Which way a reorderable list goes: down (ReorderList) or across (ReorderStrip).
+enum ReorderAxis { case vertical, horizontal }
+
+private struct ReorderAxisKey: EnvironmentKey { static let defaultValue = ReorderAxis.vertical }
+private struct ReorderLiftedKey: EnvironmentKey { static let defaultValue = false }
+private struct ReorderPositionKey: EnvironmentKey { static let defaultValue = ReorderPosition() }
+
+extension EnvironmentValues {
+    var reorderState: ReorderState? {
+        get { self[ReorderStateKey.self] }
+        set { self[ReorderStateKey.self] = newValue }
+    }
+
+    var reorderPosition: ReorderPosition {
+        get { self[ReorderPositionKey.self] }
+        set { self[ReorderPositionKey.self] = newValue }
+    }
+
+    var reorderAxis: ReorderAxis {
+        get { self[ReorderAxisKey.self] }
+        set { self[ReorderAxisKey.self] = newValue }
+    }
+
+    /// The item is held by the pointer (a ReorderStrip's item rounds all its corners then).
+    var reorderLifted: Bool {
+        get { self[ReorderLiftedKey.self] }
+        set { self[ReorderLiftedKey.self] = newValue }
+    }
+}
+
+/// Hands over the NSScrollView around it: on macOS, a SwiftUI ScrollView is one.
+private struct ScrollViewFinder: NSViewRepresentable {
+    let found: (NSScrollView?) -> Void
+
+    func makeNSView(context: Context) -> Finder {
+        let view = Finder()
+        view.found = found
+        return view
+    }
+
+    func updateNSView(_ view: Finder, context: Context) { view.found = found }
+
+    final class Finder: NSView {
+        var found: (NSScrollView?) -> Void = { _ in }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            found(enclosingScrollView)
         }
     }
 }

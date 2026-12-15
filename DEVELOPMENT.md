@@ -109,21 +109,23 @@ To check the window during or after real work: `.build/release/Kanif --tool down
 
 The Color Picker, QR Code, the settings and Tools in Dock belong to Kanif itself (not tool apps), to keep a single permission: the loupe and the selection freeze the screen with the Screen Recording permission. While one of them is open, Kanif becomes a regular app (Dock, ⌘Tab, Kanif / Edit / View / Window menus); it goes back to a menu bar app when the last one closes (`KanifWindows`). ⌘Q and the Dock's Quit only close the windows; Kanif quits only from its settings (or at logout), and asks first if a recording is in progress.
 
-**Color Picker**: the color and its background side by side (typed, picked, swapped), the values (a click copies), the contrast on a text to type over, and at the bottom Scale (light to dark, the color in the middle), Tints, Shades, Tones, Harmony and History (View menu, ⌘1…⌘6). Trying a shade changes the color only: the background and the starting color stay, Restore original goes back. Right-click a color for another format. ↩ picks again.
+**Color Picker**: three tabs (View menu, ⌘1…⌘3). Color: the color on show, its values (a click copies), Scale, Tints, Shades, Tones, Harmony and History. Palette: 2 to 8 colors, lockable, dragged and checked as in the Finder (`ReorderStrip`), their shades, Generate, an image's colors, macOS's color lists (~/Library/Colors, `NSColorList`). Contrast: the color as text on a background, and what it reads for. Trying a color changes the color only: the starting color stays, Restore goes back. The palette is kept between launches (`colorPicker.palette`, `colorPicker.paletteLocks`). ↩ picks into the tab on show; on Palette the space bar generates, Delete removes the checked blocks; ⌘Z undoes (the window's UndoManager, from ColorWindow). Right-click a color for another format.
 
 **QR Code**: Create (Core Image) and Read (Vision): a picture dropped, pasted or chosen, or an area of the screen. Only an http(s) address with a site gets an Open button, its whole address in sight; nothing opens by itself.
 
-To check the windows without opening anything, add `--snapshot-window window.png [--dark]` to one of these: the window draws off screen into the PNG, title bar included, then the app quits (no screenshot, so no permission):
+To check the windows without opening anything, add `--snapshot-window window.png` to one of these: the window draws off screen into the PNG, title bar included, then the app quits (no screenshot, so no permission):
 
-- `.build/release/Kanif --show-panel [--highlight zone] [--demo-update 2.7.0]`
-- `--demo-color "#3A7BD5" [scale|tints|shades|tones|harmony|history|settings]`
+- `.build/release/Kanif [--highlight zone] [--demo-update 2.7.0] --show-panel`
+- `--demo-color "#3A7BD5" [color|palette|contrast|scale|tints|shades|tones|harmony|history|settings]`, with `--demo-image <file>` (an image's colors in the palette), `--demo-background "#FFF4DE"` (Contrast's background) or `--demo-sample "#3C66A4"` (a color tried)
 - `--qr create "https://kanif.tools/"`, `--qr read picture.png` (with `--snapshot-delay 4`: the first reading is slow)
-- `--tool convert-video [--demo-list]` (the same for `convert-image` and `download-video`): `--demo-list` fills the list with one file in each state, without doing anything
-- Kanif's settings: `--snapshot-window settings.png --settings general` (or `capture`, `tools`, `dock`); a tool's: `--tool convert-image --snapshot-window convert.png --settings`, and `--page-languages` or `--page-general` just before it for Download Video's tabs. Keep these at the end: earlier, macOS would take the PNG's path for a file to open.
+- `--tool convert-video --snapshot-window list.png --demo-list` (the same for `convert-image` and `download-video`): `--demo-list` fills the list with one file in each state, without doing anything
+- Kanif's settings: `--snapshot-window settings.png --settings general` (or `capture`, `tools`, `dock`); a tool's: `--tool convert-image --snapshot-window convert.png --settings`, with `--page-languages` or `--page-general` just before `--settings` for Download Video's tabs
+
+**The order of the words matters.** macOS reads launch arguments in pairs, `-name value`. A flag without a value (`--demo-list`, `--dark`, `--settings` alone, `--page-…`, `--show-panel`) takes the next word as its value, and a word left alone, such as the PNG's path, becomes a file to open: a tool app then opens without its window, and nothing is drawn (it quits without a word). So each value right after its flag, and the flags without a value last, after `--snapshot-window <file>`.
 
 Without `--snapshot-window`, they open on screen.
 
-A picture doesn't prove that a control works: test a button with a real click (`NSWindow.sendEvent`, the release posted first with `NSApp.postEvent`), not by calling its action. In December 2026 the capture bar drew perfectly and ignored every click, because the view holding it swallowed them.
+A picture doesn't prove that a control works: test a button with a real click (`NSWindow.sendEvent`, the release posted first with `NSApp.postEvent`), not by calling its action. A drag the same way: the press, the moves (`leftMouseDragged`, a few milliseconds apart) and the release, posted in that order to the window off screen. In December 2026 the capture bar drew perfectly and ignored every click, because the view holding it swallowed them.
 
 ## Kanif's settings
 
@@ -131,7 +133,7 @@ A page of the panel (`PanelSettings.swift`), three tabs, from the panel's gear o
 
 - **General**: open at login, Tools in Dock, drop on the menu bar icon, updates, the theme (`theme`, read by the tool apps too), Quit Kanif.
 - **Capture**: what happens after selecting an area, a window or the screen (`afterSelecting.area`, `.window`, `.screen`: ask, copy, save, record). Where screenshots go and their format are macOS's own settings (`com.apple.screencapture`, `location` and `type`): changing them here changes them for ⇧⌘3 and ⇧⌘4 too.
-- **Tools**: which tools are in the panel (`disabledTools`: off, a tool is not in the panel and dropped files don't go to it; Stay Awake stops first), and their order (`toolOrder`: `standard`, Kanif's, in groups, or `custom`; `customToolOrder`: every tool, on or off, so one switched back on finds its place; a tool the saved order doesn't know comes last). The panel's height comes out of it (`PanelMetrics`). The panel has no right-click menu: this is the one place.
+- **Tools**: which tools are in the panel (`disabledTools`: off, a tool is not in the panel and dropped files don't go to it; Stay Awake stops first), and their order (`toolOrder`: `standard`, Kanif's, in groups, or `custom`; `customToolOrder`: every tool, on or off, so one switched back on finds its place, and the separators, `separator-1`, `separator-2`…, which the panel draws as hairlines; a tool the saved order doesn't know comes last; empty, it is Kanif's order with a separator between two groups, which Reset brings back). The panel's height comes out of it (`PanelMetrics`). The panel has no right-click menu: this is the one place.
 
 Nothing reads the settings of earlier versions: tools switched off or moved down in 2.5 and 2.6 start again switched on, in Kanif's order.
 
@@ -150,7 +152,7 @@ Kanif depends on nothing installed on the Mac. It carries in `Contents/MacOS`:
 
 ## Adding a tool
 
-1. Add an entry in `Sources/Kanif/Tools.swift` (`ToolCatalog.all`): id, name (a verb and its object; an ellipsis if there is something to choose next), short name for the settings, pictogram, group, help, action. Its place in the catalogue is its place in Kanif's order; in a Custom order saved before it existed, it comes last.
+1. Add an entry in `Sources/Kanif/Tools.swift` (`ToolCatalog.all`): id, name (a verb and its object; an ellipsis if a second choice comes after it, as Copy, Save or Record after a capture), short name for the settings, pictogram, group, help, action. Its place in the catalogue is its place in Kanif's order; in a Custom order saved before it existed, it comes last.
 2. Put its code in `Capture.swift`, `SystemTools.swift` or a new file.
 3. Pictogram (`PanelSymbol`): an SF Symbol in the light weight, or a drawing with the same stroke.
 4. A tool app also needs a Dock icon: its tile in `ToolTiles` (`ToolIcon.swift`), drawn in code in `ToolPictogram.swift`, never with an SF Symbol: their license forbids them in app icons.
@@ -180,8 +182,9 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 | `ScrollCapture.swift` | Scrolling Capture: scrolls the chosen window (its scroll bar through Accessibility, or the wheel), takes its pictures (ScreenCaptureKit), asks every few screens (a macOS alert that doesn't block), puts the window back where it was; its capsule and preview, which `--snapshot-scroll-hud` draws. Its rules are written in `Kanif-atelier/capture-defilante/conception.md`, beside the repository |
 | `ScrollStitcher.swift` | Joins a scrolling capture's pictures into one: where each picture goes (fingerprinted cells that vote), fixed bars, pinned boxes (cookie banners), side panels, columns that move their own way (a minimap) |
 | `ScreenshotUI.swift` | Kanif's own pictures to macOS's floating thumbnail (its undocumented service, as Parallels Toolbox does; Kanif saves the file itself if macOS doesn't take it), or to the clipboard |
-| `ColorPicker.swift` | The Color Picker: colors and notations, picking, history; Kanif's menus |
-| `ColorPickerView.swift` | Its window: the two colors, values, contrast, variants, settings |
+| `ColorPicker.swift` | The Color Picker: colors and notations, picking, history, undo; Kanif's menus |
+| `ColorPalette.swift` | Its palette: Generate, an image's main colors, macOS's color lists, Copy as; what a text pair reads for |
+| `ColorPickerView.swift` | Its window: the tabs Color, Palette, Contrast, and its settings |
 | `QRCode.swift` | QR codes: making, reading, and their window |
 | `RecordingHUD.swift` | The floating plate with the Stop button while recording |
 | `ToastHUD.swift` | The small confirmation under the menu bar (text copied…) |

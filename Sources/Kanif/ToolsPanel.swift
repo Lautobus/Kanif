@@ -29,7 +29,12 @@ struct ToolsPanel: View {
         .kanifInk()
         .background(KeyCatcher(openings: model.openings, settings: model.showingSettings) { key in
             if model.showingSettings {
-                if key == .close { model.closeSettings() }
+                switch key {
+                case .close: model.escapeSettings()
+                case .selectAll: model.selectAllLines()
+                case .delete: model.removeSelectedSeparators()
+                default: break
+                }
             } else {
                 list?(key)
             }
@@ -85,8 +90,6 @@ private struct ToolList: View {
     @State private var byKeyboard = false
     /// There is more under the edge.
     @State private var moreBelow = false
-    /// Where each row with a menu is, for the menu to open beside it.
-    @State private var anchors = RowAnchors()
 
     init(model: ToolboxModel, row: String?) {
         self.model = model
@@ -195,7 +198,7 @@ private struct ToolList: View {
             ForEach(tools) { tool in
                 PanelRow(title: tool.name, symbol: tool.symbol, highlighted: highlighted == tool.id,
                          help: tool.help, hover: { hover(tool.id, $0) }) {
-                    activate(tool)
+                    model.run(tool)
                 } accessory: {
                     if let isOn = tool.isOn {
                         Toggle(tool.shortName, isOn: .constant(isOn(model)))
@@ -205,7 +208,6 @@ private struct ToolList: View {
                     }
                 }
                 .id(tool.id)
-                .background { if !tool.choices.isEmpty { RowAnchor(id: tool.id, anchors: anchors) } }
                 .accessibilityValue(tool.isOn.map { $0(model) ? "On" : "Off" } ?? "")
             }
         }
@@ -218,26 +220,6 @@ private struct ToolList: View {
         if inside { highlighted = row } else if highlighted == row { highlighted = nil }
     }
 
-    private func activate(_ tool: Tool) {
-        guard !tool.choices.isEmpty else {
-            model.run(tool)
-            return
-        }
-        let menu = NSMenu()
-        for choice in tool.choices {
-            let item = ActionItem(title: choice.name) { [model] in choice.run(model) }
-            item.image = NSImage(systemSymbolName: choice.symbol, accessibilityDescription: nil)
-            menu.addItem(item)
-        }
-        // Beside the row, like the submenu of a macOS menu.
-        if let view = anchors.views[tool.id], view.window != nil {
-            menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.maxX - 4, y: view.isFlipped ? 0 : view.bounds.maxY), in: view)
-        } else {
-            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-        }
-        highlighted = nil
-    }
-
     private func press(_ key: PanelKey) {
         byKeyboard = true
         let order = model.panelTools
@@ -245,8 +227,9 @@ private struct ToolList: View {
         switch key {
         case .down: highlighted = order.isEmpty ? nil : order[index.map { ($0 + 1) % order.count } ?? 0].id
         case .up: highlighted = order.isEmpty ? nil : order[index.map { ($0 + order.count - 1) % order.count } ?? order.count - 1].id
-        case .go: if let index { activate(order[index]) }
+        case .go: if let index { model.run(order[index]) }
         case .close: model.dismissPanel()
+        case .selectAll, .delete: break
         }
     }
 }
@@ -310,12 +293,13 @@ private struct PanelRow<Accessory: View>: View {
     }
 }
 
-// MARK: - Keyboard, menus
+// MARK: - Keyboard
 
-enum PanelKey { case up, down, go, close }
+enum PanelKey { case up, down, go, close, selectAll, delete }
 
 /// Takes the panel's keyboard: arrows, Return or Space, Esc. First in line each time the panel
-/// opens. With the settings showing, only Esc counts: back to the tools.
+/// opens. With the settings showing: Esc (a selection first, then back to the tools), and in
+/// Settings › Tools ⌘A and Delete for the lines of the Custom list.
 private struct KeyCatcher: NSViewRepresentable {
     let openings: Int
     /// Back from the settings, where a tab or a switch may have taken the keyboard: it comes back here.
@@ -351,43 +335,19 @@ private struct KeyCatcher: NSViewRepresentable {
             case 126: press(.up)
             case 36, 76, 49: press(.go)
             case 53: press(.close)
-            default: super.keyDown(with: event)
+            case 51, 117: press(.delete)
+            default:
+                if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "a" {
+                    press(.selectAll)
+                } else {
+                    super.keyDown(with: event)
+                }
             }
         }
+
+        /// ⌘A as Edit › Select All sends it, while a Kanif window has its menus.
+        override func selectAll(_ sender: Any?) { press(.selectAll) }
     }
-}
-
-/// The AppKit views behind the rows that open a menu.
-@MainActor
-private final class RowAnchors {
-    var views: [String: NSView] = [:]
-}
-
-private struct RowAnchor: NSViewRepresentable {
-    let id: String
-    let anchors: RowAnchors
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        anchors.views[id] = view
-        return view
-    }
-    func updateNSView(_ view: NSView, context: Context) {}
-}
-
-/// A menu item that runs a closure.
-final class ActionItem: NSMenuItem {
-    private let run: () -> Void
-
-    init(title: String, run: @escaping () -> Void) {
-        self.run = run
-        super.init(title: title, action: #selector(fire), keyEquivalent: "")
-        target = self
-    }
-
-    required init(coder: NSCoder) { fatalError("not used") }
-
-    @objc private func fire() { run() }
 }
 
 // MARK: - In the panel

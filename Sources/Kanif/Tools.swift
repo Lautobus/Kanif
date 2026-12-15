@@ -8,7 +8,8 @@ enum ToolGroup: Int, CaseIterable, Hashable {
 
 struct Tool: Identifiable {
     let id: String
-    /// As the panel's list says it. An ellipsis: there is something to choose next.
+    /// As the panel's list says it. An ellipsis: a second choice comes after it, as Copy, Save or
+    /// Record once a capture's target is chosen.
     let name: String
     /// In the settings.
     let shortName: String
@@ -17,15 +18,7 @@ struct Tool: Identifiable {
     let help: String
     /// For on/off tools: the switch at the end of the row.
     var isOn: (@MainActor (ToolboxModel) -> Bool)? = nil
-    /// For a row that opens a menu of tools rather than running one.
-    var choices: [Choice] = []
     var run: @MainActor (ToolboxModel) async -> Void = { _ in }
-
-    struct Choice {
-        let name: String
-        let symbol: String
-        let run: @MainActor (ToolboxModel) -> Void
-    }
 }
 
 /// Every tool in the panel. To add a tool, add an entry here; its code goes in Capture.swift,
@@ -49,7 +42,7 @@ enum ToolCatalog {
 
         // MARK: Pick
         Tool(id: "color-picker", name: "Pick Color", shortName: "Pick Color", symbol: .system("eyedropper"), group: .pick,
-             help: "Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker shows it in every format, with its shades, harmonies and contrast.",
+             help: "Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker shows it in every format, builds palettes and checks the contrast.",
              run: { m in await Capture.pickColor(m) }),
         Tool(id: "text-zone", name: "Extract Text", shortName: "Extract Text", symbol: .system("text.viewfinder"), group: .pick,
              help: "Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline).",
@@ -63,18 +56,18 @@ enum ToolCatalog {
                  m.closePanel()
                  ToolApps.launch("download-video", from: m)
              }),
-        Tool(id: "convert-media", name: "Convert Media…", shortName: "Convert Media", symbol: .system("film"), group: .media,
-             help: "Videos to MP4 or ProRes, images to JPEG, PNG, HEIC or TIFF, keeping or reducing the size.",
-             choices: [
-                 Tool.Choice(name: "Convert Video…", symbol: "film") { m in
-                     m.closePanel()
-                     ToolApps.launch("convert-video", from: m)
-                 },
-                 Tool.Choice(name: "Convert Image…", symbol: "photo") { m in
-                     m.closePanel()
-                     ToolApps.launch("convert-image", from: m)
-                 },
-             ]),
+        Tool(id: "convert-video", name: "Convert Video", shortName: "Convert Video", symbol: .system("film"), group: .media,
+             help: "Converts videos to MP4 or ProRes, keeping or reducing their size.",
+             run: { m in
+                 m.closePanel()
+                 ToolApps.launch("convert-video", from: m)
+             }),
+        Tool(id: "convert-image", name: "Convert Image", shortName: "Convert Image", symbol: .system("photo"), group: .media,
+             help: "Converts images to JPEG, PNG, HEIC or TIFF, keeping or reducing their size.",
+             run: { m in
+                 m.closePanel()
+                 ToolApps.launch("convert-image", from: m)
+             }),
 
         // MARK: QR codes
         Tool(id: "qr-create", name: "Create QR Code…", shortName: "Create QR Code", symbol: .system("qrcode"), group: .code,

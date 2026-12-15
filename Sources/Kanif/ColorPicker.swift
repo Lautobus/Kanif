@@ -2,10 +2,12 @@ import AppKit
 import Combine
 import SwiftUI
 
-// The Color Picker window: the color picked with Kanif's loupe, in every notation, with its tints and
-// shades, harmonies, contrast and the colors picked before. It belongs to Kanif (no other app, no
-// other permission): while it is open, Kanif shows in the Dock and in ⌘Tab like any app, and goes
-// back to the menu bar only when the window is closed.
+// The Color Picker window, in three tabs: Color (the color picked with Kanif's loupe, in every
+// notation, with its tints, shades, harmonies and the colors picked before), Palette (2 to 8 colors
+// built together, see ColorPalette.swift) and Contrast (the color as text on a background, and
+// what it is readable for). It belongs to Kanif (no other app, no other permission): while it is
+// open, Kanif shows in the Dock and in ⌘Tab like any app, and goes back to the menu bar only when
+// the window is closed.
 
 // MARK: - Color
 
@@ -208,7 +210,13 @@ enum HexStyle: String, CaseIterable, Identifiable {
 final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
     static let shared = ColorWindow()
 
-    /// The variants at the bottom of the window.
+    /// The window's three tabs.
+    enum Tab: String, CaseIterable {
+        case color, palette, contrast
+        var title: String { rawValue.capitalized }
+    }
+
+    /// The variants at the bottom of Color.
     enum Variants: String, CaseIterable {
         case scale, tints, shades, tones, harmony, history
         var title: String { rawValue.capitalized }
@@ -226,7 +234,8 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
 
     static let historyLimits = [12, 24, 48]
 
-    /// The foreground: the color looked at.
+    @Published var tab: Tab = .color
+    /// The foreground: the color looked at, in Color, and the text in Contrast.
     @Published private(set) var color = RGBColor(r: 0.23, g: 0.48, b: 0.84)
     /// The color picked, pasted or typed, which the variants start from: trying one changes
     /// `color` only, and Restore Original comes back here.
@@ -241,6 +250,24 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var history: [RGBColor]
     /// What was just copied (a value or a swatch), for its short « Copied » state.
     @Published private(set) var lastCopied: String?
+
+    // The palette (ColorPalette.swift)
+    @Published var palette: [Swatch] {
+        didSet { if !isDemo { savePaletteState() } }
+    }
+    /// The blocks checked, as in the Finder: a pick or a click in the image goes to the first one.
+    @Published var checked: Set<String> = []
+    /// The image the palette was taken from, while it shows.
+    @Published var sample: PaletteImage?
+    @Published var paletteFormat: PaletteFormat {
+        didSet { UserDefaults.standard.set(paletteFormat.rawValue, forKey: Keys.paletteFormat) }
+    }
+    /// The palettes in macOS's color lists (~/Library/Colors).
+    @Published var savedPalettes: [String] = []
+    /// Counts Generate's rounds: each turns the hues another way.
+    var generation = 0
+    /// ⌘Z: the palette, the color tried, the background (the window asks for it, see windowWillReturnUndoManager).
+    let undo = UndoManager()
 
     // Settings
     /// Off: a pick only shows the color, without touching the clipboard.
@@ -273,7 +300,7 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
     /// Keeps the toolbar's delegate alive.
     private var toolbarOwner: AnyObject?
     private var picking = false
-    private var isDemo = false
+    private(set) var isDemo = false
     private var copiedReset: DispatchWorkItem?
 
     private enum Keys {
@@ -285,6 +312,9 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         static let historyLimit = "colorPicker.historyLimit"
         static let openAfterPick = "colorPicker.openAfterPick"
         static let place = "colorPicker.topLeft"
+        static let palette = "colorPicker.palette"
+        static let paletteLocks = "colorPicker.paletteLocks"
+        static let paletteFormat = "colorPicker.paletteFormat"
     }
 
     override init() {
@@ -297,8 +327,51 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         historyLimit = Self.historyLimits.contains(limit) ? limit : 24
         openAfterPick = defaults.object(forKey: Keys.openAfterPick) as? Bool ?? true
         history = (defaults.stringArray(forKey: Keys.history) ?? []).compactMap { RGBColor(parsing: $0) }
+        paletteFormat = defaults.string(forKey: Keys.paletteFormat).flatMap(PaletteFormat.init(rawValue:)) ?? .css
+        let colors = (defaults.stringArray(forKey: Keys.palette) ?? []).compactMap { RGBColor(parsing: $0) }
+        let locks = defaults.array(forKey: Keys.paletteLocks) as? [Bool] ?? []
+        palette = Self.paletteSizes.contains(colors.count)
+            ? colors.enumerated().map { Swatch($0.element, locked: locks.indices.contains($0.offset) && locks[$0.offset]) }
+            : Self.startingPalette.compactMap { RGBColor(parsing: $0) }.map { Swatch($0) }
         super.init()
     }
+
+    private func savePaletteState() {
+        UserDefaults.standard.set(palette.map(\.color.hex), forKey: Keys.palette)
+        UserDefaults.standard.set(palette.map(\.locked), forKey: Keys.paletteLocks)
+    }
+
+    // MARK: Undo
+
+    private struct Snapshot {
+        let color: RGBColor
+        let source: RGBColor
+        let background: RGBColor
+        let palette: [Swatch]
+        let checked: Set<String>
+        let sample: PaletteImage?
+    }
+
+    private var snapshot: Snapshot { Snapshot(color: color, source: source, background: background, palette: palette, checked: checked, sample: sample) }
+
+    /// Before a change ⌘Z can take back.
+    func record() {
+        let before = snapshot
+        undo.registerUndo(withTarget: self) { $0.restore(before) }
+    }
+
+    private func restore(_ state: Snapshot) {
+        let now = snapshot
+        undo.registerUndo(withTarget: self) { $0.restore(now) } // ⇧⌘Z
+        color = state.color
+        source = state.source
+        background = state.background
+        palette = state.palette
+        checked = state.checked
+        sample = state.sample
+    }
+
+    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { undo }
 
     /// A color written the way the settings say (HEX style).
     func text(_ notation: ColorNotation, _ color: RGBColor) -> String {
@@ -311,17 +384,35 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
 
     /// A new color to look at: picked, pasted, typed, or taken back from the history.
     private func start(with color: RGBColor) {
+        record()
         self.color = color
         source = color
         remember(color)
     }
 
+    /// A color of the palette shown: the variants start from it, the history doesn't keep it.
+    func look(at color: RGBColor, recording: Bool = true) {
+        if recording { record() }
+        self.color = color
+        source = color
+    }
+
+    /// Use #… in Contrast: tried as a variant is (Restore, in Color, brings the color back).
+    func tryColor(_ color: RGBColor) {
+        record()
+        self.color = color
+    }
+
     /// Typed in the foreground's field.
     func type(_ color: RGBColor) { start(with: color) }
 
-    func setBackground(_ color: RGBColor) { background = color }
+    func setBackground(_ color: RGBColor) {
+        record()
+        background = color
+    }
 
     func swap() {
+        record()
         let foreground = color
         color = background
         source = background
@@ -329,17 +420,27 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     var isRestorable: Bool { color != source }
-    func restore() { color = source }
+    func restore() {
+        record()
+        color = source
+    }
 
     // MARK: Picking
 
     /// Kanif's loupe, then the color is copied in the preferred format and shown in this window
     /// (or only confirmed, if the window is set not to open). Cancelling brings back the window if
-    /// it was shown, or else the app that was in front.
+    /// it was shown, or else the app that was in front. The window closed, the color opens Color;
+    /// open, it goes where one is looking: the color on show, or the palette's checked block.
     func pick(returningTo app: NSRunningApplication?) async {
         guard let picked = await loupe(returningTo: app) else { return }
         let wasOpen = isOpen
-        start(with: picked)
+        if wasOpen, tab == .palette {
+            putPicked(picked)
+            remember(picked)
+        } else {
+            start(with: picked)
+        }
+        if !wasOpen { tab = .color }
         let shows = wasOpen || openAfterPick
         // A pick that shows nothing has to leave something: it copies whatever the setting.
         let copies = copyWhenPicking || !shows
@@ -358,7 +459,7 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
     /// The background, picked on screen like a color.
     func pickBackground() async {
         guard let picked = await loupe(returningTo: nil) else { return }
-        background = picked
+        setBackground(picked)
         show()
     }
 
@@ -409,6 +510,7 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
     /// A shade, a tone or a harmony: tried on the same background, and copied. The variants stay
     /// where they are, and the history keeps only colors picked or typed.
     func sample(_ color: RGBColor, id: String) {
+        record()
         self.color = color
         copy(color, id: id)
     }
@@ -423,7 +525,7 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         saveHistory()
     }
 
-    private func remember(_ color: RGBColor) {
+    func remember(_ color: RGBColor) {
         guard !isDemo else { return }
         history = Array(([color] + history.filter { $0 != color }).prefix(historyLimit))
         saveHistory()
@@ -433,13 +535,13 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         UserDefaults.standard.set(history.map(\.hex), forKey: Keys.history)
     }
 
-    private func copyToClipboard(_ text: String) {
+    func copyToClipboard(_ text: String) {
         guard !isDemo else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    private func flashCopied(_ id: String) {
+    func flashCopied(_ id: String) {
         lastCopied = id
         copiedReset?.cancel()
         let reset = DispatchWorkItem { [weak self] in
@@ -465,10 +567,34 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         start(with: pasted)
     }
 
-    /// View › Scale… History (⌘1…⌘6): the item's tag is its index.
-    @objc func showVariants(_ sender: NSMenuItem) {
-        guard Variants.allCases.indices.contains(sender.tag) else { return }
-        variants = Variants.allCases[sender.tag]
+    /// View › Color, Palette, Contrast (⌘1…⌘3): the item's tag is its index.
+    @objc func showTab(_ sender: NSMenuItem) {
+        guard Tab.allCases.indices.contains(sender.tag) else { return }
+        tab = Tab.allCases[sender.tag]
+    }
+
+    /// Edit › Select All (⌘A) on the Palette tab: every block.
+    @objc func selectAll(_ sender: Any?) {
+        guard tab == .palette else { return }
+        checked = Set(palette.map(\.id))
+    }
+
+    /// Keys of the window: ↩ picks; on the Palette tab, the space bar generates and Delete removes
+    /// the blocks checked. A field with the keyboard keeps its keys.
+    func handle(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case 36, 76:
+            pickFromMenu(nil)
+            return true
+        case 49 where tab == .palette:
+            generate()
+            return true
+        case 51, 117 where tab == .palette && !checked.isEmpty:
+            removeSwatches(checked)
+            return true
+        default:
+            return false
+        }
     }
 
     /// The gear.
@@ -485,6 +611,7 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
     // MARK: Showing and closing
 
     func show(returningTo app: NSRunningApplication? = nil) {
+        refreshSavedPalettes()
         let window = self.window ?? makeWindow()
         let wasOpen = isOpen
         KanifWindows.shared.show(window, returningTo: app)
@@ -504,7 +631,7 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
     private func makeWindow() -> NSWindow {
         let window = KanifWindows.make("Color Picker", width: KanifUI.Width.color, content: ColorPickerView(model: self),
                                        as: ColorPickerWindow.self)
-        window.pickAgain = { [weak self] in self?.pickFromMenu(nil) }
+        window.keys = { [weak self] in self?.handle($0) ?? false }
         let toolbar = GearToolbar(model: self)
         window.toolbar = toolbar.toolbar
         toolbarOwner = toolbar
@@ -514,20 +641,29 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         return window
     }
 
-    /// Developer aid: `Kanif --demo-color "#3A7BD5" [scale|tints|shades|tones|harmony|history|settings] [dark]`
-    /// opens the window with sample history, without copying or saving anything, and prints the
-    /// window number (for `screencapture -l`).
+    /// Developer aid: `Kanif --demo-color "#3A7BD5" [color|palette|contrast|scale|tints|shades|tones|harmony|history|settings] [dark]`
+    /// opens the window with sample history and the starting palette (two blocks locked, the
+    /// third checked), without copying or saving anything, and prints the window number (for
+    /// `screencapture -l`). `--demo-image <file>` takes an image's colors into the palette;
+    /// `--demo-background "#FFF4DE"` sets Contrast's background.
     func demo(_ color: RGBColor, view: String?, dark: Bool) {
         isDemo = true
         self.color = color
         source = color
+        palette = Self.startingPalette.compactMap { RGBColor(parsing: $0) }.enumerated().map { Swatch($0.element, locked: $0.offset < 2) }
+        checked = [palette[2].id]
         if let variants = view.flatMap(Variants.init(rawValue:)) { self.variants = variants }
+        if let tab = view.flatMap(Tab.init(rawValue:)) { self.tab = tab }
         history = ["#3A7BD5", "#F74A3B", "#21DBCC", "#FFD129", "#1E2230", "#F4F5F7", "#8E5CF6", "#34EB73",
                    "#E8A33D", "#C2185B"].compactMap { RGBColor(parsing: $0) }
         // `--demo-sample "#1A2C6F"`: a shade tried, as when there is something to restore.
         let arguments = DeveloperAids.arguments
         if let index = arguments.firstIndex(of: "--demo-sample"), index + 1 < arguments.count,
            let tried = RGBColor(parsing: arguments[index + 1]) { self.color = tried }
+        if let index = arguments.firstIndex(of: "--demo-background"), index + 1 < arguments.count,
+           let back = RGBColor(parsing: arguments[index + 1]) { background = back }
+        if let index = arguments.firstIndex(of: "--demo-image"), index + 1 < arguments.count,
+           let image = NSImage(contentsOfFile: arguments[index + 1]) { take(image) }
         let window = self.window ?? makeWindow()
         if dark { NSApp.appearance = NSAppearance(named: .darkAqua) }
         if view == "settings" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.showingSettings = true } }
@@ -544,21 +680,25 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
     }
 }
 
-/// Return picks again, unless a field has the keyboard (it then ends the typing).
+/// The window's own keys (ColorWindow.handle), unless a field has the keyboard (it then ends the
+/// typing) or a sheet shows.
 final class ColorPickerWindow: NSWindow {
-    var pickAgain: () -> Void = {}
+    var keys: (NSEvent) -> Bool = { _ in false }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 36 || event.keyCode == 76, attachedSheet == nil { pickAgain() } else { super.keyDown(with: event) }
+        if attachedSheet == nil, keys(event) { return }
+        super.keyDown(with: event)
     }
 }
 
 extension ColorWindow: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(showVariants(_:)):
-            item.state = Variants.allCases.firstIndex(of: variants) == item.tag ? .on : .off
+        case #selector(showTab(_:)):
+            item.state = Tab.allCases.firstIndex(of: tab) == item.tag ? .on : .off
             return window?.isKeyWindow == true
+        case #selector(selectAll(_:)):
+            return window?.isKeyWindow == true && tab == .palette
         case #selector(copyMenuAction(_:)), #selector(pasteMenuAction(_:)), #selector(pickFromMenu(_:)):
             return window?.isKeyWindow == true
         default:
@@ -604,8 +744,8 @@ enum MainMenu {
         edit.addItem(withTitle: "Pick Color from Screen", action: #selector(ColorWindow.pickFromMenu(_:)), keyEquivalent: "").target = colors
 
         let view = NSMenu(title: "View")
-        for (index, variants) in ColorWindow.Variants.allCases.enumerated() {
-            let item = view.addItem(withTitle: variants.title, action: #selector(ColorWindow.showVariants(_:)), keyEquivalent: "\(index + 1)")
+        for (index, tab) in ColorWindow.Tab.allCases.enumerated() {
+            let item = view.addItem(withTitle: tab.title, action: #selector(ColorWindow.showTab(_:)), keyEquivalent: "\(index + 1)")
             item.tag = index
             item.target = colors
         }

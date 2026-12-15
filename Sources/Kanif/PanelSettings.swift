@@ -30,10 +30,9 @@ struct PanelSettings: View {
                 }
             }
         }
-        .padding(.bottom, KanifUI.Space.s)
         .frame(width: KanifUI.Width.settings)
         // Esc wherever the keyboard is: on a tab, a switch, a menu that just closed.
-        .onExitCommand { model.closeSettings() }
+        .onExitCommand { model.escapeSettings() }
     }
 }
 
@@ -86,22 +85,17 @@ private struct GeneralSettings: View {
                 ValuePicker("Theme", selection: $theme, options: KanifTheme.allCases, title: \.title)
             }
             .onChange(of: theme) { _, new in KanifTheme.set(new) }
-            RowDivider()
-            HStack(spacing: KanifUI.Space.s) {
+            Footer {
                 VStack(alignment: .leading, spacing: KanifUI.Space.xxs) {
-                    Text("Kanif  \(KanifVersion.current)").font(.system(size: KanifUI.Size.secondary, weight: .medium))
+                    Text("Kanif  \(KanifVersion.current)")
                     if let updates = model.updates { LastCheck(updates: updates) }
                 }
-                .foregroundStyle(KanifUI.secondaryColor)
-                Spacer(minLength: KanifUI.Space.s)
+            } trailing: {
                 if let updates = model.updates {
                     Button("Check Now") { updates.checkNow() }.buttonStyle(KanifButtonStyle(prominent: false))
                 }
                 Button("Quit Kanif") { AppDelegate.quit() }.buttonStyle(KanifButtonStyle(prominent: false))
             }
-            .padding(.horizontal, KanifUI.Space.margin)
-            .padding(.top, KanifUI.Space.xs)
-            .padding(.bottom, KanifUI.Space.l)
         }
     }
 }
@@ -157,7 +151,7 @@ private struct CaptureSettings: View {
             RowDivider()
             LinkRow(title: "Screen Recording permission", symbol: "lock",
                     value: model.canRecordScreen ? "Allowed" : "Not allowed") { model.openScreenRecordingSettings() }
-                .padding(.bottom, KanifUI.Space.s)
+                .padding(.bottom, KanifUI.Space.l)
         }
     }
 }
@@ -211,100 +205,129 @@ private struct FolderMenu: View {
 // MARK: - Tools
 
 /// Which tools the panel shows, and in which order. Each tool has its switch: off, it leaves the
-/// panel (and takes no dropped file), and its name here turns gray. The order is Kanif's, in groups, or the Custom one, set with
-/// the arrows on each line: ⤒ ↑ ↓ ⤓. A moved line slides to its place and stays tinted a moment,
-/// since the pointer stays where it was. The list scrolls past eight lines and a half.
+/// panel (and takes no dropped file), and its name here turns gray. The order is Kanif's, in groups,
+/// or the Custom one, where every line moves, dragged by its name, separators included (they become
+/// the panel's hairlines; see ReorderList). Its lines are selected as in the Finder and move
+/// together; Delete removes the separators selected. The footer adds a separator, or brings Kanif's
+/// order back. The list scrolls past eight lines and a half.
 private struct ToolChoices: View {
     @ObservedObject var model: ToolboxModel
-    /// The line just moved, tinted until it fades.
-    @State private var moved: String?
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow("Order", detail: model.toolOrder == .standard ? "Kanif's, in groups." : nil) {
+            SettingRow("Order") {
                 SegmentTabs(tabs: ToolOrder.allCases, selection: model.toolOrder, title: \.title) { order in
                     withAnimation(KanifUI.moderate) { model.setToolOrder(order) }
                 }
                 .frame(width: 168)
             }
-            if model.toolOrder == .custom {
-                // Reset only when there is something to reset: the order differs from Kanif's.
-                HStack(spacing: KanifUI.Space.s) {
-                    Text("Yours, set with the arrows, without groups.")
-                        .font(.system(size: KanifUI.Size.secondary))
-                        .foregroundStyle(KanifUI.secondaryColor)
-                    Spacer(minLength: KanifUI.Space.s)
-                    if !model.customIsKanifOrder {
-                        Button("Reset") { withAnimation(KanifUI.slow) { model.resetCustomOrder() } }
-                            .buttonStyle(KanifButtonStyle(prominent: false))
-                            .help("Back to Kanif's order. The switches stay as they are.")
-                    }
-                }
-                .frame(minHeight: 26)
-                .padding(.horizontal, KanifUI.Space.margin)
-                .padding(.bottom, KanifUI.Space.s)
-            }
             RowDivider()
             ScrollViewReader { proxy in
-                CappedScroll(maxHeight: KanifUI.Space.row * 8.5) {
-                    VStack(spacing: 0) {
-                        switch model.toolOrder {
-                        case .standard:
-                            let groups = ToolGroup.allCases.map { group in model.tools.filter { $0.group == group } }
-                            ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
-                                if index > 0 { RowDivider() }
-                                ForEach(group) { line($0, movable: false, proxy) }
+                VStack(spacing: 0) {
+                    switch model.toolOrder {
+                    case .standard:
+                        CappedScroll(maxHeight: Self.listHeight) {
+                            VStack(spacing: 0) {
+                                let groups = ToolGroup.allCases.map { group in model.tools.filter { $0.group == group } }
+                                ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
+                                    if index > 0 { RowDivider() }
+                                    ForEach(group) { line($0, movable: false) }
+                                }
                             }
-                        case .custom:
-                            ForEach(model.orderedTools) { line($0, movable: true, proxy) }
+                            .padding(.bottom, KanifUI.Space.s)
+                        }
+                    case .custom:
+                        ReorderList(ids: model.customItems, selection: $model.selectedLines, maxHeight: Self.listHeight,
+                                    bottomPadding: KanifUI.Space.s, move: { ids, index in model.place(ids, at: index) }) { id in
+                            if ToolboxModel.isSeparator(id) {
+                                separator(id)
+                            } else if let tool = model.tool(id) {
+                                line(tool, movable: true)
+                            }
                         }
                     }
-                    .padding(.bottom, KanifUI.Space.s)
+                    if model.toolOrder == .custom {
+                        Footer {
+                            Button("Add Separator") { add(proxy) }
+                                .buttonStyle(KanifButtonStyle(prominent: false))
+                                .help("A separator at the bottom of the list, to drag to its place")
+                            // Only when there is something to reset: the order differs from Kanif's.
+                            if !model.customIsKanifOrder {
+                                Button("Reset") { withAnimation(KanifUI.slow) { model.resetCustomOrder() } }
+                                    .buttonStyle(KanifButtonStyle(prominent: false))
+                                    .help("Back to Kanif's order and its separators. The switches stay as they are.")
+                            }
+                        }
+                    } else {
+                        // No footer: the page ends with the same room as the others.
+                        Color.clear.frame(height: KanifUI.Space.s)
+                    }
                 }
             }
         }
     }
 
-    private func line(_ tool: Tool, movable: Bool, _ proxy: ScrollViewProxy) -> some View {
+    /// Eight lines and a half: the half says there is more below.
+    private static let listHeight = KanifUI.Space.row * 8.5
+
+    private func line(_ tool: Tool, movable: Bool) -> some View {
         HStack(spacing: KanifUI.Space.s) {
-            // Switched off: the name turns gray, readable, so the list says at a glance what the panel holds.
-            Text(tool.shortName).font(.system(size: KanifUI.Size.body)).lineLimit(1)
-                .foregroundStyle(model.isEnabled(tool) ? KanifUI.inkColor : KanifUI.secondaryColor)
-                .animation(KanifUI.moderate, value: model.isEnabled(tool))
-            Spacer(minLength: KanifUI.Space.s)
-            if movable {
-                HStack(spacing: KanifUI.Space.xxs) {
-                    ForEach(ToolboxModel.Move.allCases, id: \.self) { move in
-                        if model.canMove(tool, move) {
-                            SymbolButton(symbol: move.symbol, help: "\(move.title): \(tool.shortName)", size: KanifUI.Glyph.small) {
-                                self.move(tool, move, proxy)
-                            }
-                        } else {
-                            // Nothing above the first or below the last: the place stays, the columns too.
-                            Color.clear.frame(width: 24, height: 24)
-                        }
-                    }
-                }
+            HStack(spacing: 0) {
+                // Switched off: the name turns gray, readable, so the list says at a glance what the panel holds.
+                Text(tool.shortName).font(.system(size: KanifUI.Size.body)).lineLimit(1)
+                    .foregroundStyle(model.isEnabled(tool) ? KanifUI.inkColor : KanifUI.secondaryColor)
+                    .animation(KanifUI.moderate, value: model.isEnabled(tool))
+                Spacer(minLength: KanifUI.Space.s)
             }
+            .reorderHandle(movable ? tool.id : nil)
             Toggle(tool.shortName, isOn: Binding(get: { model.isEnabled(tool) }, set: { model.setEnabled(tool, $0) }))
                 .kanifSwitch()
         }
-        .padding(.horizontal, KanifUI.Space.m)
-        .frame(height: KanifUI.Space.row)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(moved == tool.id ? KanifUI.hoverColor : .clear))
-        .padding(.horizontal, KanifUI.Space.margin - KanifUI.Space.m)
-        .id(tool.id)
+        .modifier(ListLine(id: tool.id))
     }
 
-    private func move(_ tool: Tool, _ move: ToolboxModel.Move, _ proxy: ScrollViewProxy) {
+    /// A separator: its hairline in the place of a name, and ⊖ in the place of a switch.
+    private func separator(_ id: String) -> some View {
+        HStack(spacing: KanifUI.Space.s) {
+            HStack(spacing: KanifUI.Space.s) {
+                KanifUI.lineColor.frame(height: 1).accessibilityHidden(true)
+                Spacer(minLength: KanifUI.Space.s).frame(maxWidth: KanifUI.Space.s)
+            }
+            .frame(maxHeight: .infinity)
+            .reorderHandle(id)
+            .accessibilityLabel("Separator")
+            SymbolButton(symbol: "minus.circle", help: "Remove Separator", size: KanifUI.Glyph.small) {
+                withAnimation(KanifUI.slow) { model.removeSeparator(id) }
+            }
+            .frame(width: Self.switchWidth)
+        }
+        .modifier(ListLine(id: id))
+    }
+
+    /// The width of a small switch, for ⊖ to stand in its column.
+    private static let switchWidth: CGFloat = 26
+
+    /// The new separator comes selected, at the bottom, in sight.
+    private func add(_ proxy: ScrollViewProxy) {
         withAnimation(KanifUI.slow) {
-            model.move(tool, move)
-            moved = tool.id
-            proxy.scrollTo(tool.id)
+            let id = model.addSeparator()
+            proxy.scrollTo(id)
+            model.selectedLines = [id]
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-            withAnimation(.easeOut(duration: 0.4)) { if moved == tool.id { moved = nil } }
-        }
+    }
+}
+
+/// A line of Settings › Tools: a row's height, inside the margins (its selection, from ReorderList,
+/// fills them).
+private struct ListLine: ViewModifier {
+    let id: String
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, KanifUI.Space.m)
+            .frame(height: KanifUI.Space.row)
+            .padding(.horizontal, KanifUI.Space.margin - KanifUI.Space.m)
+            .id(id)
     }
 }
 
