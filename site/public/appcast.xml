@@ -8,6 +8,25 @@
     <description>New versions of Kanif.</description>
     <language>en</language>
     <item>
+      <title>Kanif 2.6.3</title>
+      <pubDate>Tue, 15 Dec 2026 19:19:38 +0000</pubDate>
+      <sparkle:version>202612152016</sparkle:version>
+      <sparkle:shortVersionString>2.6.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description sparkle:format="markdown"><![CDATA[**The panel says more, and you change it right there.** A new menu everywhere, QR codes in two simple tools, and a clearer icon.
+
+- **Captures say what they will do.** At the end of each row: Ask, Copy, Save or Record. Click the word to change it; set to one of them, the capture goes straight to it. This was in Settings › Capture: what you had chosen is kept.
+- **Stay Awake, for a time.** 30 minutes, 1, 2 or 4 hours, or until you turn it off: its row shows the time left, and a click on it changes it. It can also let the display sleep while a long export or download goes on.
+- **Tools at work show in the panel.** While Download Video, Convert Video or Convert Image works, its row says how many files are left, then how far along the last one is.
+- **Read QR Code is now a gesture**, like Extract Text: select the area around the code, and a small window says what it holds. Nothing opens by itself. Create QR Code has a window of its own.
+- **One menu everywhere.** Every choice, in the panel, the settings and the tools, opens the same menu, which grows out of what you click with the panel's soft motion. Everything in blue with two small chevrons opens it.
+- **A clearer menu bar icon.** The cube is drawn in outline, and a little larger.
+- The panel is slightly wider, to make room for all this.
+]]></description>
+      <enclosure url="https://github.com/Lautobus/Kanif/releases/download/v2.6.3/Kanif-2.6.3.dmg" length="74074318" type="application/octet-stream" sparkle:edSignature="yHVpcYlSyq6UiOwLemmB652eDnEXSjxruBOUT6673Q+TSQwJYDPgRidZbIyG1inq45Cev0KGEJgFs0o+EpAIAQ=="/>
+    </item>
+    <item>
       <title>Kanif 2.6.2</title>
       <pubDate>Tue, 15 Dec 2026 02:37:31 +0000</pubDate>
       <sparkle:version>202612150334</sparkle:version>
