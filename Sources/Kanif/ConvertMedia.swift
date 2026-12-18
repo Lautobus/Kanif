@@ -98,8 +98,6 @@ final class ConvertMedia: MediaToolBase, MediaToolModel {
             "Not a video: drop it in \(other.title)."
         case (.image, let other?):
             "Not an image: drop it in \(other.title)."
-        default:
-            nil
         }
     }
 
