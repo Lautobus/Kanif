@@ -28,7 +28,7 @@ STAGE="build/$APP_NAME.app"
 VERSION="$(tr -d '[:space:]' < VERSION)"
 BUILD="$(date +%Y%m%d%H%M)"
 rm -rf build
-mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources" "$STAGE/Contents/Helpers"
+mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp ".build/release/$EXECUTABLE" "$STAGE/Contents/MacOS/$EXECUTABLE"
 for helper in $HELPERS; do cp "vendor/bin/$helper" "$STAGE/Contents/MacOS/$helper"; done
 cp vendor/bin/yt-dlp.version "$STAGE/Contents/Resources/"
