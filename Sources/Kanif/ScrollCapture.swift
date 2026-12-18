@@ -364,15 +364,9 @@ final class ScrollCapture: ObservableObject {
     /// Whether the captured window is the one in front at `point` (global top-left points): the first
     /// ordinary window there, Kanif's own aside.
     private func isInFront(at point: CGPoint) -> Bool {
-        let me = ProcessInfo.processInfo.processIdentifier
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        for info in list {
-            guard (info[kCGWindowLayer as String] as? Int) == 0, (info[kCGWindowOwnerPID as String] as? pid_t) != me,
-                  let b = info[kCGWindowBounds as String] as? [String: CGFloat],
-                  CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(point) else { continue }
-            return (info[kCGWindowNumber as String] as? CGWindowID) == windowID
-        }
-        return false
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        let appKit = NSPoint(x: point.x, y: top - point.y)
+        return ZoneSelector.windowsOnScreen().first { $0.frame.contains(appKit) }?.windowID == windowID
     }
 
     private struct Scrolled {
@@ -947,7 +941,7 @@ final class ScrollCapture: ObservableObject {
     private func showWindows() {
         hideWindows()
         let area = appKitRect
-        let screen = NSScreen.screens.first { NSMouseInRect(NSPoint(x: area.midX, y: area.midY), $0.frame, false) } ?? NSScreen.screens[0]
+        let screen = Floating.screen(at: NSPoint(x: area.midX, y: area.midY))
         let visible = screen.visibleFrame
 
         let frame = Floating.window(ScrollAreaFrameView(), .outline, frame: area.insetBy(dx: -3, dy: -3)) // the wheel goes through
@@ -1018,22 +1012,10 @@ enum ScrollDriver: CustomStringConvertible {
 
     /// The nearest scroll area around the element under `point` (global top-left points) with a scroll bar
     /// Kanif may set, and contents whose height is known.
+    /// The same area as the one lit while the window was chosen (ScrollZones.area).
     @MainActor static func find(at point: CGPoint, pid: pid_t) -> ScrollDriver {
-        guard AXIsProcessTrusted() else { return .wheel }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.3)
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success, var element = hit else { return .wheel }
-        for _ in 0..<40 {
-            if ScrollBar.string(element, kAXRoleAttribute) == kAXScrollAreaRole {
-                if let bar = ScrollBar(area: element), bar.position != nil { return .bar(bar) }
-                return .wheel
-            }
-            var parent: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parent) == .success,
-                  let next = parent, CFGetTypeID(next) == AXUIElementGetTypeID() else { break }
-            element = next as! AXUIElement
-        }
+        guard let area = ScrollZones.area(at: point, pid: pid, timeout: 0.3) else { return .wheel }
+        if let bar = ScrollBar(area: area), bar.position != nil { return .bar(bar) }
         return .wheel
     }
 }
@@ -1147,17 +1129,25 @@ enum ScrollZones {
         zone(at: point, pid: window.ownerPID)
     }
 
+    /// Quick (0.15 s at most): it follows the pointer.
     @MainActor static func zone(at point: NSPoint, pid: pid_t) -> NSRect? {
-        guard AXIsProcessTrusted() else { return nil }
         let top = NSScreen.screens.first?.frame.maxY ?? 0
+        guard let area = area(at: CGPoint(x: point.x, y: top - point.y), pid: pid, timeout: 0.15), let f = frame(area) else { return nil }
+        return NSRect(x: f.minX, y: top - f.maxY, width: f.width, height: f.height)
+    }
+
+    /// The nearest scroll area around the element under `point` (global top-left points), at least
+    /// 40 points each way: the one lookup of both what lights up while a window is chosen and what
+    /// is scrolled, so that they are the same part. `timeout`: how long the app may take to answer.
+    @MainActor static func area(at point: CGPoint, pid: pid_t, timeout: Float) -> AXUIElement? {
+        guard AXIsProcessTrusted() else { return nil }
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.15)
+        AXUIElementSetMessagingTimeout(app, timeout)
         var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(top - point.y), &hit) == .success,
-              var element = hit else { return nil }
+        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success, var element = hit else { return nil }
         for _ in 0..<40 {
-            if string(element, kAXRoleAttribute) == kAXScrollAreaRole, let f = frame(element), f.width >= 40, f.height >= 40 {
-                return NSRect(x: f.minX, y: top - f.maxY, width: f.width, height: f.height)
+            if ScrollBar.string(element, kAXRoleAttribute) == kAXScrollAreaRole, let f = frame(element), f.width >= 40, f.height >= 40 {
+                return element
             }
             var parent: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parent) == .success,
@@ -1165,12 +1155,6 @@ enum ScrollZones {
             element = next as! AXUIElement
         }
         return nil
-    }
-
-    private static func string(_ e: AXUIElement, _ attribute: String) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(e, attribute as CFString, &value) == .success else { return nil }
-        return value as? String
     }
 
     /// Global points, top-left origin.

@@ -31,6 +31,33 @@ struct ScrollFrame: Equatable {
 /// Moves of a few pixels aren't kept: they add up against the same anchor until they're worth it.
 /// What's below the rows kept (footer, pinned boxes) is added once, from the last picture, at the end.
 final class ScrollStitcher {
+    /// How every part of the stitcher reads its samples (brightness, 0…255): the same rules
+    /// everywhere, so that the voting, the fixed bars, the pinned boxes and the panels agree.
+    enum Samples {
+        /// A row or a column has detail when its lightest and darkest samples are this far apart.
+        static let detail = 16
+        /// Two samples are alike when they are within this many levels (compression, antialiasing).
+        static let alike = 8
+        /// A fingerprint (FNV-1a over samples at a quarter of their precision), from `start`.
+        static let start: UInt64 = 0xcbf2_9ce4_8422_2325
+        @inline(__always) static func mix(_ hash: UInt64, _ v: UInt8) -> UInt64 { (hash ^ UInt64(v >> 2)) &* 0x0000_0100_0000_01b3 }
+        @inline(__always) static func hasDetail(_ low: UInt8, _ high: UInt8) -> Bool { Int(high) - Int(low) >= detail }
+        @inline(__always) static func alike(_ a: Int, _ b: Int) -> Bool { abs(a - b) <= alike }
+
+        /// The fingerprint of row `r`'s samples in `cols`, and whether they have detail.
+        @inline(__always) static func print(_ l: UnsafeBufferPointer<UInt8>, row r: Int, _ cols: [Int]) -> (hash: UInt64, detail: Bool) {
+            var hash = start
+            var low: UInt8 = 255, high: UInt8 = 0
+            for k in cols {
+                let v = l[r + k]
+                hash = mix(hash, v)
+                if v < low { low = v }
+                if v > high { high = v }
+            }
+            return (hash, hasDetail(low, high))
+        }
+    }
+
     enum Step: Equatable {
         /// The content hasn't moved.
         case still
@@ -257,14 +284,14 @@ final class ScrollStitcher {
             var rows = [UInt64](repeating: 0, count: h)
             frame.pixels.withUnsafeBufferPointer { p in
                 for y in 0..<h {
-                    var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+                    var hash = Samples.start
                     let base = y * w * 4
                     for (k, x) in xs.enumerated() {
                         let i = base + x * 4 // B, G, R, A
                         let red = UInt32(p[i + 2]) * 77, green = UInt32(p[i + 1]) * 150, blue = UInt32(p[i]) * 29
                         let l = UInt8((red + green + blue) >> 8)
                         luma[y * xs.count + k] = l
-                        hash = (hash ^ UInt64(l >> 2)) &* 0x0000_0100_0000_01b3
+                        hash = Samples.mix(hash, l)
                     }
                     rows[y] = hash
                 }
@@ -273,7 +300,7 @@ final class ScrollStitcher {
             self.luma = luma
             if let previous, previous.width == w, previous.height == h {
                 let before = Prints(previous, scale: scale)
-                moving = zip(luma, before.luma).map { abs(Int($0) - Int($1)) > 8 }
+                moving = zip(luma, before.luma).map { !Samples.alike(Int($0), Int($1)) }
             }
         }
 
@@ -319,7 +346,7 @@ final class ScrollStitcher {
                 if v < low { low = v }
                 if v > high { high = v }
             }
-            guard Int(high) - Int(low) >= 16 else { continue }
+            guard Samples.hasDetail(low, high) else { continue }
             judged += 1
             if before.rows[y] == now.rows[y] { same += 1 }
         }
@@ -383,17 +410,9 @@ final class ScrollStitcher {
             p.luma.withUnsafeBufferPointer { l in
                 for (j, cols) in bands.enumerated() {
                     for i in 0..<m {
-                        let r = (top + i) * n
-                        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-                        var low: UInt8 = 255, high: UInt8 = 0
-                        for k in cols {
-                            let v = l[r + k]
-                            hash = (hash ^ UInt64(v >> 2)) &* 0x0000_0100_0000_01b3
-                            if v < low { low = v }
-                            if v > high { high = v }
-                        }
-                        prints[j * m + i] = hash
-                        detail[j * m + i] = Int(high) - Int(low) >= 16
+                        let cell = Samples.print(l, row: (top + i) * n, cols)
+                        prints[j * m + i] = cell.hash
+                        detail[j * m + i] = cell.detail
                     }
                 }
             }
@@ -465,7 +484,7 @@ final class ScrollStitcher {
                             checked += 1
                             let ra = (top + ia) * n, rb = (top + i) * n
                             var close = 0
-                            for k in cols where abs(Int(la[ra + k]) - Int(lb[rb + k])) <= 8 { close += 1 }
+                            for k in cols where Samples.alike(Int(la[ra + k]), Int(lb[rb + k])) { close += 1 }
                             if close * 5 >= cols.count * 4 { alike += 1 }
                         }
                     }
@@ -524,17 +543,9 @@ final class ScrollStitcher {
                     func narrow(_ l: UnsafeBufferPointer<UInt8>) -> (prints: [UInt64], detail: [Bool]) {
                         var prints = [UInt64](repeating: 0, count: m), detail = [Bool](repeating: false, count: m)
                         for i in 0..<m {
-                            let r = (top + i) * n
-                            var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-                            var low: UInt8 = 255, high: UInt8 = 0
-                            for k in cols {
-                                let v = l[r + k]
-                                hash = (hash ^ UInt64(v >> 2)) &* 0x0000_0100_0000_01b3
-                                if v < low { low = v }
-                                if v > high { high = v }
-                            }
-                            prints[i] = hash
-                            detail[i] = Int(high) - Int(low) >= 16
+                            let cell = Samples.print(l, row: (top + i) * n, cols)
+                            prints[i] = cell.hash
+                            detail[i] = cell.detail
                         }
                         return (prints, detail)
                     }
@@ -578,9 +589,9 @@ final class ScrollStitcher {
             var changed = 0, followed = 0
             for y in max(lower, head)..<max(lower, head, upper) where y + d >= max(lower, head) && y + d < upper {
                 let v = Int(b.luma[y * n + k])
-                guard abs(v - Int(a.luma[y * n + k])) > 8 else { continue }
+                guard !Samples.alike(v, Int(a.luma[y * n + k])) else { continue }
                 changed += 1
-                if abs(v - Int(a.luma[(y + d) * n + k])) <= 8 { followed += 1 }
+                if Samples.alike(v, Int(a.luma[(y + d) * n + k])) { followed += 1 }
             }
             return (changed, followed)
         }
@@ -591,7 +602,7 @@ final class ScrollStitcher {
                 if v < low { low = v }
                 if v > high { high = v }
             }
-            return Int(high) - Int(low) >= 16
+            return Samples.hasDetail(low, high)
         }
         func panel(_ ks: [Int]) -> Int {
             var run = 0, detail = 0, end = 0
@@ -612,7 +623,7 @@ final class ScrollStitcher {
                     if v < low { low = v }
                     if v > high { high = v }
                 }
-                return Int(high) - Int(low) >= 16
+                return Samples.hasDetail(low, high)
             }
             return !ks.isEmpty && beside.count * 5 >= ks.count
         }

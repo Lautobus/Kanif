@@ -334,8 +334,10 @@ final class ZoneSelector {
 
     // MARK: Screen
 
-    /// Ordinary app windows on screen, front to back (no menu bar, Dock, desktop or Kanif's own).
-    private static func windowsOnScreen() -> [ScreenWindow] {
+    /// Ordinary app windows on screen, front to back (no menu bar, Dock, desktop or Kanif's own;
+    /// none invisible or smaller than 40 points). The one list of windows: what the selector offers,
+    /// and what the scrolling capture checks is in front.
+    static func windowsOnScreen() -> [ScreenWindow] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
               let primary = NSScreen.screens.first else { return [] }
         let me = ProcessInfo.processInfo.processIdentifier
