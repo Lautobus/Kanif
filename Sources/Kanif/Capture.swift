@@ -208,36 +208,22 @@ enum Capture {
         if m.showClicks { arguments.append("-k") }
         arguments += target + [ignoredMovie]
 
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: screencapture)
-        process.arguments = arguments
-        let input = Pipe()
-        process.standardInput = input
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { _ in
-            Task { @MainActor in
-                m.recordingEnded()
-                RecordingHUD.shared.hide()
+        // screencapture stops cleanly when a key is typed on its input (Shell's `.typing`, Ctrl-C
+        // as a fallback): the recording stops when this task is cancelled, from the capsule or the
+        // menu bar icon.
+        let recording = Task { @MainActor in
+            let result = await Shell.run(screencapture, arguments, stop: .typing("x\n"))
+            m.recordingEnded()
+            RecordingHUD.shared.hide()
+            if result.status == -1, !result.error.isEmpty {
+                let alert = NSAlert()
+                alert.messageText = "The recording couldn't start"
+                alert.informativeText = result.error
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
             }
         }
-        do {
-            try process.run()
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = "The recording couldn't start"
-            alert.informativeText = error.localizedDescription
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
-            return
-        }
-        m.recordingStarted {
-            // screencapture stops when a key is typed on its input; Ctrl-C as a fallback.
-            try? input.fileHandleForWriting.write(contentsOf: Data("x\n".utf8))
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                if process.isRunning { process.interrupt() }
-            }
-        }
+        m.recordingStarted { recording.cancel() }
         RecordingHUD.shared.show(model: m, avoiding: zone)
     }
 

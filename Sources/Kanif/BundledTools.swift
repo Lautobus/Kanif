@@ -76,6 +76,7 @@ enum BundledTools {
             let version = await Shell.run(executable.path, ytDlpSafety + ["--version"]).output
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !version.isEmpty { try? version.write(to: ytDlpCopyVersion, atomically: true, encoding: .utf8) }
+            if update.status == -1, !update.error.isEmpty { return "The video downloader couldn't start: \(update.error)" }
             return update.status == 0
                 ? "The video downloader is up to date (version \(version))."
                 : "The downloader update didn't go through. Check the connection, then try again."

@@ -102,14 +102,14 @@ enum MediaEncoding {
         let last = Last()
         let duration = probe.duration
         report(nil)
-        let status = await Shell.stream(ffmpeg.path, all) { line, isError in
+        let status = await Shell.run(ffmpeg.path, all) { line, isError in
             if isError {
                 last.lock.withLock { last.error = line }
             } else if line.hasPrefix("out_time_us="), let duration, duration > 0,
                       let micro = Double(line.dropFirst("out_time_us=".count)) {
                 report(min(max(micro / 1_000_000 / duration, 0), 1))
             }
-        }
+        }.status
         if Task.isCancelled || status != 0 {
             try? FileManager.default.removeItem(at: output)
             try Task.checkCancellation()

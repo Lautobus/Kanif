@@ -199,7 +199,7 @@ enum GalleryDl {
     /// that leads to other pages (a profile to its posts) is followed one step.
     static func describe(_ link: String, following: Bool = true) async throws -> Found {
         try await run(link, ["--dump-json"]) { executable, arguments, signedIn in
-            let result = await Shell.runCapturing(executable.path, arguments, environment: BundledTools.galleryDlEnvironment)
+            let result = await Shell.run(executable.path, arguments, environment: BundledTools.galleryDlEnvironment)
             try Task.checkCancellation()
             guard result.status == 0 || !result.output.isEmpty,
                   let messages = (try? JSONSerialization.jsonObject(with: Data(result.output.utf8))) as? [Any] else {
@@ -254,7 +254,7 @@ enum GalleryDl {
         try await run(link, ["--directory", folder.path, "--filter", imagesOnly, "--no-part"]) { executable, arguments, signedIn in
             final class Seen: @unchecked Sendable { let lock = NSLock(); var files: [URL] = []; var error: String? }
             let seen = Seen()
-            let status = await Shell.stream(executable.path, arguments, environment: BundledTools.galleryDlEnvironment) { line, isError in
+            let status = await Shell.run(executable.path, arguments, environment: BundledTools.galleryDlEnvironment) { line, isError in
                 if isError {
                     if line.contains("[error]") || line.localizedCaseInsensitiveContains("error") { seen.lock.withLock { seen.error = line } }
                     return
@@ -267,7 +267,7 @@ enum GalleryDl {
                     return seen.files.count
                 }
                 done(count)
-            }
+            }.status
             try Task.checkCancellation()
             let (files, error) = seen.lock.withLock { (seen.files, seen.error) }
             if status != 0 && files.isEmpty { throw MediaFailure(explain(error, signedIn: signedIn)) }

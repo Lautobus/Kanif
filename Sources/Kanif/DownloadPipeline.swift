@@ -95,7 +95,7 @@ enum DownloadPipeline {
 
     /// yt-dlp's description of a link: one video, or a playlist whose entries are not described.
     static func describe(_ link: String, playlist: Bool, tools: DownloadTools) async throws -> [String: Any] {
-        let result = await Shell.runCapturing(tools.ytDlp.path, tools.withSignIn(YtDlp.describe(link, playlist: playlist)))
+        let result = await Shell.run(tools.ytDlp.path, tools.withSignIn(YtDlp.describe(link, playlist: playlist)))
         try Task.checkCancellation()
         guard result.status == 0, let data = result.output.data(using: .utf8),
               let info = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
@@ -235,7 +235,7 @@ enum DownloadPipeline {
             var destinations: [String] = []
         }
         let found = Found()
-        let status = await Shell.stream(tools.ytDlp.path, tools.withSignIn(arguments)) { line, isError in
+        let ran = await Shell.run(tools.ytDlp.path, tools.withSignIn(arguments)) { line, isError in
             if line.hasPrefix(YtDlp.file) {
                 found.lock.withLock { found.file = String(line.dropFirst(YtDlp.file.count)) }
             } else if line.hasPrefix(YtDlp.height) {
@@ -251,10 +251,12 @@ enum DownloadPipeline {
                 found.lock.withLock { found.error = line }
             }
         }
+        let status = ran.status
         let (file, height, error, destinations) = found.lock.withLock { (found.file, found.height, found.error, found.destinations) }
         if Task.isCancelled || status != 0 || file == nil { removePartial(destinations) }
         try Task.checkCancellation()
-        guard status == 0, let file else { throw DownloadFailure(message: explain(error)) }
+        // yt-dlp's own error, else why it couldn't start.
+        guard status == 0, let file else { throw DownloadFailure(message: explain(error ?? (ran.error.isEmpty ? nil : ran.error))) }
         return (URL(fileURLWithPath: file), height)
     }
 
@@ -293,8 +295,8 @@ enum DownloadPipeline {
         // --ignore-errors says: that track is left out, and the others are asked again.
         var remaining = keys
         for _ in 0..<5 where !remaining.isEmpty && !Task.isCancelled {
-            let status = await Shell.stream(tools.ytDlp.path, tools.withSignIn(YtDlp.subtitles(infoFile: description.path, keys: remaining,
-                                                                                                folder: subtitles.path))) { _, _ in }
+            let status = await Shell.run(tools.ytDlp.path, tools.withSignIn(YtDlp.subtitles(infoFile: description.path, keys: remaining,
+                                                                                                folder: subtitles.path))) { _, _ in }.status
             let broken = removePieces(in: subtitles)
             let onDisk = subtitleFiles(in: folder)
             remaining = remaining.filter { onDisk[$0] == nil && !broken.contains($0) }
@@ -337,9 +339,11 @@ enum DownloadPipeline {
         let composition = Composition(base: video.file.path, baseAudios: video.choice.audios, picture: picture?.path,
                                       sounds: sounds, audios: keys.compactMap { video.offer.audio($0) },
                                       subtitles: subtitles, shown: shown, output: temporary.path)
-        let result = await Shell.runCapturing(tools.ffmpeg.path, composition.arguments)
-        guard result.status == 0 else {
+        let result = await Shell.run(tools.ffmpeg.path, composition.arguments)
+        // Cancelled (ffmpeg stopped, or done just as it was): the file stays as it was.
+        guard result.status == 0, !Task.isCancelled else {
             try? FileManager.default.removeItem(at: temporary)
+            try Task.checkCancellation()
             throw DownloadFailure(message: "The video couldn't be written again. \(lastError(in: result.error) ?? "")"
                 .trimmingCharacters(in: .whitespaces))
         }
@@ -355,7 +359,7 @@ enum DownloadPipeline {
         }
         for key in keys {
             guard let source = files[key] else { continue }
-            _ = await Shell.runCapturing(tools.ffmpeg.path, ["-v", "error", "-y", "-i", source.path, "-f", "srt", "\(base).\(key).srt"])
+            _ = await Shell.run(tools.ffmpeg.path, ["-v", "error", "-y", "-i", source.path, "-f", "srt", "\(base).\(key).srt"])
         }
     }
 
