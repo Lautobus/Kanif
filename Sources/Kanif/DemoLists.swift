@@ -54,7 +54,7 @@ enum DemoLists {
         images.detail = "Downloading 4 of 12"
         images.progress = 0.33
         let none = GalleryJob(link: "https://www.youtube.com/watch?v=N1ght", result: .images(nil))
-        none.failed("No images here, only videos: paste it in Video.")
+        none.refuse("No images here, only videos: paste it in Video.")
         return [video, looking, refused, account, sound, images, none]
     }
 }

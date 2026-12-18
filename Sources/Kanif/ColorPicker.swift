@@ -632,7 +632,9 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         let window = KanifWindows.make("Color Picker", width: KanifUI.Width.color, content: ColorPickerView(model: self),
                                        as: ColorPickerWindow.self)
         window.keys = { [weak self] in self?.handle($0) ?? false }
-        let toolbar = GearToolbar(model: self)
+        let toolbar = GearToolbar(id: "KanifColorPicker", showing: $showingSettings.eraseToAnyPublisher(),
+                                  window: { [weak self] in self?.window }, titles: ("Color Picker", "Color Picker Settings"),
+                                  target: self, action: #selector(toggleSettings(_:)))
         window.toolbar = toolbar.toolbar
         toolbarOwner = toolbar
         KanifWindows.place(window, Keys.place)
@@ -766,55 +768,4 @@ enum MainMenu {
     }
 }
 
-// MARK: - Toolbar
-
-/// Only the gear, on the right of the title (the same place as in every Kanif tool). It stays
-/// pressed while the settings show (a selectable item, as macOS draws them), and the title says so.
-@MainActor
-private final class GearToolbar: NSObject, NSToolbarDelegate {
-    let toolbar = NSToolbar(identifier: "KanifColorPicker")
-    private let model: ColorWindow
-    private static let gear = NSToolbarItem.Identifier("gear")
-    private var showing: AnyCancellable?
-    private weak var gearItem: NSToolbarItem?
-
-    /// Gray at rest; on, filled and blue, as in the panel, in light and dark alike.
-    private static func gearImage(on: Bool) -> NSImage? {
-        let config = NSImage.SymbolConfiguration(paletteColors: [on ? KanifUI.blue : KanifUI.secondaryInk])
-        return NSImage(systemSymbolName: on ? "gearshape.fill" : "gearshape", accessibilityDescription: "Settings")?
-            .withSymbolConfiguration(config)
-    }
-
-    init(model: ColorWindow) {
-        self.model = model
-        super.init()
-        toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
-        showing = model.$showingSettings.sink { [weak self] on in
-            guard let self else { return }
-            self.toolbar.selectedItemIdentifier = on ? Self.gear : nil
-            self.gearItem?.image = Self.gearImage(on: on)
-            model.window?.title = on ? "Color Picker Settings" : "Color Picker"
-        }
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.gear] }
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.gear] }
-    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [Self.gear] }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        guard id == Self.gear else { return nil }
-        let item = NSToolbarItem(itemIdentifier: id)
-        item.image = Self.gearImage(on: model.showingSettings)
-        gearItem = item
-        item.label = "Settings"
-        item.toolTip = "Settings (⌘,)"
-        item.isBordered = true
-        item.target = model
-        item.action = #selector(ColorWindow.toggleSettings(_:))
-        return item
-    }
-}
 

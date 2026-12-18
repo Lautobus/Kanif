@@ -45,8 +45,7 @@ final class GalleryJob: MediaJob, SignInHelped {
             if !found.title.isEmpty { title = found.title }
             if let first = found.images.first { picture = .web(first) }
             guard !images.isEmpty else {
-                failed(found.videos > 0 ? "No images here, only videos: paste it in Video." : "No images found at this address.")
-                refused = found.videos > 0
+                if found.videos > 0 { refuse("No images here, only videos: paste it in Video.") } else { failed("No images found at this address.") }
                 return
             }
             detail = counted(images.count, "image")

@@ -1,7 +1,8 @@
 import AppKit
+import Combine
 import SwiftUI
 
-/// Kanif's own windows (Color Picker, the two of QR codes, the settings, Tools in Dock). Kanif lives in the
+/// Kanif's own windows (Color Picker, the two of QR codes, Convert Media, Download Media). Kanif lives in the
 /// menu bar; while one of them is open it is a regular app, in the Dock and in ⌘Tab with its
 /// menus, so the window stays at hand once the panel has closed. When the last one closes, Kanif
 /// goes back to the menu bar and the app used before comes back in front.
@@ -43,7 +44,13 @@ final class KanifWindows {
         returnApp = nil
     }
 
-    func closeAll() { open.reversed().forEach { $0.close() } }
+    /// ⌘Q: every window closes, each asking first if it has to (a download running).
+    func closeAll() {
+        for window in open.reversed() {
+            if let delegate = window.delegate, delegate.windowShouldClose?(window) == false { continue }
+            window.close()
+        }
+    }
 
     /// A click on Kanif's Dock icon.
     func reopen() {
@@ -98,10 +105,69 @@ final class KanifWindows {
     }
 }
 
+// MARK: - The gear
+
+/// The gear of Kanif's windows that have settings (the Color Picker, Convert Media, Download
+/// Media): alone on the right of the title. It stays pressed while the settings show (a selectable
+/// item, as macOS draws them), and the title says so.
+@MainActor
+final class GearToolbar: NSObject, NSToolbarDelegate {
+    let toolbar: NSToolbar
+    private static let gear = NSToolbarItem.Identifier("gear")
+    private let target: AnyObject
+    private let action: Selector
+    private var on = false
+    private var showing: AnyCancellable?
+    private weak var gearItem: NSToolbarItem?
+
+    /// Gray at rest; on, filled and blue, as in the panel, in light and dark alike.
+    private static func gearImage(on: Bool) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(paletteColors: [on ? KanifUI.blue : KanifUI.secondaryInk])
+        return NSImage(systemSymbolName: on ? "gearshape.fill" : "gearshape", accessibilityDescription: "Settings")?
+            .withSymbolConfiguration(config)
+    }
+
+    /// `showing`: whether the settings show; `titles`: the window's, without and with them.
+    init(id: String, showing: AnyPublisher<Bool, Never>, window: @escaping () -> NSWindow?, titles: (String, String),
+         target: AnyObject, action: Selector) {
+        toolbar = NSToolbar(identifier: id)
+        self.target = target
+        self.action = action
+        super.init()
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        self.showing = showing.sink { [weak self] on in
+            guard let self else { return }
+            self.on = on
+            self.toolbar.selectedItemIdentifier = on ? Self.gear : nil
+            self.gearItem?.image = Self.gearImage(on: on)
+            window()?.title = on ? titles.1 : titles.0
+        }
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.gear] }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.gear] }
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [Self.gear] }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard id == Self.gear else { return nil }
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.image = Self.gearImage(on: on)
+        gearItem = item
+        item.label = "Settings"
+        item.toolTip = "Settings (⌘,)"
+        item.isBordered = true
+        item.target = target
+        item.action = action
+        return item
+    }
+}
+
 // MARK: - Light or dark
 
-/// Kanif's appearance: macOS's, or always light, or always dark. Chosen in Kanif's settings, and
-/// followed by the tool apps, which read it in Kanif's preferences.
+/// Kanif's appearance: macOS's, or always light, or always dark. Chosen in Kanif's settings.
 enum KanifTheme: String, CaseIterable {
     case system, light, dark
 

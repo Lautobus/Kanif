@@ -54,15 +54,15 @@ struct ToolValue {
                   })
     }
 
-    /// The tab a Media tool opens on (MediaTab), shared with the tool itself. Choosing one opens the
-    /// tool on it at once.
+    /// The tab a Media tool opens on: the one on show in its window. Choosing one opens the tool
+    /// on it at once.
     static func mediaTab(of tool: MediaTool) -> ToolValue {
-        ToolValue(label: "\(tool.name), opens on", text: { _, _ in MediaTab.current(tool).title },
-                  help: { _ in "Opens on its \(MediaTab.current(tool).title) tab. Click to open another." },
+        ToolValue(label: "\(tool.name), opens on", text: { _, _ in tool.model.tab.title },
+                  help: { _ in "Opens on its \(tool.model.tab.title) tab. Click to open another." },
                   lines: { m, row in
                       MediaKind.allCases.map { kind in
-                          .choice(kind.title, chosen: MediaTab.current(tool) == kind) {
-                              MediaTab.set(kind, for: tool)
+                          .choice(kind.title, chosen: tool.model.tab == kind) {
+                              tool.model.tab = kind
                               m.run(row)
                           }
                       }
@@ -110,7 +110,7 @@ enum ToolCatalog {
              value: .mediaTab(of: .download),
              run: { m in
                  m.closePanel()
-                 ToolApps.launch(MediaTool.download.rawValue, from: m)
+                 MediaTool.download.model.show(returningTo: m.previousApp)
              }),
         Tool(id: MediaTool.convert.rawValue, name: "Convert Media…", shortName: "Convert Media", symbol: .system("arrow.left.arrow.right"),
              group: .media,
@@ -118,7 +118,7 @@ enum ToolCatalog {
              value: .mediaTab(of: .convert),
              run: { m in
                  m.closePanel()
-                 ToolApps.launch(MediaTool.convert.rawValue, from: m)
+                 MediaTool.convert.model.show(returningTo: m.previousApp)
              }),
         Tool(id: "qr-create", name: "Create QR Code", shortName: "Create QR Code", symbol: .system("qrcode"), group: .media,
              help: "Makes the QR code of a link or a text, to copy or save as a picture.",

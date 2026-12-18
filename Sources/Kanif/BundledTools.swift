@@ -8,15 +8,8 @@ enum BundledTools {
         var errorDescription: String? { "The “\(name)” tool is missing from the app: run ./build.sh again." }
     }
 
-    /// Kanif.app, also when running from a tool app inside it (Kanif.app/Contents/Helpers/<Tool>.app).
-    static var kanifBundleURL: URL {
-        let main = Bundle.main.bundleURL
-        let parent = main.deletingLastPathComponent()
-        if parent.lastPathComponent == "Helpers" {
-            return parent.deletingLastPathComponent().deletingLastPathComponent()
-        }
-        return main
-    }
+    /// Kanif.app (a development build: the folder of its executable).
+    static var kanifBundleURL: URL { Bundle.main.bundleURL }
 
     static func url(_ name: String) -> URL? {
         kanifBundleURL.appendingPathComponent("Contents/MacOS/\(name)")

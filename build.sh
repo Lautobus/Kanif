@@ -16,8 +16,6 @@ INSTALL="${INSTALL:-1}"
 # SIGN_IDENTITY="…" picks another one.
 # Tools carried inside the app (see scripts/fetch-tools.sh).
 HELPERS=(yt-dlp ffmpeg ffprobe gallery-dl)
-# Tool apps (own Dock icon) inside Kanif: "id|Name". Keep in sync with ToolApps.names.
-TOOL_APPS=("download-media|Download Media" "convert-media|Convert Media")
 
 echo "→ Compiling"
 swift build -c release
@@ -64,42 +62,6 @@ name_icon_by_content "$STAGE"
 
 TO_SIGN=()
 for helper in $HELPERS; do TO_SIGN+=("$STAGE/Contents/MacOS/$helper"); done
-
-# What each tool takes when files are dropped on its Dock icon (Alternate: never the default app).
-document_types() {
-  local plist="$2" types=()
-  case "$1" in
-    convert-media) types=(public.movie public.audiovisual-content public.audio public.image) ;;
-    download-media) types=(public.plain-text com.apple.web-internet-location) ;;
-    *) return ;;
-  esac
-  local pb=/usr/libexec/PlistBuddy
-  $pb -c "Add :CFBundleDocumentTypes array" -c "Add :CFBundleDocumentTypes:0 dict" \
-      -c "Add :CFBundleDocumentTypes:0:CFBundleTypeName string Files" \
-      -c "Add :CFBundleDocumentTypes:0:CFBundleTypeRole string Viewer" \
-      -c "Add :CFBundleDocumentTypes:0:LSHandlerRank string Alternate" \
-      -c "Add :CFBundleDocumentTypes:0:LSItemContentTypes array" "$plist"
-  local i=0
-  for type in "${types[@]}"; do
-    $pb -c "Add :CFBundleDocumentTypes:0:LSItemContentTypes:$i string $type" "$plist"
-    i=$((i + 1))
-  done
-}
-
-for entry in $TOOL_APPS; do
-  id="${entry%%|*}"
-  name="${entry#*|}"
-  echo "   + $name"
-  TOOL="$STAGE/Contents/Helpers/$name.app"
-  mkdir -p "$TOOL/Contents/MacOS" "$TOOL/Contents/Resources"
-  cp ".build/release/$EXECUTABLE" "$TOOL/Contents/MacOS/$EXECUTABLE"
-  sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" -e "s/__TOOL_ID__/$id/g" -e "s/__TOOL_NAME__/$name/g" \
-    Resources/ToolInfo.plist > "$TOOL/Contents/Info.plist"
-  document_types "$id" "$TOOL/Contents/Info.plist"
-  ./scripts/make-tool-icon.sh "$id" "$TOOL/Contents/Resources/AppIcon.icns"
-  name_icon_by_content "$TOOL"
-  TO_SIGN+=("$TOOL")
-done
 
 echo "→ Signature"
 DEVELOPER_ID="$(security find-identity -v -p codesigning | awk -F'"' '/"Developer ID Application: / {print $2; exit}')"

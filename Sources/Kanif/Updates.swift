@@ -81,6 +81,24 @@ extension Updates: SPUUpdaterDelegate {
     nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
         MainActor.assumeIsolated { setAvailable(nil) }
     }
+
+    /// Install and Relaunch with a download or a conversion running: it stops, if so wished; else
+    /// the update waits (it installs the next time Kanif quits).
+    nonisolated func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
+                             untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
+        MainActor.assumeIsolated {
+            guard MediaQueue.anyRunning else { return false }
+            guard MediaToolBase.confirmStop(what: "Install the update now?", consequence: "A download or a conversion is running. Relaunching Kanif stops it.",
+                                            button: "Stop and Relaunch") else { return true }
+            MediaQueue.stopAll()
+            return false
+        }
+    }
+
+    /// Kanif quits for real to relaunch, its windows included.
+    nonisolated func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        MainActor.assumeIsolated { AppDelegate.relaunchingForUpdate() }
+    }
 }
 
 extension Updates: SPUStandardUserDriverDelegate {

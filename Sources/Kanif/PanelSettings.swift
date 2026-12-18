@@ -75,7 +75,6 @@ private struct GeneralSettings: View {
         VStack(spacing: 0) {
             SettingSection("Startup")
             SwitchRow("Open at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
-            LinkRow(title: "Tools in Dock…", symbol: "dock.rectangle") { DockWindow.shared.open(model) }
             if let updates = model.updates { UpdateSwitch(updates: updates) }
             RowDivider()
             SettingSection("Appearance")
@@ -305,78 +304,5 @@ private struct ListLine: ViewModifier {
             .frame(height: KanifUI.Space.row)
             .padding(.horizontal, KanifUI.Space.margin - KanifUI.Space.m)
             .id(id)
-    }
-}
-
-// MARK: - Tools in Dock
-
-/// Which tools can stay in the Dock, what each takes when something is dropped on its icon, and
-/// how to keep it there (only macOS can do that).
-@MainActor
-final class DockWindow: NSObject, NSWindowDelegate {
-    static let shared = DockWindow()
-    private(set) var window: NSWindow?
-
-    func open(_ model: ToolboxModel) { KanifWindows.shared.show(prepare(model)) }
-
-    func prepare(_ model: ToolboxModel) -> NSWindow {
-        if let window { return window }
-        let made = KanifWindows.make("Tools in Dock", width: KanifUI.Width.dock, content: DockView(model: model))
-        KanifWindows.place(made, "dock.topLeft")
-        made.delegate = self
-        window = made
-        return made
-    }
-
-    func windowDidMove(_ notification: Notification) {
-        if let window { KanifWindows.remember(window, "dock.topLeft") }
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if let window { KanifWindows.shared.closed(window) }
-    }
-}
-
-private struct DockView: View {
-    let model: ToolboxModel
-    private let tools = [(MediaTool.download.rawValue, "Links: videos, sounds, images"),
-                         (MediaTool.convert.rawValue, "Video, sound and image files")]
-
-    var body: some View {
-        VStack(spacing: 0) {
-            KanifUI.lineColor.frame(height: 1)
-            SettingSection("Open a tool to keep it in the Dock")
-                .padding(.top, KanifUI.Space.m)
-                .padding(.bottom, KanifUI.Space.xs)
-            ForEach(tools, id: \.0) { id, takes in
-                HStack(spacing: KanifUI.Space.m) {
-                    if let tile = ToolTiles.all[id] {
-                        ToolIcon(spec: tile.icon, color: tile.color).scaleEffect(36 / 48).frame(width: 36, height: 36)
-                    }
-                    VStack(alignment: .leading, spacing: KanifUI.Space.xxs) {
-                        Text(ToolApps.names[id] ?? id).font(.system(size: KanifUI.Size.body, weight: .medium))
-                        Text(takes).font(.system(size: KanifUI.Size.secondary)).foregroundStyle(KanifUI.secondaryColor)
-                    }
-                    Spacer(minLength: KanifUI.Space.s)
-                    Button("Open") { ToolApps.launch(id, from: model) }
-                        .buttonStyle(KanifButtonStyle(prominent: false, minWidth: 64))
-                }
-                .padding(.horizontal, KanifUI.Space.margin)
-                .frame(height: 56)
-                RowDivider(spacing: 0)
-            }
-            (Text("Control-click its icon in the Dock, then choose ") + Text("Options → Keep in Dock.").fontWeight(.semibold).foregroundStyle(KanifUI.inkColor)
-                + Text(" Drop files on it, even when it is closed."))
-                .font(.system(size: KanifUI.Size.secondary))
-                .foregroundStyle(KanifUI.secondaryColor)
-                .lineSpacing(KanifUI.Space.line)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, KanifUI.Space.margin)
-                .padding(.top, KanifUI.Space.m)
-                .padding(.bottom, KanifUI.Space.l)
-        }
-        .frame(width: KanifUI.Width.dock)
-        .kanifInk()
     }
 }

@@ -38,7 +38,7 @@ Notarization requires the hardened runtime on every executable. yt-dlp and galle
 
 ## Updates and releases
 
-Kanif updates itself with [Sparkle](https://sparkle-project.org) (`Sources/Kanif/Updates.swift`). Once a day it reads **https://kanif.tools/appcast.xml**, the list of versions that `scripts/release.sh` writes into the site (`site/public/appcast.xml`). A newer version shows as a dot on the menu bar icon and an "Update to …" button left of the gear, never as a window in the middle of work. A click opens Sparkle's window with the release notes, then Install and Relaunch. Whether the daily check or Check Now found it, the dot and the button stay until the version is installed or skipped: Later keeps them. Any check, Check Now included, starts the 24 hours again, so a published version reaches a copy up to a day after that copy's last check. Nothing installs without that click. The settings have the daily check (on by default) and Check Now. Only Kanif checks; the tool apps run the same executable but never start the updater.
+Kanif updates itself with [Sparkle](https://sparkle-project.org) (`Sources/Kanif/Updates.swift`). Once a day it reads **https://kanif.tools/appcast.xml**, the list of versions that `scripts/release.sh` writes into the site (`site/public/appcast.xml`). A newer version shows as a dot on the menu bar icon and an "Update to …" button left of the gear, never as a window in the middle of work. A click opens Sparkle's window with the release notes, then Install and Relaunch. Whether the daily check or Check Now found it, the dot and the button stay until the version is installed or skipped: Later keeps them. Any check, Check Now included, starts the 24 hours again, so a published version reaches a copy up to a day after that copy's last check. Nothing installs without that click. The settings have the daily check (on by default) and Check Now.
 
 ### The update key (once)
 
@@ -88,26 +88,25 @@ To see the whole path (the button, the window, the install) without publishing a
 5. Make a check due, then open the old copy: `defaults write com.lautobus.kanif SUHasLaunchedBefore -bool true; defaults write com.lautobus.kanif SULastCheckTime -date "2026-01-01 00:00:00 +0000"`. The dot and the button appear within seconds.
 6. Afterwards, put everything back: `VERSION`, the test notes, `Resources/sparkle-public-key`, `site/public/appcast.xml`, and the `SU…` preferences of `com.lautobus.kanif` (`defaults delete`).
 
-## Tool apps
+## Media tools
 
-The tools that need a window (Download Video, Convert Video, Convert Image) are small apps inside `Kanif.app/Contents/Helpers`: a Dock icon, ⌘Tab, menus, like any app. Their settings are in their window: the gear or Settings… (⌘,) replaces the list with the settings; Done, ⌘, or a new file brings the list back. They follow the theme chosen in Kanif's settings (`KanifTheme`). They run the same executable as Kanif, which reads the `KanifTool` key of their Info.plist. To add a tool app:
+Convert Media and Download Media are two windows of Kanif (see "Kanif's own windows"), built on one engine and one window, so that a fix reaches both and every tab:
 
-1. its entry in `ToolApps.names` (`ToolApps.swift`) and in `TOOL_APPS` (`build.sh`);
-2. its SwiftUI scene (`App`) in `ToolApps.swift`, wired into `Entry` (`App.swift`);
-3. its tool in `ToolCatalog`, which calls `ToolApps.launch`, and its tile in `ToolTiles`, from which its Dock icon is drawn;
-4. the file types it accepts in `document_types` (`build.sh`), for drops on its icon.
+- **The engine** (`MediaWork.swift`): the tabs (`MediaKind`: Video, Sound, Image; a tab says what you get), the results as data (`MediaResult` and its formats and sizes, the sound formats shared by both tools), the one menu of a result (`ResultMenu`, the same in a tab's head and on each row), a piece of work (`MediaJob`, one subclass per kind of work), its queue (`MediaQueue`: order, how many at once, prepare, run, change after the fact, cancel, retry, remove, Clear finished), the list kept between launches (`MediaHistory`, in `~/Library/Application Support/Kanif/<tool>`) and where files go (`MediaFolder`). A tool's own options are variants of these, never an engine of its own.
+- **The making of files** (`MediaEncoding.swift`): ffmpeg for videos, GIFs and sounds, ImageIO for images. Convert runs it on the files it is given; Download on what it fetched (a sound in the Sound tab's format, images as JPEG).
+- **The window** (`MediaWindow.swift`): the tabs, how things come in (left) and the tab's result (right), the drop zone or the list, where files go. `MediaToolBase` holds what both tools share: the tab, the results of each tab, the kept list, the window (`KanifWindows`, the gear `GearToolbar`), ⌘V and ⌘, while it is in front, and the question before closing while work runs.
+- **Convert Media** (`ConvertMedia.swift`): strictly by type. Video takes videos (MP4 H.264 or HEVC, MOV ProRes, GIF, or Sound only), Sound takes sounds and videos (MP3, M4A, WAV), Image takes images (JPEG, PNG, HEIC); a file of another kind is refused on its row, which says where it goes. Add Files…, a click on the empty zone, a drop, or ⌘V (files copied in the Finder; in Image, an image copied).
+- **Download Media** (`DownloadMedia.swift`, `GalleryJob.swift`): links pasted (Paste Link, ⌘V, a click on the empty zone, which shows the link copied) or dropped. Video and Sound with yt-dlp, Image with gallery-dl (the images of a post or a board; its videos are left out, and its row says how many).
 
-**Drop on the Dock icon** (keep the tool in the Dock): with the tool closed, it works in the background without a window, shows the progress and the number of files left on its icon ("!" on failure), then quits on its own. With the tool open, the files join its list and you stay in the app you dragged them from. A click on the icon shows the window.
+**Every row changes its result after the fact**, with the menu of its tab's head: before its turn it is simply what will come; while it works it starts over; once done it is made again, from the original (Convert) or with what is missing (Download), and the old file goes to the Trash once the new one is there. A change never touches the head's value. "Sound only" makes the Sound tab's format.
 
-**Drop on the menu bar icon**: the panel setting "Drop Files on the Menu Bar Icon", off by default. Videos go to Convert Video, images to Convert Image, links to Download Video, with the same behavior as a drop on the Dock (`MenuBarDrop.swift`).
+**Download, per video**: every video starts at once with the head's result and the settings (languages, subtitles). Every subtitle the video offers comes in its file (fetched while the video downloads); each video's row shows menus for its result (format and quality), the audio track and the subtitle shown when it opens (English by default, a setting; QuickTime itself follows the Mac's language), before, during or after the download; the videos of a playlist are looked at one after the other ahead of their turn, by the queue. After it, a change of quality or sound writes the file again without downloading it again: ffmpeg copies the picture and sound (no re-encoding), adds or removes audio languages and subtitles; only what is missing comes from the site. Each video keeps its subtitles and what its file holds in `~/Library/Application Support/Kanif/Download Media`, with the list, until "Clear finished". Standard, SDH and forced subtitles stay apart even where the site files them under one code (Arte), and so do audio variants: original, audio description, clear dialogue. A download that stops (cancel, failure, new quality) removes the pieces it left. The steps are Foundation only (`DownloadOffer.swift`, `DownloadPipeline.swift`, `Shell.swift`), so they can be compiled with a small `main.swift` and run on real videos outside the app. Checked in December 2026 on Arte, YouTube, TED, Dailymotion; Vimeo described fine but its videos came DRM-protected or behind a sign-in for yt-dlp.
 
-**Download Video, per video**: every video starts at once with a choice (the settings, or the last choice made on a row: "Start with"). Every subtitle the video offers comes in its file (fetched while the video downloads); each video's row shows menus for the quality, the audio tracks and the subtitle shown when it opens (English by default, a setting; QuickTime itself follows the Mac's language), before, during or after the download; the videos of a playlist are described one after the other ahead of their turn, so theirs show too. After it, a change writes the file again without downloading it again: ffmpeg copies the picture and sound (no re-encoding), adds or removes audio languages and subtitles; only what is missing comes from the site (the picture for another quality, an added language). Each video keeps its subtitles (every track, fetched after the video) and what its file holds in `~/Library/Application Support/Kanif/Download Video`, with the list, until "Clear finished". Standard, SDH and forced subtitles stay apart even where the site files them under one code (Arte), and so do audio variants: original, audio description, clear dialogue (Arte names them in its format ids, YouTube in its notes). A download that stops (cancel, failure, new quality) removes the pieces it left. The steps are Foundation only (`DownloadOffer.swift`, `DownloadPipeline.swift`, `Shell.swift`), so they can be compiled with a small `main.swift` and run on real videos outside the app. Checked in December 2026 on Arte, YouTube, TED, Dailymotion; Vimeo described fine but its videos came DRM-protected or behind a sign-in for yt-dlp.
-
-To check the window during or after real work: `.build/release/Kanif --tool download-video --download <link> --snapshot-window w.png --snapshot-delay 60`, then `--change '{"height":720,"audios":["en"],"subtitles":["fr"]}'` changes the first video of the list as its menus would. The dev build needs the bundled tools next to it: links from `.build/release/Contents/MacOS/` to `vendor/bin/yt-dlp`, `ffmpeg`, `ffprobe`. Add `--history-folder <path>` so its list and subtitles stay out of the installed tool's (Application Support).
+To check them during or after real work: `.build/release/Kanif --tool download-media --tab sound --history-folder <path> --download <link> --snapshot-window w.png --snapshot-delay 60` (or `--tool convert-media --convert <file>`), and `--change '{"sound":{"_0":"m4a"}}'` changes the first job of the tab, once done, as its row's menu would. The dev build needs the bundled tools next to it: links from `.build/release/Contents/MacOS/` to `vendor/bin/yt-dlp`, `ffmpeg`, `ffprobe`, `gallery-dl`. `--history-folder <path>` keeps its list out of the installed Kanif's (Application Support).
 
 ## Kanif's own windows
 
-The Color Picker, Create QR Code, Read QR Code, the settings and Tools in Dock belong to Kanif itself (not tool apps), to keep a single permission: the loupe and the selection freeze the screen with the Screen Recording permission. While one of them is open, Kanif becomes a regular app (Dock, ⌘Tab, Kanif / Edit / View / Window menus); it goes back to a menu bar app when the last one closes (`KanifWindows`). ⌘Q and the Dock's Quit only close the windows; Kanif quits only from its settings (or at logout), and asks first if a recording is in progress.
+The Color Picker, Create QR Code, Read QR Code, Convert Media and Download Media belong to Kanif itself, one app with one icon in the Dock (the cube) and a single permission: the loupe and the selection freeze the screen with the Screen Recording permission. While one of them is open, Kanif becomes a regular app (Dock, ⌘Tab, Kanif / Edit / View / Window menus); it goes back to a menu bar app when the last one closes (`KanifWindows`). The cube carries the Media tools' work (`DockProgress`). ⌘Q and the Dock's Quit only close the windows; Kanif quits only from its settings (or at logout). It asks first if a recording is in progress; closing a Media window, quitting, or relaunching for an update while a download or a conversion runs asks too: Cancel, or stop it.
 
 **Color Picker**: three tabs (View menu, ⌘1…⌘3). Color: the color on show, its values (a click copies), Scale, Tints, Shades, Tones, Harmony and History. Palette: 2 to 8 colors, lockable, dragged and checked as in the Finder (`ReorderStrip`), their shades, Generate, an image's colors, macOS's color lists (~/Library/Colors, `NSColorList`). Contrast: the color as text on a background, and what it reads for. Trying a color changes the color only: the starting color stays, Restore goes back. The palette is kept between launches (`colorPicker.palette`, `colorPicker.paletteLocks`). ↩ picks into the tab on show; on Palette the space bar generates, Delete removes the checked blocks; ⌘Z undoes (the window's UndoManager, from ColorWindow). Right-click a color for another format.
 
@@ -118,10 +117,10 @@ To check the windows without opening anything, add `--snapshot-window window.png
 - `.build/release/Kanif [--highlight zone] [--demo-update 2.7.0] --show-panel`
 - `--demo-color "#3A7BD5" [color|palette|contrast|scale|tints|shades|tones|harmony|history|settings]`, with `--demo-image <file>` (an image's colors in the palette), `--demo-background "#FFF4DE"` (Contrast's background) or `--demo-sample "#3C66A4"` (a color tried)
 - `--qr create "https://kanif.tools/"`, `--qr read picture.png` (with `--snapshot-delay 4`: the first reading is slow)
-- `--tool convert-video --snapshot-window list.png --demo-list` (the same for `convert-image` and `download-video`): `--demo-list` fills the list with one file in each state, without doing anything
-- Kanif's settings: `--snapshot-window settings.png --settings general` (or `capture`, `tools`, `dock`); a tool's: `--tool convert-image --snapshot-window convert.png --settings`, with `--page-languages` or `--page-general` just before `--settings` for Download Video's tabs
+- `--tool convert-media --tab sound --snapshot-window list.png --demo-list` (or `download-media`): `--demo-list` fills each tab with one job in each state, without doing anything; `--tab` opens on a tab without changing the one kept
+- Kanif's settings: `--snapshot-window settings.png --settings general` (or `capture`, `tools`); a Media tool's: `--tool download-media --snapshot-window s.png --media-settings`, with `--page-general` just before `--media-settings` for Download's second tab
 
-**The order of the words matters.** macOS reads launch arguments in pairs, `-name value`. A flag without a value (`--demo-list`, `--dark`, `--settings` alone, `--page-…`, `--show-panel`) takes the next word as its value, and a word left alone, such as the PNG's path, becomes a file to open: a tool app then opens without its window, and nothing is drawn (it quits without a word). So each value right after its flag, and the flags without a value last, after `--snapshot-window <file>`.
+**The order of the words matters.** macOS reads launch arguments in pairs, `-name value`. A flag without a value (`--demo-list`, `--dark`, `--settings` alone, `--media-settings`, `--page-…`, `--show-panel`) takes the next word as its value, and a word left alone, such as the PNG's path, becomes a file to open, and nothing is drawn. So each value right after its flag, and the flags without a value last, after `--snapshot-window <file>`.
 
 Without `--snapshot-window`, they open on screen.
 
@@ -131,11 +130,13 @@ A picture doesn't prove that a control works: test a button with a real click (`
 
 A page of the panel (`PanelSettings.swift`), three tabs, from the panel's gear or Kanif › Settings… (⌘,), which opens the panel on them. The gear again or Esc brings the tools back; each opening starts on the tools. While the folder chooser of Capture is open, the popover is `.applicationDefined` (`keepPanelOpen`), else it would close.
 
-- **General**: open at login, Tools in Dock, drop on the menu bar icon, updates, the theme (`theme`, read by the tool apps too), Quit Kanif.
+- **General**: open at login, updates, the theme (`theme`), Quit Kanif.
 - **Capture**: Where screenshots go and their format are macOS's own settings (`com.apple.screencapture`, `location` and `type`): changing them here changes them for ⇧⌘3 and ⇧⌘4 too.
 - **Tools**: which tools are in the panel (`disabledTools`: off, a tool is not in the panel and dropped files don't go to it; Stay Awake stops first), and their order (`toolOrder`: `standard`, Kanif's, in groups, or `custom`; `customToolOrder`: every tool, on or off, so one switched back on finds its place, and the separators, `separator-1`, `separator-2`…, which the panel draws as hairlines; a tool the saved order doesn't know comes last; empty, it is Kanif's order with a separator between two groups, which Reset brings back). The panel's height comes out of it (`PanelMetrics`). The panel has no right-click menu: this is the one place.
 
-**What the tool apps have at work** (`ToolWork.swift`): each one tells Kanif over distributed notifications (`com.lautobus.kanif.work`: files left, percentage, failure; never a name nor a link) when what its row would say changes, from the one place that writes its Dock icon (`DockProgress.update`). Kanif asks once as it starts, hears only its own tools, and watches them until they end, a crash included. A development build run on its own says nothing: no identity.
+**What the Media tools have at work** (`ToolWork.swift`): each tool's queue tells its row when what it would say changes (`MediaQueue.tell`: files left, percentage, failure), and the cube says it for both (`DockProgress`).
+
+**In the panel, the tab a Media tool opens on** (`ToolValue.mediaTab`): the one on show in its window; choosing another opens the tool on it.
 
 **In the panel, not in the settings** (`ToolValue`): what happens once an area, a window or the screen is chosen (`afterSelecting.area`, `.window`, `.screen`: ask, copy, save, record). Choosing one also takes the capture.
 
@@ -162,10 +163,10 @@ Kanif depends on nothing installed on the Mac. It carries in `Contents/MacOS`:
 1. Add an entry in `Sources/Kanif/Tools.swift` (`ToolCatalog.all`): id, name (a verb and its object; an ellipsis if it does several things, as Copy, Save or Record for a capture), short name for the settings, pictogram, group, help, action; with something to set while using it, its `ToolValue`. Its place in the catalogue is its place in Kanif's order; in a Custom order saved before it existed, it comes last.
 2. Put its code in `Capture.swift`, `SystemTools.swift` or a new file.
 3. Pictogram (`PanelSymbol`): an SF Symbol in the light weight, or a drawing with the same stroke.
-4. A tool app also needs a Dock icon: its tile in `ToolTiles` (`ToolIcon.swift`), drawn in code in `ToolPictogram.swift`, never with an SF Symbol: their license forbids them in app icons.
+4. Its tile in `ToolTiles` (`ToolIcon.swift`), for the website's pictures, drawn in code in `ToolPictogram.swift`, never with an SF Symbol: their license forbids them in icons.
 5. `./build.sh`
 
-To check the tiles of the Dock icons: `.build/release/Kanif --snapshot icons.png`.
+To check the tiles: `.build/release/Kanif --snapshot icons.png`.
 
 To check the selector (area, window, loupe, the bar) without opening it: `.build/release/Kanif --snapshot-selection <folder> [--background picture.png]` draws each of its states into a PNG.
 
@@ -175,14 +176,14 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 |---|---|
 | `App.swift` | Startup, menu bar icon, opening the panel |
 | `KanifMenu.swift` | The one menu of Kanif (`opensMenu`, `MenuLine`): its lines, its window, pointer and keyboard |
-| `ToolWork.swift` | What the tool apps have at work, from them to their rows in the panel |
+| `ToolWork.swift` | What a Media tool has at work, said in its row of the panel |
 | `MenuPanel.swift` | `PanelMotion`, the spring the panel and the menus share, and the panel's window, drawn by Kanif: its shape and arrow, where it hangs, opening and closing like a popover, its spring between two sizes |
 | `ToolsPanel.swift` | The panel: its two pages (tools, settings) and their header, the list and its measures, the highlight, the keyboard |
-| `PanelSettings.swift` | Kanif's settings in the panel (general, capture, tools: switches and order) and the Tools in Dock window |
-| `KanifWindows.swift` | Kanif's own windows: in the Dock while one is open, the focus given back; the theme |
+| `PanelSettings.swift` | Kanif's settings in the panel (general, capture, tools: switches and order) |
+| `KanifWindows.swift` | Kanif's own windows: in the Dock while one is open, the focus given back, ⌘Q; their gear (`GearToolbar`); the theme |
 | `ToolboxModel.swift` | State: the tools switched on and their order, the settings showing in the panel, what follows a selection, recording in progress; macOS's screenshot settings |
 | `Tools.swift` | The tools, their groups, the panel's pictograms |
-| `ToolIcon.swift` | The tiles: Dock icons of the tool apps, pictures of the site |
+| `ToolIcon.swift` | The tiles: pictures of the site |
 | `ToolPictogram.swift` | The tiles' pictograms, drawn in code (no SF Symbol) |
 | `KanifGlyph.swift` | The menu bar icon (the cube) and its update dot; the old knife |
 | `Capture.swift` | Copy, save or record an area (from the frozen screen: its own pixels and colour profile, the same file as ⇧⌘4), a window or the screen (through `screencapture`, with macOS's own thumbnail); text from an area |
@@ -198,19 +199,20 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 | `RecordingHUD.swift` | The floating plate with the Stop button while recording |
 | `ToastHUD.swift` | The small confirmation under the menu bar (text copied…) |
 | `SystemTools.swift` | Stay awake, hidden files, display sleep |
-| `VideoDownloader.swift` | Video downloads (yt-dlp): window, menus per video, settings in the window, the list kept |
+| `MediaWork.swift` | The Media tools' engine: tabs, results and their menu, jobs and their queue, the kept list, where files go |
+| `MediaEncoding.swift` | Making a file from another: ffmpeg (videos, GIF, sounds; the filming location removed), ImageIO (images; GPS position and place names removed) |
+| `MediaWindow.swift` | The Media tools' window, its rows, `MediaToolBase` (the tool's window, tab, results and kept list), the folder setting |
+| `ConvertMedia.swift` | Convert Media: what each tab takes, ⌘V, a file to convert (`ConvertJob`) |
+| `DownloadMedia.swift` | Download Media: links, a video or its sound (`DownloadJob`), the menus of a video's row, the settings |
+| `GalleryJob.swift` | Download's Image tab: the images of a post with gallery-dl |
 | `DownloadOffer.swift` | What a video offers (qualities, audio languages, subtitles), what goes into its file, the yt-dlp and ffmpeg arguments |
 | `DownloadPipeline.swift` | The download steps: describe, download, change the file afterwards; the list kept between launches |
-| `SignIns.swift` | Download Video's sign-in window and the sessions it keeps, per site |
+| `SignIns.swift` | Download Media's sign-in window and the sessions it keeps, per site |
 | `Shell.swift` | Running command-line tools, line by line if needed |
-| `VideoConverter.swift` | Video conversion (ffmpeg): window; the filming location is removed |
-| `ImageConverter.swift` | Image conversion (macOS's ImageIO: HEIC, JPEG, PNG, TIFF): window; GPS position and place names (IPTC) are removed |
-| `ToolApps.swift` | Tool apps (Dock): launching, drops on the icon, background work |
 | `KanifUI.swift` | The windows' base: colors, measures (every text size and space, see DESIGN.md), springs, modules (buttons, tabs, settings rows, job rows, drop zone…), switching pages and fitting the window's height (`PageSwap`, `WindowFit`), progress in the Dock |
-| `ToolUI.swift` | Modules of the file tools: window frame and gear, files and output, body with drop, output settings |
+| `ToolUI.swift` | Thumbnails of the Media tools' rows (a file's, a site's) |
 | `DemoLists.swift` | Developer aid: sample lists (`--demo-list`) |
-| `MenuBarDrop.swift` | Dropping files on the menu bar icon (a setting, off by default) |
-| `BundledTools.swift` | Access to the bundled tools, reading their output line by line |
+| `BundledTools.swift` | Access to the bundled tools and their safety flags |
 
 ## Permissions
 
@@ -220,9 +222,9 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 
 A security review in December 2026 led to these choices, still in the code:
 
-- **Links**: only http(s) addresses with a host reach yt-dlp (`VideoDownloader.isWebLink`), wherever they come from (field, clipboard, .webloc, text file, playlist). The link always comes after `--`, and every call to yt-dlp starts with `--ignore-config --no-plugin-dirs` (`BundledTools.ytDlpSafety`): no configuration file or plugin can interfere.
-- **Sign-ins** (Download Video): a video that needs an account offers « Sign In to <site>… », a window of Download Video on the video's page (`SignIns.swift`). Its sessions live in Download Video's own web storage (`WKWebsiteDataStore(forIdentifier:)`), never a browser's. yt-dlp gets only the cookies of the video's site, in a file only the user can read, written for one call and removed after it. Sites are listed in the settings with « Sign Out ».
-- **Developer aids** (`--snapshot-window`, `--snapshot-delay`, `--tool`, `--open`, `--show-panel`, `--settings`, `--qr`, `--demo-…`, `--download`, `--change`, `--history-folder`, `--convert`, `-key value`): read only when the executable runs outside an app (`.build/release/Kanif`). The installed Kanif and its tool apps ignore them (`DeveloperAids`), so no other program can drive them or borrow their Screen Recording permission.
-- **Signing**: hardened runtime (no injected libraries, no `DYLD_` variables) for Kanif, its tool apps, ffmpeg and ffprobe. Not for yt-dlp, a packaged Python that loads the libraries it unpacks.
+- **Links**: only http(s) addresses with a host reach yt-dlp or gallery-dl (`DownloadMedia.isWebLink`), wherever they come from (clipboard, drop, .webloc, text file, playlist). The link always comes after `--`. Every call to yt-dlp starts with `--ignore-config --no-plugin-dirs` (`BundledTools.ytDlpSafety`); every call to gallery-dl with `--config-ignore --cache-file :memory:` (`BundledTools.galleryDlSafety`), and `YTDLP_NO_PLUGINS=1` in its environment (the yt-dlp inside it loads plugins otherwise): no configuration file, cache or plugin can interfere. Kanif never asks gallery-dl to update itself (it would replace itself inside the signed app).
+- **Sign-ins** (Download Media): a link that needs an account offers « Sign In to <site>… », a window on the link's page (`SignIns.swift`). Its sessions live in their own web storage (`WKWebsiteDataStore(forIdentifier:)`), never a browser's. yt-dlp and gallery-dl get only the cookies of the link's site, in a file only the user can read, written for one call and removed after it. Sites are listed in the settings with « Sign Out ».
+- **Developer aids** (`--snapshot-window`, `--snapshot-delay`, `--tool`, `--tab`, `--media-settings`, `--open`, `--show-panel`, `--settings`, `--qr`, `--demo-…`, `--download`, `--change`, `--history-folder`, `--convert`, `-key value`): read only when the executable runs outside an app (`.build/release/Kanif`). The installed Kanif ignores them (`DeveloperAids`), so no other program can drive it or borrow its Screen Recording permission.
+- **Signing**: hardened runtime (no injected libraries, no `DYLD_` variables) for Kanif, ffmpeg and ffprobe; for yt-dlp and gallery-dl too, packaged Pythons, with one exception each: they load the libraries they unpack.
 - **QR codes**: a code's content is only text until it is an http(s) address with a host (`QRCode.webLink`); then a button opens it, its whole address in sight. Nothing opens by itself.
-- **Output files**: a name already taken, symbolic link included (even a broken one), moves to the next number. Convert Video refuses files that are only lists of other files (concat, playlists, image sequences), recognized by their content, and ffmpeg reads a file only with the format ffprobe found in it (`-format_whitelist`). Convert Image removes the GPS position and the place names in clear (IPTC city, region, country); Convert Video removes the filming location (`location` tags).
+- **Output files**: a name already taken, symbolic link included (even a broken one), moves to the next number. Convert Media refuses files that are only lists of other files (concat, playlists, image sequences), recognized by their content, and ffmpeg reads a file only with the format ffprobe found in it (`-format_whitelist`). Images lose the GPS position and the place names in clear (IPTC city, region, country); videos and sounds the filming location (`location` tags).

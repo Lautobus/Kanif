@@ -15,7 +15,6 @@ enum KanifUI {
         static let media: CGFloat = 416
         static let color: CGFloat = 480
         static let code: CGFloat = 370
-        static let dock: CGFloat = 402
     }
 
     // MARK: Measures (DESIGN.md, "Measures")
@@ -1816,14 +1815,14 @@ enum WindowSnapshot {
 
 // MARK: - Dock
 
-/// The tool's Dock icon carries the work: a progress bar and the number of files left, or « ! »
-/// when something failed. Its row in Kanif's panel says the same (see ToolWork).
+/// Kanif's Dock icon (the cube, while one of its windows is open) carries the Media tools' work: a
+/// progress bar and the number of files left, or « ! » when something failed. Each tool's row in
+/// the panel says its own (see ToolWork).
 @MainActor
 enum DockProgress {
     private static var bar: NSProgressIndicator?
 
     static func update(fraction: Double?, remaining: Int, failed: Bool) {
-        ToolWorkLine.tell(ToolWork(remaining: remaining, fraction: fraction, failed: failed))
         let tile = NSApp.dockTile
         if failed && remaining == 0 {
             tile.badgeLabel = "!"

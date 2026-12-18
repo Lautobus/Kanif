@@ -1,8 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// One executable, several apps: Kanif (menu bar) and the tool apps bundled inside it, told apart by
-/// the `KanifTool` key of their Info.plist.
+/// Kanif: the menu bar app, and the developer aids that draw a picture and quit.
 @main
 enum Entry {
     @MainActor static func main() {
@@ -48,12 +47,7 @@ enum Entry {
             return
         }
 
-        let tool = Bundle.main.object(forInfoDictionaryKey: "KanifTool") as? String ?? value(after: "--tool")
-        switch tool {
-        case MediaTool.download.rawValue: DownloadMediaApp.main()
-        case MediaTool.convert.rawValue: ConvertMediaApp.main()
-        default: MenuBarApp.run()
-        }
+        MenuBarApp.run()
     }
 }
 
@@ -89,12 +83,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitting = false // the quit was called off (a recording, see applicationShouldTerminate)
     }
 
+    /// An update is about to relaunch Kanif (Updates): it quits for real, windows and all.
+    static func relaunchingForUpdate() { quitting = true }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // Logging out, restarting or shutting down: always quit.
         let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))
         if reason == nil, !Self.quitting, KanifWindows.shared.isAnyOpen {
             KanifWindows.shared.closeAll()
             return .terminateCancel
+        }
+        // Quit Kanif with a download or a conversion running: it stops with Kanif, if so wished.
+        if reason == nil, MediaQueue.anyRunning {
+            guard MediaToolBase.confirmStop(what: "Quit Kanif?", consequence: "A download or a conversion is running. Quitting stops it.",
+                                            button: "Stop and Quit") else { return .terminateCancel }
+            MediaQueue.stopAll()
         }
         guard reason == nil, model.isRecording else { return .terminateNow }
         let alert = NSAlert()
@@ -151,12 +154,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.model.panelWillOpen()
         }
 
-        // The tool apps say what they have at work, for their rows.
-        ToolWorkLine.listen { [model] id, work in model.setWork(work, of: id) }
-        // The tab a Media tool opens on, the value of its row, may change in the tool itself.
-        for tool in [MediaTool.convert, .download] {
-            MediaTab.follow(tool) { [model] _ in model.objectWillChange.send() }
-        }
+        // The Media tools say what they have at work, for their rows.
+        MediaQueue.tell = { [model] tool, work in model.setWork(work, of: tool.rawValue) }
 
         // Updates: a new version puts a dot on the icon and a line in the panel (see Updates).
         updates = Updates()
@@ -205,9 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if arguments.contains("--settings") {
             let page = value(after: "--settings")
-            if page == "dock" {
-                WindowSnapshot.takeOrShow(DockWindow.shared.prepare(model))
-            } else if let snapshot = WindowSnapshot.request {
+            if let snapshot = WindowSnapshot.request {
                 model.panelWillOpen(settings: true)
                 model.settingsPage = page.flatMap(SettingsPage.init(rawValue:)) ?? .general
                 let window = NSWindow(contentRect: NSRect(x: -6000, y: -6000, width: KanifUI.Width.settings, height: 400),
@@ -263,6 +260,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     NSApp.terminate(nil)
                 }
             }
+        }
+        // `--tool convert-media` (or download-media): its window, with `--tab sound`, `--demo-list`
+        // (a job in each state, nothing done), `--media-settings`, `--convert <file>`,
+        // `--download <links>`, `--change '<result as JSON>'`, `--history-folder <path>`.
+        if let tool = value(after: "--tool").flatMap(MediaTool.init(rawValue:)) {
+            let media = tool.model
+            DemoLists.fillIfAsked(tool)
+            media.queue.changeFirstWhenDone { media.tab }
+            if let file = value(after: "--convert") { ConvertMedia.shared.open([URL(fileURLWithPath: file)]) }
+            if let index = arguments.firstIndex(of: "--download"), index + 1 < arguments.count {
+                DownloadMedia.shared.add(DownloadMedia.links(in: arguments[(index + 1)...].joined(separator: " ")), in: media.tab)
+            }
+            if arguments.contains("--media-settings") { media.showingSettings = true }
+            WindowSnapshot.takeOrShow(media.prepareWindow())
         }
         if let index = arguments.firstIndex(of: "--open"), index + 1 < arguments.count,
            let tool = model.tools.first(where: { $0.id == arguments[index + 1] }) {

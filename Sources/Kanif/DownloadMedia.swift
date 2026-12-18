@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 
 // Download Media: links in, files out, one tab per kind of result (MediaWindow). Video and Sound
 // download with the bundled yt-dlp (DownloadPipeline), Image with gallery-dl (GalleryJob). A link
-// is pasted (Paste Link, ⌘V, a click on the empty zone), dropped on the window, or sent to the Dock
-// icon (a text or .webloc file): it goes to the tab on show, which says what to make of it.
+// is pasted (Paste Link, ⌘V, a click on the empty zone) or dropped on the window (a link, a text or
+// .webloc file): it goes to the tab on show, which says what to make of it.
 
 // MARK: - Settings
 
@@ -58,7 +58,6 @@ struct DownloadPreferences: Equatable {
         static let autoSubtitles = "download.autoSubtitles"
         static let subtitleMode = "download.subtitleMode"
         static let playlist = "download.playlist"
-        static let folder = "download.folder"
     }
 
     static let defaults: [String: Any] = [
@@ -67,7 +66,6 @@ struct DownloadPreferences: Equatable {
         Key.autoSubtitles: false,
         Key.subtitleMode: SubtitleMode.embedded.rawValue,
         Key.playlist: false,
-        Key.folder: "",
     ]
 
     var language: AudioLanguage
@@ -75,7 +73,6 @@ struct DownloadPreferences: Equatable {
     var autoSubtitles: Bool
     var subtitleMode: SubtitleMode
     var wholePlaylist: Bool
-    var folderPath: String
 
     /// Registered once: registering posts UserDefaults.didChangeNotification, so doing it on every
     /// read would loop with any view that re-reads the preferences on that notification.
@@ -89,12 +86,11 @@ struct DownloadPreferences: Equatable {
             defaultSubtitle: DefaultSubtitle(rawValue: d.string(forKey: Key.defaultSubtitle) ?? "en") ?? .en,
             autoSubtitles: d.bool(forKey: Key.autoSubtitles),
             subtitleMode: SubtitleMode(rawValue: d.string(forKey: Key.subtitleMode) ?? "") ?? .embedded,
-            wholePlaylist: d.bool(forKey: Key.playlist),
-            folderPath: d.string(forKey: Key.folder) ?? ""
+            wholePlaylist: d.bool(forKey: Key.playlist)
         )
     }
 
-    var folder: URL { folderPath.isEmpty ? DownloadDestination.downloads : URL(fileURLWithPath: folderPath, isDirectory: true) }
+    var folder: URL { MediaTool.download.folder.url ?? MediaFolder.downloads }
 
     func options(compatible: Bool) -> DownloadOptions {
         DownloadOptions(compatible: compatible, separateSubtitles: subtitleMode == .file,
@@ -112,67 +108,35 @@ struct DownloadPreferences: Equatable {
 // MARK: - The tool
 
 @MainActor
-final class DownloadMedia: ObservableObject, MediaToolModel {
+final class DownloadMedia: MediaToolBase, MediaToolModel {
     static let shared = DownloadMedia()
 
-    let tool = MediaTool.download
-    let queue = MediaQueue(parallel: 2)
-    let history = MediaHistory(.download)
-
-    @Published var tab: MediaKind {
-        didSet { if tab != oldValue { MediaTab.set(tab, for: tool) } }
-    }
-    @Published private var results: [MediaKind: MediaResult]
     /// The link in the clipboard, offered in the empty zone.
-    @Published private(set) var clipboardLink: String?
-
-    private static func resultKey(_ tab: MediaKind) -> String { "download.result.\(tab.rawValue)" }
-    private static let defaults: [MediaKind: MediaResult] = [
-        .video: .download(.mp4, height: 1080), .sound: .sound(.mp3), .image: .images(nil),
-    ]
+    @Published private(set) var clipboardLink: String? {
+        willSet { objectWillChange.send() }
+    }
 
     private init() {
         _ = DownloadPreferences.current() // registers the defaults, once
-        tab = MediaTab.developerTab ?? MediaTab.current(.download)
-        results = Dictionary(uniqueKeysWithValues: MediaKind.allCases.map { tab in
-            let saved = UserDefaults.standard.data(forKey: Self.resultKey(tab)).flatMap { try? JSONDecoder().decode(MediaResult.self, from: $0) }
-            return (tab, saved ?? Self.defaults[tab]!)
-        })
-        let history = history
-        queue.save = { jobs in history.save(jobs.compactMap(\.entry)) }
-        queue.show(history.load().compactMap { data -> MediaJob? in
-            DownloadJob(entry: data, history: history) ?? GalleryJob(entry: data)
-        })
-        MediaTab.follow(.download) { [weak self] kind in
-            if self?.tab != kind { self?.tab = kind }
-        }
+        super.init(tool: .download, parallel: 2) { DownloadJob(entry: $0, history: $1) ?? GalleryJob(entry: $0) }
         readClipboard()
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { DownloadMedia.shared.readClipboard() }
         }
     }
 
+    override func content() -> AnyView { AnyView(MediaWindow(model: self)) }
+    override func pasteInTab() { paste(in: tab) }
+
+    /// The window asks again as it shows: a link may have been copied since.
+    override func show(returningTo app: NSRunningApplication? = nil) {
+        readClipboard()
+        super.show(returningTo: app)
+    }
+
     private func readClipboard() {
         let link = Self.links(in: .general).first
         if link != clipboardLink { clipboardLink = link }
-    }
-
-    // MARK: Results
-
-    func result(for tab: MediaKind) -> MediaResult {
-        let saved = results[tab] ?? Self.defaults[tab]!
-        if tab == .video, case .sound = saved { return .sound(soundFormat) }
-        return saved
-    }
-
-    func setResult(_ result: MediaResult, for tab: MediaKind) {
-        results[tab] = result
-        UserDefaults.standard.set(try? JSONEncoder().encode(result), forKey: Self.resultKey(tab))
-    }
-
-    var soundFormat: SoundFormat {
-        if case .sound(let format) = results[.sound] { return format }
-        return .mp3
     }
 
     // MARK: What comes in
@@ -214,9 +178,6 @@ final class DownloadMedia: ObservableObject, MediaToolModel {
         }
         return !providers.isEmpty
     }
-
-    /// Link files dropped on the Dock icon: to the tab the tool is on.
-    func open(_ files: [URL]) { add(Self.links(inFiles: files), in: tab) }
 
     /// Every new link becomes a job of the tab, with the tab's result.
     @discardableResult
@@ -297,11 +258,6 @@ final class DownloadMedia: ObservableObject, MediaToolModel {
         let shown = link.count > 48 ? String(link.prefix(47)) + "…" : link
         return "Click to paste the copied link:\n\(shown)"
     }
-
-    func folderName(_ tab: MediaKind) -> String { FileManager.default.displayName(atPath: DownloadPreferences.current().folder.path) }
-    func folderURL(_ tab: MediaKind) -> URL? { DownloadPreferences.current().folder }
-
-    let settingsTitle = "Download Settings"
 
     func settings() -> some View { DownloadSettings() }
 
@@ -394,10 +350,9 @@ final class DownloadJob: MediaJob, SignInHelped {
     }
 
     override func failed(_ message: String) {
-        var message = message
         if message == "No video found at this address." || message.localizedCaseInsensitiveContains("no video") {
-            message = tab == .video ? "No video here: if it holds images, paste it in Image." : "No sound here."
-            refused = true
+            refuse(tab == .video ? "No video here: if it holds images, paste it in Image." : "No sound here.")
+            return
         }
         state = .failed(message)
         signInHelps = SignIns.helps(message)
@@ -417,7 +372,7 @@ final class DownloadJob: MediaJob, SignInHelped {
                 expand(info)
             } else {
                 described(info)
-                detail = ""
+                detail = playlistTitle ?? ""
                 state = .waiting
             }
         } catch is CancellationError {
@@ -447,16 +402,6 @@ final class DownloadJob: MediaJob, SignInHelped {
             return video
         }
         queue?.replace(self, with: videos)
-        // Each is looked at in turn, so their menus show before their turn.
-        Task {
-            for video in videos where video.state == .waiting && video.offer == nil {
-                video.state = .preparing
-                await video.prepare()
-                if video.state == .preparing { video.state = .waiting }
-                if video.state == .waiting { video.detail = video.playlistTitle ?? "" }
-                video.queue?.pump()
-            }
-        }
     }
 
     /// yt-dlp's description of the video: what it offers, and the choice it starts with.
@@ -735,15 +680,10 @@ struct DownloadSettings: View {
     @Environment(\.pageOnScreen) private var onScreen
     @AppStorage(Key.subtitleMode) private var subtitleMode: SubtitleMode = .embedded
     @AppStorage(Key.playlist) private var playlist = false
-    @AppStorage(Key.folder) private var folderPath = ""
     @State private var ytDlpVersion = "…"
     @State private var galleryDlVersion = "…"
     @State private var updating = false
     @State private var updateMessage: String?
-
-    private var folder: URL {
-        folderPath.isEmpty ? DownloadDestination.downloads : URL(fileURLWithPath: folderPath, isDirectory: true)
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -759,7 +699,6 @@ struct DownloadSettings: View {
             }
         }
         .padding(.bottom, KanifUI.Space.l)
-        .onExitCommand { ToolSettings.shared.showing = false }
         .task(id: onScreen) {
             guard onScreen else { return }
             ytDlpVersion = await BundledTools.ytDlpVersion()
@@ -784,19 +723,7 @@ struct DownloadSettings: View {
     }
 
     @ViewBuilder private var general: some View {
-        HStack(spacing: KanifUI.Space.m) {
-            Text("Save to").font(.system(size: KanifUI.Size.body))
-            Text((folder.path as NSString).abbreviatingWithTildeInPath)
-                .font(.system(size: KanifUI.Size.secondary))
-                .foregroundStyle(KanifUI.secondaryColor)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(folder.path)
-            Spacer(minLength: KanifUI.Space.xs)
-            Button("Choose…", action: chooseFolder).buttonStyle(KanifButtonStyle(prominent: false))
-        }
-        .padding(.horizontal, KanifUI.Space.margin)
-        .frame(height: KanifUI.Space.row)
+        FolderSetting(MediaTool.download.folder)
         SwitchRow("Whole playlist", detail: "When the link is part of one. Off: only its video.", isOn: $playlist)
         RowDivider()
         SignInsSettings()
@@ -818,45 +745,5 @@ struct DownloadSettings: View {
             }
         }
         SettingRow("gallery-dl \(galleryDlVersion)", detail: "For images. Comes with each version of Kanif.") { EmptyView() }
-    }
-
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.prompt = "Choose"
-        panel.directoryURL = folder
-        if panel.runModal() == .OK, let url = panel.url { folderPath = url.path }
-    }
-}
-
-// MARK: - The app
-
-struct DownloadMediaApp: App {
-    @NSApplicationDelegateAdaptor(ToolAppDelegate.self) private var delegate
-
-    init() {
-        let model = DownloadMedia.shared
-        ToolAppDelegate.hasRunningWork = { model.queue.hasRunningJobs }
-        ToolAppDelegate.stopAllWork = { model.queue.cancelAll() }
-        ToolAppDelegate.openFiles = { model.open($0) }
-        model.queue.changeFirstWhenDone { model.tab }
-        DemoLists.fillIfAsked(.download)
-        // Developer aid: `--download <links>` adds links at launch, to the tab on show.
-        let arguments = DeveloperAids.arguments
-        if let index = arguments.firstIndex(of: "--download"), index + 1 < arguments.count {
-            let text = arguments[(index + 1)...].joined(separator: " ")
-            DispatchQueue.main.async { MainActor.assumeIsolated { _ = model.add(DownloadMedia.links(in: text), in: model.tab) } }
-        }
-    }
-
-    var body: some Scene {
-        Window("Download Media", id: "main") {
-            MediaWindow(model: DownloadMedia.shared).fitsWindow()
-        }
-        .windowResizability(.contentSize)
-        .windowToolbarStyle(.unifiedCompact)
-        .commands { MediaCommands(model: DownloadMedia.shared) }
     }
 }

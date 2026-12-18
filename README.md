@@ -31,7 +31,7 @@ One click on the knife in the menu bar opens the list. Kanif is a toolbox to mak
 | Extract Text | Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline). |
 | Read QR Code | Select the area around a code: a small window says what it holds. A link shows its whole address and opens only if you click Open. |
 
-**Media**: two small apps of their own, with a Dock icon you can drop on, and one window built the same way: three tabs that say what you get (Video, Sound, Image), what each tab makes at the top, then the list, where each row can be made again in another way, even once it's done. The value at the end of their row in the panel opens them on a tab. While one works, its row says how far along it is.
+**Media**: two windows built the same way: three tabs that say what you get (Video, Sound, Image), what each tab makes at the top, then the list, where each row can be made again in another way, even once it's done. The value at the end of their row in the panel opens them on a tab. While one works, its row and Kanif's icon in the Dock say how far along it is.
 
 | Tool | What it does |
 |---|---|

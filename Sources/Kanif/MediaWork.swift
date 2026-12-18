@@ -57,6 +57,31 @@ enum MediaTool: String {
         }
     }
 
+    /// What each tab makes, until it is changed in the tab's head.
+    var defaultResults: [MediaKind: MediaResult] {
+        switch self {
+        case .convert: [.video: .video(.h264, height: 0), .sound: .sound(.mp3), .image: .image(.jpeg, side: 0)]
+        case .download: [.video: .download(.mp4, height: 1080), .sound: .sound(.mp3), .image: .images(nil)]
+        }
+    }
+
+    /// Where it saves: a folder chosen in its settings, or else next to each original (Convert) or
+    /// in Downloads (Download).
+    var folder: MediaFolder {
+        switch self {
+        case .convert: MediaFolder(key: "convert.folder", byDefault: .nextToOriginal)
+        case .download: MediaFolder(key: "download.folder", byDefault: .downloads)
+        }
+    }
+
+    /// The beginning of its keys in Kanif's preferences.
+    var preferences: String {
+        switch self {
+        case .convert: "convert"
+        case .download: "download"
+        }
+    }
+
     /// Kanif's own folder for the tool, in Application Support: its list, its pieces of work.
     var supportFolder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -64,39 +89,37 @@ enum MediaTool: String {
     }
 }
 
-/// The tab a Media tool opens on, shared by Kanif (the value at the end of the tool's row in the
-/// panel) and the tool app (its tabs): one value in Kanif's preferences, as the theme, and a word
-/// over distributed notifications when it changes. Only "read it again" travels, nothing else.
-@MainActor
+/// Developer aid: `--tab sound` opens a Media tool on that tab, without changing the one kept.
 enum MediaTab {
-    private static let domain = "com.lautobus.kanif" as CFString
-    private static let changed = Notification.Name("com.lautobus.kanif.mediaTab")
-    private static func key(_ tool: MediaTool) -> CFString { "media.\(tool.rawValue).tab" as CFString }
-
-    /// Developer aid: `--tab sound` opens a tool on that tab, without changing the one kept.
     static var developerTab: MediaKind? {
         let arguments = DeveloperAids.arguments
         guard let index = arguments.firstIndex(of: "--tab"), index + 1 < arguments.count else { return nil }
         return MediaKind(rawValue: arguments[index + 1])
     }
+}
 
-    static func current(_ tool: MediaTool) -> MediaKind {
-        CFPreferencesAppSynchronize(domain)
-        return (CFPreferencesCopyAppValue(key(tool), domain) as? String).flatMap(MediaKind.init(rawValue:)) ?? .video
+/// Where a Media tool saves its files: one setting, one menu (FolderSetting), for every tool. Empty,
+/// it means the tool's default.
+struct MediaFolder {
+    enum Default { case nextToOriginal, downloads }
+    let key: String
+    let byDefault: Default
+
+    static var downloads: URL { FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0] }
+
+    /// The folder chosen in the settings, if any.
+    var chosen: URL? {
+        let path = UserDefaults.standard.string(forKey: key) ?? ""
+        return path.isEmpty ? nil : URL(fileURLWithPath: path, isDirectory: true)
     }
 
-    static func set(_ kind: MediaKind, for tool: MediaTool) {
-        CFPreferencesSetAppValue(key(tool), kind.rawValue as CFString, domain)
-        CFPreferencesAppSynchronize(domain)
-        DistributedNotificationCenter.default().postNotificationName(changed, object: tool.rawValue, deliverImmediately: true)
-    }
+    /// Where files go; nil: next to each original.
+    var url: URL? { chosen ?? (byDefault == .downloads ? Self.downloads : nil) }
 
-    /// `heard` gets the tab each time it changes, here or in another of Kanif's apps.
-    static func follow(_ tool: MediaTool, _ heard: @escaping @MainActor (MediaKind) -> Void) {
-        DistributedNotificationCenter.default().addObserver(forName: changed, object: tool.rawValue, queue: .main) { _ in
-            MainActor.assumeIsolated { heard(current(tool)) }
-        }
-    }
+    /// The default, in words.
+    var defaultName: String { byDefault == .downloads ? FileManager.default.displayName(atPath: Self.downloads.path) : "Next to the original" }
+
+    var name: String { chosen.map { FileManager.default.displayName(atPath: $0.path) } ?? defaultName }
 }
 
 // MARK: - Results, as data
@@ -487,6 +510,11 @@ class MediaJob: ObservableObject, Identifiable {
     func forget() {}
     /// A sentence of `work`, kept on the row after a failure, for a button under it (Sign In).
     func failed(_ message: String) { state = .failed(message) }
+    /// Its tab doesn't take it (it holds something else): the row says where it goes, and nothing more.
+    func refuse(_ message: String) {
+        state = .failed(message)
+        refused = true
+    }
 
     /// A change on its row: before its turn, it is simply what will come; while it works, it starts
     /// over; once done, it is made again, the file staying as it was until then.
@@ -512,11 +540,24 @@ struct MediaFailure: LocalizedError {
 @MainActor
 final class MediaQueue: ObservableObject {
     @Published private(set) var jobs: [MediaJob] = []
+    let tool: MediaTool
     let parallel: Int
     /// Writes the list kept between launches (set by the tool, which knows its jobs).
     var save: ([MediaJob]) -> Void = { _ in }
 
-    init(parallel: Int) { self.parallel = parallel }
+    /// Every Media tool's queue: the Dock icon sums them up.
+    private static var all: [MediaQueue] = []
+    /// What a tool has at work, for its row in the panel (set by Kanif).
+    static var tell: (MediaTool, ToolWork) -> Void = { _, _ in }
+    /// Whether any Media tool is at work, and stopping them all: before Kanif quits.
+    static var anyRunning: Bool { all.contains(where: \.hasRunningJobs) }
+    static func stopAll() { all.forEach { $0.cancelAll() } }
+
+    init(tool: MediaTool, parallel: Int) {
+        self.tool = tool
+        self.parallel = parallel
+        Self.all.append(self)
+    }
 
     func jobs(in tab: MediaKind) -> [MediaJob] { jobs.filter { $0.tab == tab } }
     var hasRunningJobs: Bool { jobs.contains(where: \.isActive) }
@@ -541,12 +582,19 @@ final class MediaQueue: ObservableObject {
         persist()
     }
 
-    /// A job that turned out to be several (a playlist): they take its place, in order.
+    /// A job that turned out to be several (a playlist): they take its place, in order, and are
+    /// looked at one after the other, ahead of their turn, so their rows say what they are.
     func replace(_ job: MediaJob, with new: [MediaJob]) {
         guard let index = jobs.firstIndex(where: { $0 === job }) else { return }
         new.forEach { $0.queue = self }
         jobs.replaceSubrange(index...index, with: new)
         pump()
+        Task {
+            for next in new where next.state == .waiting && next.needsPreparing {
+                prepare(next)
+                await next.task?.value
+            }
+        }
     }
 
     private func prepare(_ job: MediaJob) {
@@ -569,7 +617,6 @@ final class MediaQueue: ObservableObject {
             next.task = Task { await run(next) }
         }
         refresh()
-        if !hasRunningJobs { ToolAppDelegate.workDidFinish() }
     }
 
     private func run(_ job: MediaJob) async {
@@ -691,14 +738,23 @@ final class MediaQueue: ObservableObject {
 
     func persist() { save(jobs) }
 
-    /// The Dock icon (and the tool's row in the panel, ToolWork): how many are left, how far along.
+    /// The tool's row in the panel (ToolWork) and Kanif's Dock icon, for all the tools together:
+    /// how many are left, how far along, whether one failed.
     func refresh() {
         objectWillChange.send()
-        let active = jobs.filter(\.isActive)
-        let running = jobs.filter(\.isRunning).map { $0.progress ?? 0 }
-        let failed = jobs.contains { if case .failed = $0.state { true } else { false } }
+        Self.tell(tool, work(of: jobs))
+        let all = Self.all.flatMap(\.jobs)
+        let running = all.filter(\.isRunning).map { $0.progress ?? 0 }
+        let active = all.filter(\.isActive)
         DockProgress.update(fraction: running.isEmpty ? (active.isEmpty ? nil : 0) : running.reduce(0, +) / Double(running.count),
-                            remaining: active.count, failed: failed)
+                            remaining: active.count, failed: all.contains { if case .failed = $0.state { $0.canChange } else { false } })
+    }
+
+    private func work(of jobs: [MediaJob]) -> ToolWork {
+        let running = jobs.filter(\.isRunning).map { $0.progress ?? 0 }
+        return ToolWork(remaining: jobs.filter(\.isActive).count,
+                        fraction: running.isEmpty ? nil : running.reduce(0, +) / Double(running.count),
+                        failed: jobs.contains { if case .failed = $0.state { $0.canChange } else { false } })
     }
 }
 
