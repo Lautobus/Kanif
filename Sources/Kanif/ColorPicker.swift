@@ -531,8 +531,7 @@ final class ColorWindow: KanifWindowOwner {
 
     func copyToClipboard(_ text: String) {
         guard !isDemo else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        Clipboard.copy(text)
     }
 
     // MARK: Menu commands (see MainMenu)

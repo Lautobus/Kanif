@@ -65,7 +65,7 @@ enum Capture {
         }
         ScreenshotUI.playShutter()
         if result == .copy {
-            ScreenshotUI.copy(image, scale: shot.scale)
+            Clipboard.copy(image, scale: shot.scale)
             ToastHUD.shared.show("Copied to clipboard")
         } else {
             ScreenshotUI.show(image, scale: shot.scale, folder: m.captureFolderURL)
@@ -146,8 +146,7 @@ enum Capture {
             ToastHUD.shared.show("No text found in this area", symbol: "exclamationmark.circle")
             return
         }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        Clipboard.copy(text)
         let lines = text.components(separatedBy: "\n").count
         ToastHUD.shared.show("Text copied · \(text.count) characters" + (lines > 1 ? ", \(lines) lines" : ""))
     }

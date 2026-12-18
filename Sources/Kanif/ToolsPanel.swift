@@ -113,11 +113,6 @@ private struct ToolList: View {
                 }
                 SymbolButton(symbol: "gearshape", help: "Settings (⌘,)") { model.openSettings() }
             }
-            if let banner = model.banner {
-                BannerView(banner: banner) { model.banner = nil }
-                    .padding(.horizontal, KanifUI.Space.m)
-                    .padding(.vertical, KanifUI.Space.s)
-            }
             if model.panelTools.isEmpty {
                 Text("Every tool is switched off. The gear brings them back, in Settings › Tools.")
                     .font(.system(size: KanifUI.Size.secondary))
@@ -409,28 +404,5 @@ struct PanelContent: View {
             .fixedSize()
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { fit.contentChanged(to: $0) }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
-    }
-}
-
-struct BannerView: View {
-    let banner: Banner
-    let dismiss: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: KanifUI.Space.s) {
-            Text(banner.text)
-                .font(.system(size: KanifUI.Size.secondary))
-                .lineSpacing(KanifUI.Space.line)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                if let title = banner.actionTitle, let action = banner.action {
-                    Button(title, action: action).buttonStyle(KanifButtonStyle())
-                }
-                Spacer()
-                Button("Dismiss", action: dismiss).buttonStyle(KanifButtonStyle(prominent: false))
-            }
-        }
-        .padding(KanifUI.Space.m)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.softColor))
     }
 }

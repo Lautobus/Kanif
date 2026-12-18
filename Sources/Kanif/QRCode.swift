@@ -33,10 +33,6 @@ enum QRCode {
         return context.makeImage()
     }
 
-    static func png(_ image: CGImage) -> Data? {
-        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-    }
-
     /// The first reading after Kanif starts takes a second or two: macOS gets its recognition ready.
     /// Asked while the area is being chosen, it is ready by the time there is something to read.
     static func getReady() {
@@ -99,14 +95,12 @@ final class CodeMaker: CodeWindow {
     }
 
     func copyPicture(_ image: CGImage) {
-        guard let png = QRCode.png(image) else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setData(png, forType: .png)
+        Clipboard.copy(image, scale: 1)
         flashCopied("picture")
     }
 
     func savePicture(_ image: CGImage) {
-        guard let window, let png = QRCode.png(image) else { return }
+        guard let window, let png = Clipboard.png(image, scale: 1) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "QR Code" + (QRCode.webLink(text)?.host().map { " \($0)" } ?? "") + ".png"
@@ -205,8 +199,7 @@ final class CodeReader: CodeWindow {
     }
 
     func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        Clipboard.copy(text)
         flashCopied(text)
     }
 
@@ -296,7 +289,7 @@ private struct CreateCode: View {
                             .frame(width: 165, height: 165)
                             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                             .onDrag {
-                                guard let png = QRCode.png(image) else { return NSItemProvider() }
+                                guard let png = Clipboard.png(image, scale: 1) else { return NSItemProvider() }
                                 return NSItemProvider(item: png as NSData, typeIdentifier: UTType.png.identifier)
                             }
                             .accessibilityLabel("QR code")

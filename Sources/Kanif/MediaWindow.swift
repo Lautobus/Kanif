@@ -178,10 +178,7 @@ struct MediaRow<Model: MediaToolModel>: View {
                 Button("Show Original in Finder") { NSWorkspace.shared.activateFileViewerSelecting([original]) }
             }
             if let link = job.link {
-                Button("Copy Link") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(link, forType: .string)
-                }
+                Button("Copy Link") { Clipboard.copy(link) }
             }
             if job.isActive {
                 Button("Cancel") { model.queue.cancel(job) }

@@ -3,13 +3,6 @@ import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A message shown at the top of the panel, with an optional button.
-struct Banner {
-    let text: String
-    var actionTitle: String? = nil
-    var action: (() -> Void)? = nil
-}
-
 /// What a capture takes.
 enum CaptureTarget: String, CaseIterable {
     case area, window, screen
@@ -64,7 +57,6 @@ enum AfterSelecting: String, CaseIterable {
 
 @MainActor
 final class ToolboxModel: ObservableObject {
-    @Published var banner: Banner?
     /// Stay Awake is on (see setAwake).
     @Published private(set) var keepAwake = false
     /// When it turns itself off; nil: never.
@@ -165,7 +157,6 @@ final class ToolboxModel: ObservableObject {
 
     /// Each opening shows the tools, unless it was asked for the settings (⌘, from a Kanif window).
     func panelWillOpen(settings: Bool = false) {
-        banner = nil
         openings += 1
         selectedLines = []
         swapAnimated = false

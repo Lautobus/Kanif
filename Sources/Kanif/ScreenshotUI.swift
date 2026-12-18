@@ -27,18 +27,6 @@ enum ScreenshotUI {
         }
     }
 
-    /// PNG and TIFF, at the screen's resolution (144 dpi on a Retina screen), like `screencapture -c`.
-    static func copy(_ image: CGImage, scale: CGFloat) {
-        guard let png = pngData(image, scale: scale) else { return }
-        let rep = NSBitmapImageRep(cgImage: image)
-        rep.size = NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.declareTypes([.png, .tiff], owner: nil)
-        pasteboard.setData(png, forType: .png)
-        if let tiff = rep.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
-    }
-
     /// macOS's screenshot sound, unless interface sounds are off (System Settings › Sound).
     static func playShutter() {
         let enabled = UserDefaults(suiteName: "com.apple.systemsound")?.object(forKey: "com.apple.sound.uiaudio.enabled") as? Int ?? 1
@@ -50,16 +38,9 @@ enum ScreenshotUI {
 
     private static var shutter: NSSound?
 
-    /// The size in points travels in the file, so a Retina capture shows at its real size.
-    static func pngData(_ image: CGImage, scale: CGFloat) -> Data? {
-        let rep = NSBitmapImageRep(cgImage: image)
-        rep.size = NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-        return rep.representation(using: .png, properties: [:])
-    }
-
     /// The picture in the format chosen for screenshots, its size in points with it.
     static func data(_ image: CGImage, scale: CGFloat, format: ImageFormat) -> Data? {
-        guard format != .png else { return pngData(image, scale: scale) }
+        guard format != .png else { return Clipboard.png(image, scale: scale) }
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, format.type.identifier as CFString, 1, nil) else { return nil }
         var options: [CFString: Any] = [kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale]
