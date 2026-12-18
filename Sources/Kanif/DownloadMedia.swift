@@ -696,7 +696,7 @@ struct DownloadSettings: View {
         }
     }
 
-    @State private var page = Page.allCases.first { DeveloperAids.arguments.contains("--page-\($0.rawValue)") } ?? .languages
+    @State private var page = Page.allCases.first { DeveloperAids.has("--page-\($0.rawValue)") } ?? .languages
     @AppStorage(Key.language) private var language: AudioLanguage = .original
     @AppStorage(Key.defaultSubtitle) private var defaultSubtitle: DefaultSubtitle = .en
     @AppStorage(Key.autoSubtitles) private var autoSubtitles = false

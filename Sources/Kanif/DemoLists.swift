@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 enum DemoLists {
     static func fillIfAsked(_ tool: MediaTool) {
-        guard DeveloperAids.arguments.contains("--demo-list") else { return }
+        guard DeveloperAids.has("--demo-list") else { return }
         switch tool {
         case .convert: ConvertMedia.shared.queue.show(conversions)
         case .download: DownloadMedia.shared.queue.show(downloads)

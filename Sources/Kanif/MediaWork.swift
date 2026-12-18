@@ -92,9 +92,7 @@ enum MediaTool: String {
 /// Developer aid: `--tab sound` opens a Media tool on that tab, without changing the one kept.
 enum MediaTab {
     static var developerTab: MediaKind? {
-        let arguments = DeveloperAids.arguments
-        guard let index = arguments.firstIndex(of: "--tab"), index + 1 < arguments.count else { return nil }
-        return MediaKind(rawValue: arguments[index + 1])
+        DeveloperAids.value(after: "--tab").flatMap(MediaKind.init(rawValue:))
     }
 }
 
@@ -746,9 +744,8 @@ struct MediaHistory {
     let folder: URL
 
     init(_ tool: MediaTool) {
-        let arguments = DeveloperAids.arguments
-        if let index = arguments.firstIndex(of: "--history-folder"), index + 1 < arguments.count {
-            folder = URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
+        if let path = DeveloperAids.value(after: "--history-folder") {
+            folder = URL(fileURLWithPath: path, isDirectory: true)
         } else {
             folder = tool.supportFolder
         }
@@ -779,9 +776,8 @@ extension MediaQueue {
     /// Developer aid: `--change '<result as JSON>'` changes the first job of the tab on show as its
     /// row's menu would, once it is done: `{"sound":{"_0":"m4a"}}`, `{"video":{"_0":"gif","height":240}}`.
     func changeFirstWhenDone(in tab: @escaping @MainActor () -> MediaKind) {
-        let arguments = DeveloperAids.arguments
-        guard let index = arguments.firstIndex(of: "--change"), index + 1 < arguments.count,
-              let result = try? JSONDecoder().decode(MediaResult.self, from: Data(arguments[index + 1].utf8)) else { return }
+        guard let json = DeveloperAids.value(after: "--change"),
+              let result = try? JSONDecoder().decode(MediaResult.self, from: Data(json.utf8)) else { return }
         Task { @MainActor in
             for _ in 0..<600 {
                 try? await Task.sleep(for: .milliseconds(500))

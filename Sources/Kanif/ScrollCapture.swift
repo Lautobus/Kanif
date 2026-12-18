@@ -81,7 +81,7 @@ final class ScrollCapture: ObservableObject {
     static func run(_ m: ToolboxModel) async {
         guard Capture.hasPermission(m), !shared.isRunning else { return }
         m.closePanel()
-        try? await Task.sleep(for: .milliseconds(180))
+        try? await Task.sleep(for: KanifUI.clearOfScreen)
         let selector = ZoneSelector.shared
         selector.hoverZone = { point, window in ScrollZones.zone(at: point, in: window) }
         let chosen = await selector.selectWindow(.scroll)
@@ -104,7 +104,7 @@ final class ScrollCapture: ObservableObject {
         app?.activate()
         targetApp = app
         self.pid = pid
-        try? await Task.sleep(for: .milliseconds(150)) // let the selector disappear
+        try? await Task.sleep(for: KanifUI.appInFront) // the selector gone, the window's app in front
         await begin(windowID: windowID, window: window, zone: zone, click: CGPoint(x: click.x, y: top - click.y), model: m)
     }
 

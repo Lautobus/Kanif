@@ -6,43 +6,38 @@ import SwiftUI
 enum Entry {
     @MainActor static func main() {
         DeveloperAids.lockDownIfInstalled()
-        let arguments = DeveloperAids.arguments
-        func value(after flag: String, offset: Int = 1) -> String? {
-            guard let index = arguments.firstIndex(of: flag), index + offset < arguments.count else { return nil }
-            return arguments[index + offset]
-        }
 
         // Developer aids, used by build.sh and to check the icons.
-        if let path = value(after: "--snapshot") {
+        if let path = DeveloperAids.value(after: "--snapshot") {
             IconSheet.render(to: path)
             return
         }
-        if let id = value(after: "--render-icon"), let path = value(after: "--render-icon", offset: 2) {
+        if let id = DeveloperAids.value(after: "--render-icon"), let path = DeveloperAids.value(after: "--render-icon", offset: 2) {
             AppIconRenderer.render(toolID: id, to: path)
             return
         }
-        if let path = value(after: "--render-app-icon") {
+        if let path = DeveloperAids.value(after: "--render-app-icon") {
             KanifAppIcon.render(to: path)
             return
         }
-        if let path = value(after: "--render-menu-bar-icon") {
+        if let path = DeveloperAids.value(after: "--render-menu-bar-icon") {
             KanifGlyph.renderMenuBarIcons(to: path)
             return
         }
-        if let path = value(after: "--snapshot-hud") {
+        if let path = DeveloperAids.value(after: "--snapshot-hud") {
             RecordingHUDView.render(to: path)
             return
         }
-        if let path = value(after: "--snapshot-scroll-hud") {
+        if let path = DeveloperAids.value(after: "--snapshot-scroll-hud") {
             ScrollCaptureHUDView.render(to: path)
             return
         }
-        if let folder = value(after: "--snapshot-selection") {
-            SelectionSnapshot.render(to: folder, background: value(after: "--background"))
+        if let folder = DeveloperAids.value(after: "--snapshot-selection") {
+            SelectionSnapshot.render(to: folder, background: DeveloperAids.value(after: "--background"))
             return
         }
 
-        if let path = value(after: "--snapshot-toast") {
+        if let path = DeveloperAids.value(after: "--snapshot-toast") {
             ToastHUD.render(to: path)
             return
         }
@@ -184,17 +179,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // or the Tools in Dock window, `--qr create [text]` or `--qr read <picture>` a QR code window. With `--snapshot-window
         // file.png`, they are drawn off screen into a PNG instead (see WindowSnapshot).
         let arguments = DeveloperAids.arguments
-        func value(after flag: String, offset: Int = 1) -> String? {
-            guard let index = arguments.firstIndex(of: flag), index + offset < arguments.count,
-                  !arguments[index + offset].hasPrefix("--") else { return nil }
-            return arguments[index + offset]
-        }
-        if arguments.contains("--show-panel") {
+        if DeveloperAids.has("--show-panel") {
             if let snapshot = WindowSnapshot.request {
                 model.panelWillOpen()
                 let window = NSWindow(contentRect: NSRect(x: -6000, y: -6000, width: KanifUI.Width.panel, height: 400),
                                       styleMask: [.borderless], backing: .buffered, defer: false)
-                window.contentView = NSHostingView(rootView: ToolsPanel(model: model, row: value(after: "--highlight")).background(KanifUI.bodyColor))
+                window.contentView = NSHostingView(rootView: ToolsPanel(model: model, row: DeveloperAids.value(after: "--highlight")).background(KanifUI.bodyColor))
                 window.orderFrontRegardless()
                 panelSnapshotWindow = window
                 WindowSnapshot.take({ [weak self] in self?.panelSnapshotWindow }, to: snapshot.path, dark: snapshot.dark)
@@ -202,8 +192,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.showPanel(settings: false) }
             }
         }
-        if arguments.contains("--settings") {
-            let page = value(after: "--settings")
+        if DeveloperAids.has("--settings") {
+            let page = DeveloperAids.value(after: "--settings")
             if let snapshot = WindowSnapshot.request {
                 model.panelWillOpen(settings: true)
                 model.settingsPage = page.flatMap(SettingsPage.init(rawValue:)) ?? .general
@@ -219,16 +209,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        if arguments.contains("--qr") {
-            let given = value(after: "--qr", offset: 2)
-            if value(after: "--qr") == "read", let given {
+        if DeveloperAids.has("--qr") {
+            let given = DeveloperAids.value(after: "--qr", offset: 2)
+            if DeveloperAids.value(after: "--qr") == "read", let given {
                 WindowSnapshot.takeOrShow(CodeReader.shared.demo(given))
             } else {
                 WindowSnapshot.takeOrShow(CodeMaker.shared.demo(given))
             }
         }
         // `--demo-recording-hud`: the recording capsule with a running timer, without recording anything.
-        if arguments.contains("--demo-recording-hud") {
+        if DeveloperAids.has("--demo-recording-hud") {
             let model = self.model
             model.recordingStarted {
                 model.recordingEnded()
@@ -237,20 +227,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             RecordingHUD.shared.show(model: model, avoiding: nil)
         }
         // `--demo-color "#3A7BD5" [scale|tints|shades|tones|harmony|history|settings] [dark]`: the Color Picker window.
-        if let index = arguments.firstIndex(of: "--demo-color"), index + 1 < arguments.count,
-           let color = RGBColor(parsing: arguments[index + 1]) {
-            let view = index + 2 < arguments.count ? arguments[index + 2] : nil
-            ColorWindow.shared.demo(color, view: view, dark: arguments.contains("dark"))
+        if let color = DeveloperAids.value(after: "--demo-color").flatMap(RGBColor.init(parsing:)) {
+            ColorWindow.shared.demo(color, view: DeveloperAids.value(after: "--demo-color", offset: 2), dark: arguments.contains("dark"))
         }
         // `--demo-update 2.1.0`: the panel and the icon as when a new version is waiting.
-        if let index = arguments.firstIndex(of: "--demo-update"), index + 1 < arguments.count {
-            model.availableUpdate = arguments[index + 1]
+        if let version = DeveloperAids.value(after: "--demo-update") {
+            model.availableUpdate = version
             updateDot?.isShown = true
         }
         // `--snapshot-menu-bar file.png`: the menu bar icon as its button draws it, then beside a
         // recording time (`file-time.png`), then Kanif quits. With `--demo-update`, the dot's place.
-        if let index = arguments.firstIndex(of: "--snapshot-menu-bar"), index + 1 < arguments.count {
-            let path = arguments[index + 1]
+        if let path = DeveloperAids.value(after: "--snapshot-menu-bar") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
                 guard let self, let button = self.statusItem.button else { return }
                 KanifGlyph.snapshot(button, to: path)
@@ -264,19 +251,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `--tool convert-media` (or download-media): its window, with `--tab sound`, `--demo-list`
         // (a job in each state, nothing done), `--media-settings`, `--convert <file>`,
         // `--download <links>`, `--change '<result as JSON>'`, `--history-folder <path>`.
-        if let tool = value(after: "--tool").flatMap(MediaTool.init(rawValue:)) {
+        if let tool = DeveloperAids.value(after: "--tool").flatMap(MediaTool.init(rawValue:)) {
             let media = tool.model
             DemoLists.fillIfAsked(tool)
             media.queue.changeFirstWhenDone { media.tab }
-            if let file = value(after: "--convert") { ConvertMedia.shared.open([URL(fileURLWithPath: file)]) }
-            if let index = arguments.firstIndex(of: "--download"), index + 1 < arguments.count {
+            if let file = DeveloperAids.value(after: "--convert") { ConvertMedia.shared.open([URL(fileURLWithPath: file)]) }
+            if DeveloperAids.value(after: "--download") != nil, let index = arguments.firstIndex(of: "--download") {
                 DownloadMedia.shared.add(DownloadMedia.links(in: arguments[(index + 1)...].joined(separator: " ")), in: media.tab)
             }
-            if arguments.contains("--media-settings") { media.showingSettings = true }
+            if DeveloperAids.has("--media-settings") { media.showingSettings = true }
             WindowSnapshot.takeOrShow(media.prepareWindow())
         }
-        if let index = arguments.firstIndex(of: "--open"), index + 1 < arguments.count,
-           let tool = model.tools.first(where: { $0.id == arguments[index + 1] }) {
+        if let id = DeveloperAids.value(after: "--open"), let tool = model.tools.first(where: { $0.id == id }) {
             model.run(tool)
         }
     }

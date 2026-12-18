@@ -164,7 +164,7 @@ final class CodeReader: CodeWindow {
         let wasShown = window?.isVisible == true
         window?.orderOut(nil) // out of the way of what's under it
         QRCode.getReady()
-        try? await Task.sleep(for: .milliseconds(180))
+        try? await Task.sleep(for: KanifUI.clearOfScreen)
         let shot = await ZoneSelector.shared.select(.readCode)
         if let shot {
             if let image = await Capture.picture(of: shot), await read(image) {

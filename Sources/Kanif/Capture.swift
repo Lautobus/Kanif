@@ -47,19 +47,19 @@ enum Capture {
     static func area(_ m: ToolboxModel) async {
         guard hasPermission(m) else { return }
         m.closePanel()
-        try? await Task.sleep(for: .milliseconds(180))
+        try? await Task.sleep(for: KanifUI.clearOfScreen)
         let setting = m.afterSelecting[.area]?.result
         let shot = await ZoneSelector.shared.select(ZoneAction(setting))
         m.reactivatePreviousApp()
         guard let shot, let result = setting ?? ZoneSelector.shared.result else { return }
         if result == .record {
-            try? await Task.sleep(for: .milliseconds(120)) // let the overlay disappear
+            try? await Task.sleep(for: KanifUI.selectorGone)
             startRecording(m, ["-R", rectArgument(shot.rect)], zone: shot.rect)
             return
         }
         guard let image = shot.image else {
             // The screen couldn't be frozen: macOS takes the area as it is now.
-            try? await Task.sleep(for: .milliseconds(120))
+            try? await Task.sleep(for: KanifUI.selectorGone)
             await take(["-R", rectArgument(shot.rect)], result)
             return
         }
@@ -78,7 +78,7 @@ enum Capture {
     static func window(_ m: ToolboxModel) async {
         guard hasPermission(m) else { return }
         m.closePanel()
-        try? await Task.sleep(for: .milliseconds(180))
+        try? await Task.sleep(for: KanifUI.clearOfScreen)
         let setting = m.afterSelecting[.window]?.result
         let chosen = await ZoneSelector.shared.selectWindow(ZoneAction(setting))
         guard let chosen, let result = setting ?? ZoneSelector.shared.result else {
@@ -87,11 +87,11 @@ enum Capture {
         }
         if result == .record {
             NSRunningApplication(processIdentifier: chosen.app)?.activate() // the window in front
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: KanifUI.appInFront)
             startRecording(m, ["-R", rectArgument(chosen.rect)], zone: chosen.rect)
         } else {
             m.reactivatePreviousApp()
-            try? await Task.sleep(for: .milliseconds(120))
+            try? await Task.sleep(for: KanifUI.selectorGone)
             await take(["-l", "\(chosen.windowID)"], result)
         }
     }
@@ -103,7 +103,7 @@ enum Capture {
         var display = displayUnderPointer()
         var result = m.afterSelecting[.screen]?.result
         if result == nil {
-            try? await Task.sleep(for: .milliseconds(180))
+            try? await Task.sleep(for: KanifUI.clearOfScreen)
             let screen = await ZoneSelector.shared.selectScreen()
             m.reactivatePreviousApp()
             guard let screen, let asked = ZoneSelector.shared.result else { return }
@@ -112,7 +112,7 @@ enum Capture {
         } else {
             m.reactivatePreviousApp()
         }
-        try? await Task.sleep(for: .milliseconds(300))
+        try? await Task.sleep(for: KanifUI.appInFront)
         if result == .record {
             startRecording(m, display, zone: nil)
         } else if let result {
@@ -136,7 +136,7 @@ enum Capture {
     static func textFromZone(_ m: ToolboxModel) async {
         guard hasPermission(m) else { return }
         m.closePanel()
-        try? await Task.sleep(for: .milliseconds(180))
+        try? await Task.sleep(for: KanifUI.clearOfScreen)
         let shot = await ZoneSelector.shared.select(.copyText)
         m.reactivatePreviousApp()
         guard let shot else { return }
@@ -163,7 +163,7 @@ enum Capture {
     /// area as it is now, taken by macOS.
     static func picture(of shot: ZoneShot) async -> CGImage? {
         if let image = shot.image { return image }
-        try? await Task.sleep(for: .milliseconds(120)) // let the overlay disappear
+        try? await Task.sleep(for: KanifUI.selectorGone)
         let file = URL(fileURLWithPath: NSTemporaryDirectory() + "kanif-area.png")
         defer { try? FileManager.default.removeItem(at: file) }
         await Shell.run(screencapture, ["-x", "-R", rectArgument(shot.rect), file.path])

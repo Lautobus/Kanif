@@ -114,8 +114,19 @@ enum KanifUI {
     /// The panel taking its new size (tools ⇄ settings): soft, a little past the end, then settled.
     static let panelSpring = (duration: 0.42, bounce: 0.25)
     /// The panel closing: the opening backwards (the content and the frame back into the arrow),
-    /// quicker, ease-in. Under the 180 ms a capture waits after closing it: never in the picture.
+    /// quicker, ease-in. Shorter than `clearOfScreen`: never in the picture.
     static let panelClosing: TimeInterval = 0.15
+
+    // What a tool waits for before it looks at the screen, the same for every tool.
+
+    /// The panel closed by a tool, or a Kanif window put away, before the screen is frozen or a
+    /// selection drawn over it: the panel's quick close and a margin.
+    static let clearOfScreen = Duration.milliseconds(Int(panelClosing * 1000) + 30)
+    /// Kanif's selection gone from the screen before macOS takes a picture (`screencapture`).
+    static let selectorGone = Duration.milliseconds(120)
+    /// An app brought to the front (the one chosen, or the one in front before) before its window is
+    /// taken, recorded or scrolled.
+    static let appInFront = Duration.milliseconds(300)
     /// The menu of a value: the panel's spring, quicker since it is smaller, its lines' fade, and its
     /// closing a third quicker than its opening.
     static let menuSpring = (duration: 0.3, bounce: 0.25, fade: 0.1, closing: 0.7)
@@ -1738,6 +1749,17 @@ enum DeveloperAids {
     static let enabled = Bundle.main.bundleURL.pathExtension != "app"
     static let arguments: [String] = enabled ? CommandLine.arguments : []
 
+    /// Whether `flag` was given.
+    static func has(_ flag: String) -> Bool { arguments.contains(flag) }
+
+    /// The word after `flag` (`offset` 2: the one after that); nil when it isn't there, or when
+    /// another flag comes first. The one way every developer aid reads its value.
+    static func value(after flag: String, offset: Int = 1) -> String? {
+        guard let index = arguments.firstIndex(of: flag), index + offset < arguments.count else { return nil }
+        let word = arguments[index + offset]
+        return word.hasPrefix("--") ? nil : word
+    }
+
     /// Called first thing at launch.
     static func lockDownIfInstalled() {
         guard !enabled else { return }
@@ -1748,7 +1770,7 @@ enum DeveloperAids {
     /// change of page can be filmed (or watched) without touching anything. `press` is what the
     /// gear does in that window.
     @MainActor static func pressGearRepeatedly(_ press: @escaping @MainActor () -> Void) {
-        guard arguments.contains("--demo-gear") else { return }
+        guard has("--demo-gear") else { return }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in MainActor.assumeIsolated { press() } }
     }
 }
@@ -1759,9 +1781,8 @@ enum DeveloperAids {
 @MainActor
 enum WindowSnapshot {
     static var request: (path: String, dark: Bool)? {
-        let arguments = DeveloperAids.arguments
-        guard let index = arguments.firstIndex(of: "--snapshot-window"), index + 1 < arguments.count else { return nil }
-        return (arguments[index + 1], arguments.contains("--dark"))
+        guard let path = DeveloperAids.value(after: "--snapshot-window") else { return nil }
+        return (path, DeveloperAids.has("--dark"))
     }
 
     /// A window of Kanif: drawn into the PNG asked for, or shown.
@@ -1796,8 +1817,7 @@ enum WindowSnapshot {
                 window()?.setFrameOrigin(NSPoint(x: -6000, y: -6000))
             }
         }
-        let arguments = DeveloperAids.arguments
-        let delay = arguments.firstIndex(of: "--snapshot-delay").flatMap { $0 + 1 < arguments.count ? Double(arguments[$0 + 1]) : nil } ?? 1.6
+        let delay = DeveloperAids.value(after: "--snapshot-delay").flatMap(Double.init) ?? 1.6
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             MainActor.assumeIsolated {
                 if let frame = window()?.contentView?.superview,

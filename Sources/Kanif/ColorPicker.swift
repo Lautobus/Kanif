@@ -463,7 +463,7 @@ final class ColorWindow: KanifWindowOwner {
         defer { picking = false }
         let wasShown = window?.isVisible == true
         window?.orderOut(nil) // out of the way of what's under it
-        try? await Task.sleep(for: .milliseconds(180))
+        try? await Task.sleep(for: KanifUI.clearOfScreen)
         guard let picked = await ZoneSelector.shared.pickColor() else {
             if wasShown {
                 show()
@@ -623,13 +623,9 @@ final class ColorWindow: KanifWindowOwner {
         history = ["#3A7BD5", "#F74A3B", "#21DBCC", "#FFD129", "#1E2230", "#F4F5F7", "#8E5CF6", "#34EB73",
                    "#E8A33D", "#C2185B"].compactMap { RGBColor(parsing: $0) }
         // `--demo-sample "#1A2C6F"`: a shade tried, as when there is something to restore.
-        let arguments = DeveloperAids.arguments
-        if let index = arguments.firstIndex(of: "--demo-sample"), index + 1 < arguments.count,
-           let tried = RGBColor(parsing: arguments[index + 1]) { self.color = tried }
-        if let index = arguments.firstIndex(of: "--demo-background"), index + 1 < arguments.count,
-           let back = RGBColor(parsing: arguments[index + 1]) { background = back }
-        if let index = arguments.firstIndex(of: "--demo-image"), index + 1 < arguments.count,
-           let image = NSImage(contentsOfFile: arguments[index + 1]) { take(image) }
+        if let tried = DeveloperAids.value(after: "--demo-sample").flatMap(RGBColor.init(parsing:)) { self.color = tried }
+        if let back = DeveloperAids.value(after: "--demo-background").flatMap(RGBColor.init(parsing:)) { background = back }
+        if let image = DeveloperAids.value(after: "--demo-image").flatMap(NSImage.init(contentsOfFile:)) { take(image) }
         let window = prepareWindow()
         if dark { NSApp.appearance = NSAppearance(named: .darkAqua) }
         if view == "settings" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.showingSettings = true } }
