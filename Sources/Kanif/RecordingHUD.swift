@@ -12,27 +12,10 @@ final class RecordingHUD {
     /// `zone`: the recorded rectangle in global top-left points (the capsule avoids it), nil for a whole screen.
     func show(model: ToolboxModel, avoiding zone: CGRect?) {
         hide()
-        let host = NSHostingView(rootView: RecordingHUDView(model: model))
-        let size = host.fittingSize
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
-                            styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-        panel.contentView = host
-        panel.isFloatingPanel = true
-        // In front of what macOS lays over the screen while it records an area: the dimming
-        // outside the area is a full-screen window of `screencapture`, which takes the
-        // assistive-technology level minus one (read in its code, macOS 15: 1499). The capsule
-        // takes that level itself, so it stays just above wherever macOS puts it.
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.assistiveTechHighWindow)))
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = true
-        panel.isMovableByWindowBackground = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.sharingType = .none // not in the recording itself
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.setFrameOrigin(Self.origin(for: size, avoiding: zone))
+        // Above the dimming macOS lays over the screen while it records an area, and not in the
+        // recording itself (Floating's `.control`).
+        let panel = Floating.window(NSHostingView(rootView: RecordingHUDView(model: model)), .control)
+        panel.setFrameOrigin(Self.origin(for: panel.frame.size, avoiding: zone))
         panel.orderFrontRegardless()
         self.panel = panel
     }
@@ -48,11 +31,10 @@ final class RecordingHUD {
         // The zone in AppKit coordinates (bottom-left origin).
         let zoneRect = zone.map { CGRect(x: $0.minX, y: primaryHeight - $0.maxY, width: $0.width, height: $0.height) }
         let anchor = zoneRect.map { NSPoint(x: $0.midX, y: $0.midY) } ?? NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(anchor, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
-        let visible = screen.visibleFrame
+        let visible = Floating.screen(at: anchor).visibleFrame
         let x = visible.midX - size.width / 2
         let candidates = [
-            NSPoint(x: x, y: visible.maxY - size.height - 10), // under the menu bar
+            Floating.underMenuBar(size, near: anchor),
             NSPoint(x: x, y: visible.minY + 24),                // bottom
             NSPoint(x: visible.maxX - size.width - 16, y: visible.maxY - size.height - 10),
         ]
@@ -86,11 +68,9 @@ struct RecordingHUDView: View {
         }
         // A plate, not a window: the same room at both ends, the Stop button's edge included.
         .padding(.horizontal, KanifUI.Space.m)
-        .frame(width: 252, height: 42)
-        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(KanifUI.bodyColor))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 0.5))
-        .kanifInk()
-        .padding(4) // room for the window shadow
+        .frame(width: 252, height: KanifUI.Plate.height)
+        .plate()
+        .padding(KanifUI.Plate.shadowRoom)
         .onReceive(blink) { _ in dotVisible.toggle() }
     }
 

@@ -69,6 +69,8 @@ enum KanifUI {
         static let xl: CGFloat = 24
         /// Between the lines of a text that takes several.
         static let line: CGFloat = 2
+        /// A hairline between groups and its room each side (`RowDivider`): the panel, the menus.
+        static let divider: CGFloat = 2 * s + 1
     }
 
     /// The background of every window and of the panel.
@@ -428,9 +430,20 @@ extension View {
         }
     }
 
-    /// An on/off setting, or the state of an on/off tool: Kanif's one switch.
-    func kanifSwitch(tint: Color = KanifUI.blueColor) -> some View {
-        toggleStyle(KanifSwitchStyle(tint: tint))
+    /// An on/off setting, or the state of an on/off tool: Kanif's one switch. `onBlue`: in a line
+    /// lit blue (`litRow`), it turns light.
+    func kanifSwitch(onBlue: Bool = false) -> some View {
+        toggleStyle(KanifSwitchStyle(tint: onBlue ? Color.white.opacity(0.35) : KanifUI.blueColor))
+    }
+
+    /// A line of a list that lights up under the pointer or the arrow keys, the panel's tools and
+    /// the menus' choices alike: 34 pt, its content `Space.m` from its edge, white on the blue
+    /// highlight. The one look of both.
+    func litRow(_ lit: Bool, height: CGFloat = KanifUI.Space.row) -> some View {
+        foregroundStyle(lit ? Color.white : KanifUI.inkColor)
+            .padding(.horizontal, KanifUI.Space.m)
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(lit ? KanifUI.selectionColor : .clear))
     }
 }
 
@@ -520,9 +533,11 @@ struct SwitchRow: View {
 /// A hairline between groups, inside the margins.
 struct RowDivider: View {
     var spacing: CGFloat = KanifUI.Space.s
+    /// From the edges: the margins in a page; the menu's own inset in a menu.
+    var inset: CGFloat = KanifUI.Space.margin
 
     var body: some View {
-        KanifUI.lineColor.frame(height: 1).padding(.horizontal, KanifUI.Space.margin).padding(.vertical, spacing)
+        KanifUI.lineColor.frame(height: 1).padding(.horizontal, inset).padding(.vertical, spacing)
     }
 }
 
@@ -1870,3 +1885,14 @@ enum DockProgress {
     }
 }
 
+
+extension KanifUI {
+    /// The line an arrow key lights next in a list, the panel's or a menu's: down from the last goes
+    /// back to the first and up from the first to the last, as in macOS's menus; with nothing lit,
+    /// the first (down) or the last (up).
+    static func step<Item>(_ items: [Item], from index: Int?, down: Bool) -> Item? {
+        guard !items.isEmpty else { return nil }
+        guard let index else { return down ? items.first : items.last }
+        return items[(index + (down ? 1 : items.count - 1)) % items.count]
+    }
+}

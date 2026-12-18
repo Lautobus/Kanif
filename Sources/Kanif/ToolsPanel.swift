@@ -190,7 +190,7 @@ private struct ToolList: View {
     }
 
     private var separator: some View {
-        KanifUI.lineColor.frame(height: 1).padding(.horizontal, KanifUI.Space.margin).frame(height: PanelMetrics.separator)
+        RowDivider()
     }
 
     private func rows(_ tools: [Tool]) -> some View {
@@ -211,7 +211,7 @@ private struct ToolList: View {
                         }
                         if let isOn = tool.isOn {
                             Toggle(tool.shortName, isOn: .constant(isOn(model)))
-                                .kanifSwitch(tint: lit ? Color.white.opacity(0.35) : KanifUI.blueColor)
+                                .kanifSwitch(onBlue: lit)
                                 .allowsHitTesting(false) // the whole row is the switch
                                 .accessibilityHidden(true)
                         }
@@ -262,8 +262,8 @@ private struct ToolList: View {
         let order = model.panelTools
         let index = highlighted.flatMap { id in order.firstIndex { $0.id == id } }
         switch key {
-        case .down: highlighted = order.isEmpty ? nil : order[index.map { ($0 + 1) % order.count } ?? 0].id
-        case .up: highlighted = order.isEmpty ? nil : order[index.map { ($0 + order.count - 1) % order.count } ?? order.count - 1].id
+        case .down: highlighted = KanifUI.step(order, from: index, down: true)?.id
+        case .up: highlighted = KanifUI.step(order, from: index, down: false)?.id
         case .go: if let index { model.run(order[index]) }
         case .right:
             if let index, order[index].shownValue(in: model) != nil { valueOpenings[order[index].id, default: 0] += 1 }
@@ -280,7 +280,7 @@ enum PanelMetrics {
     static let row = KanifUI.Space.row
     static let rowSpacing = KanifUI.Space.rowGap
     /// A hairline between groups and the room on each side of it.
-    static let separator = 2 * KanifUI.Space.s + 1
+    static let separator = KanifUI.Space.divider
     static let topGap = KanifUI.Space.s
     static let bottom = KanifUI.Space.s
 
@@ -317,10 +317,7 @@ private struct PanelRow<Accessory: View>: View {
                 Spacer(minLength: KanifUI.Space.s)
                 accessory
             }
-            .foregroundStyle(highlighted ? Color.white : KanifUI.inkColor)
-            .padding(.horizontal, KanifUI.Space.m)
-            .frame(height: PanelMetrics.row)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(highlighted ? KanifUI.selectionColor : .clear))
+            .litRow(highlighted, height: PanelMetrics.row)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

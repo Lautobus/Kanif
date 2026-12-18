@@ -950,20 +950,11 @@ final class ScrollCapture: ObservableObject {
         let screen = NSScreen.screens.first { NSMouseInRect(NSPoint(x: area.midX, y: area.midY), $0.frame, false) } ?? NSScreen.screens[0]
         let visible = screen.visibleFrame
 
-        let frame = NSWindow(contentRect: area.insetBy(dx: -3, dy: -3), styleMask: .borderless, backing: .buffered, defer: false)
-        frame.contentView = ScrollAreaFrameView()
-        frame.isOpaque = false
-        frame.backgroundColor = .clear
-        frame.hasShadow = false
-        frame.ignoresMouseEvents = true // the wheel goes through to the window
-        frame.level = .statusBar
-        frame.sharingType = .none
-        frame.isReleasedWhenClosed = false
-        frame.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        let frame = Floating.window(ScrollAreaFrameView(), .outline, frame: area.insetBy(dx: -3, dy: -3)) // the wheel goes through
         frame.orderFrontRegardless()
         frameWindow = frame
 
-        let capsule = panel(NSHostingView(rootView: ScrollCaptureHUDView(session: self)))
+        let capsule = Floating.window(NSHostingView(rootView: ScrollCaptureHUDView(session: self)), .control)
         let size = capsule.frame.size
         let x = min(max(area.midX - size.width / 2, visible.minX + 8), visible.maxX - size.width - 8)
         var origin = NSPoint(x: x, y: area.minY - size.height - 10)
@@ -977,7 +968,7 @@ final class ScrollCapture: ObservableObject {
         self.capsule = capsule
 
         let previewView = ScrollPreviewView(session: self, height: min(area.height, 520))
-        let previewPanel = panel(NSHostingView(rootView: previewView))
+        let previewPanel = Floating.window(NSHostingView(rootView: previewView), .control)
         let pw = previewPanel.frame.width
         var px = area.maxX + 12
         if px + pw > visible.maxX { px = area.minX - 12 - pw }
@@ -989,24 +980,6 @@ final class ScrollCapture: ObservableObject {
         previewPanel.setFrameOrigin(NSPoint(x: px, y: area.maxY - previewPanel.frame.height))
         previewPanel.orderFrontRegardless()
         self.previewPanel = previewPanel
-    }
-
-    private func panel(_ host: NSView) -> NSPanel {
-        let size = host.fittingSize
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-        panel.contentView = host
-        panel.isFloatingPanel = true
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.assistiveTechHighWindow)))
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = true
-        panel.isMovableByWindowBackground = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.sharingType = .none
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        return panel
     }
 
     private func hideWindows() {

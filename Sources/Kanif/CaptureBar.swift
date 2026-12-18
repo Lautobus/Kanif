@@ -4,7 +4,7 @@ import SwiftUI
 /// The bar beside what has just been chosen on the frozen screen: Copy, Save…, Record, and a cross
 /// to cancel. It is the only thing that acts then: a click inside the area or Return does nothing.
 struct CaptureBar: View {
-    static let size = CGSize(width: 357, height: 42)
+    static let size = CGSize(width: 357, height: KanifUI.Plate.height)
 
     let choose: (CaptureResult) -> Void
     let cancel: () -> Void
@@ -32,9 +32,7 @@ struct CaptureBar: View {
         }
         .padding(.horizontal, KanifUI.Space.xxs)
         .frame(width: Self.size.width, height: Self.size.height)
-        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(KanifUI.bodyColor))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 0.5))
-        .kanifInk()
+        .plate()
     }
 
     private var divider: some View {

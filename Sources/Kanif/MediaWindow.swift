@@ -140,14 +140,20 @@ struct MediaWindow<Model: MediaToolModel>: View {
     }
 }
 
+/// A Media row's picture, and where what is under its title starts (its menus, a sign-in): after
+/// the picture and the row's space (JobRowView's).
+enum MediaRowMetrics {
+    static let thumbnail = CGSize(width: 60, height: 40)
+    static var indent: CGFloat { thumbnail.width + KanifUI.Space.m }
+}
+
 /// One piece of work: its picture, its name, where it stands and its action on the right; under it,
 /// what it makes (the menu of the tab's head) and the tool's own menus.
 struct MediaRow<Model: MediaToolModel>: View {
     @ObservedObject var job: MediaJob
     let model: Model
     @State private var hovering = false
-    /// What is under the title starts after the picture: 60 + 12.
-    private static var indent: CGFloat { 60 + KanifUI.Space.m }
+    private static var indent: CGFloat { MediaRowMetrics.indent }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -262,7 +268,7 @@ struct MediaRow<Model: MediaToolModel>: View {
     private func row<Action: View>(_ status: String, tone: JobTone = .normal, progress: Double? = nil, indeterminate: Bool = false,
                                    dimmed: Bool = false, @ViewBuilder action: () -> Action) -> some View {
         JobRowView(title: job.title, status: status, tone: tone, progress: progress, indeterminate: indeterminate, dimmed: dimmed,
-                   thumbnailSize: CGSize(width: 60, height: 40), titleWeight: .semibold) {
+                   thumbnailSize: MediaRowMetrics.thumbnail, titleWeight: .semibold) {
             picture
         } action: { action() }
     }

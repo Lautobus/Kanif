@@ -324,7 +324,7 @@ struct SignInLine<Job: SignInHelped>: View {
                     .buttonStyle(KanifButtonStyle())
                 }
             }
-            .padding(.leading, 60 + KanifUI.Space.m)
+            .padding(.leading, MediaRowMetrics.indent)
             .padding(.bottom, KanifUI.Space.m)
         }
     }

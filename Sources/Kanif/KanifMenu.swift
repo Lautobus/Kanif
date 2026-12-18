@@ -33,7 +33,7 @@ struct MenuLine: Identifiable {
 
     var height: CGFloat {
         switch kind {
-        case .divider: 2 * KanifUI.Space.s + 1
+        case .divider: KanifUI.Space.divider
         case .header: 26
         default: KanifUI.Space.row
         }
@@ -76,7 +76,7 @@ final class KanifMenu: ObservableObject {
     var panel: NSPanel? { window }
 
     static let padding = KanifUI.Space.s
-    /// From a line's edge to its text; with the padding, from the menu's.
+    /// From a line's edge to its text (`litRow`'s); with the padding, from the menu's.
     static let textInset = KanifUI.Space.m
 
     // MARK: Opening and closing
@@ -212,8 +212,8 @@ final class KanifMenu: ObservableObject {
         guard !usable.isEmpty else { close(); return true }
         let index = usable.firstIndex { $0.id == highlighted }
         switch event.keyCode {
-        case 125: light(usable[index.map { min($0 + 1, usable.count - 1) } ?? 0])
-        case 126: light(usable[index.map { max($0 - 1, 0) } ?? usable.count - 1])
+        case 125: if let line = KanifUI.step(usable, from: index, down: true) { light(line) }
+        case 126: if let line = KanifUI.step(usable, from: index, down: false) { light(line) }
         case 115: light(usable[0])
         case 119: light(usable[usable.count - 1])
         case 36, 76, 49: if let index { choose(usable[index]) } else { close() }
@@ -466,7 +466,7 @@ private struct KanifMenuView: View {
                 Group {
                     switch line.kind {
                     case .divider:
-                        KanifUI.lineColor.frame(height: 1)
+                        RowDivider(inset: 0)
                     case .header:
                         Text(line.title).font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -500,15 +500,12 @@ private struct KanifMenuView: View {
                     .frame(width: Self.checkWidth)
             case .toggle(let on):
                 Toggle(line.title, isOn: .constant(on))
-                    .kanifSwitch(tint: lit ? Color.white.opacity(0.35) : KanifUI.blueColor)
+                    .kanifSwitch(onBlue: lit)
                     .allowsHitTesting(false)
             default: EmptyView()
             }
         }
-        .foregroundStyle(lit ? Color.white : KanifUI.inkColor)
-        .padding(.horizontal, KanifMenu.textInset)
-        .frame(height: line.height)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(lit ? KanifUI.selectionColor : .clear))
+        .litRow(lit, height: line.height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.title)
         .accessibilityAddTraits(.isButton)

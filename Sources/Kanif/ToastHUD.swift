@@ -11,25 +11,9 @@ final class ToastHUD {
 
     func show(_ text: String, swatch: NSColor? = nil, symbol: String = "checkmark.circle") {
         hide()
-        let host = NSHostingView(rootView: ToastView(text: text, swatch: swatch.map { Color(nsColor: $0) }, symbol: symbol))
-        let fitting = host.fittingSize
-        let size = NSSize(width: fitting.width.rounded(.up), height: fitting.height.rounded(.up))
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
-                            styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-        panel.contentView = host
-        panel.level = .statusBar
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = true
-        panel.ignoresMouseEvents = true
-        panel.isReleasedWhenClosed = false
-        panel.sharingType = .none
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
-        let visible = screen.visibleFrame
-        panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 10))
+        let panel = Floating.window(NSHostingView(rootView: ToastView(text: text, swatch: swatch.map { Color(nsColor: $0) }, symbol: symbol)),
+                                    .notice)
+        panel.setFrameOrigin(Floating.underMenuBar(panel.frame.size))
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.15; panel.animator().alphaValue = 1 }
@@ -88,11 +72,9 @@ private struct ToastView: View {
         }
         .padding(.horizontal, KanifUI.Space.margin)
         .padding(.vertical, KanifUI.Space.m)
-        .frame(minHeight: 42)
-        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(KanifUI.bodyColor))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 0.5))
-        .kanifInk()
-        .padding(4) // room for the window shadow
+        .frame(minHeight: KanifUI.Plate.height)
+        .plate()
+        .padding(KanifUI.Plate.shadowRoom)
     }
 }
 
