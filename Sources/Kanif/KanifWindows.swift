@@ -105,6 +105,102 @@ final class KanifWindows {
     }
 }
 
+// MARK: - One of Kanif's windows
+
+/// What every window of Kanif's own does the same way, whatever tool it is for (the Color Picker,
+/// the QR codes, the Media tools): built the first time, then kept; at its last place; the gear
+/// and its settings when it has some (`settingsTitle`); Kanif back to the menu bar as the last one
+/// closes; « Copied » for two seconds on what was just copied. Each tool only gives its content.
+@MainActor
+class KanifWindowOwner: NSObject, ObservableObject, NSWindowDelegate {
+    let windowTitle: String
+    let windowWidth: CGFloat
+    /// Where its place is kept (its top left corner).
+    let placeKey: String
+    /// Its title while its settings show; nil: it has none, and no gear.
+    let settingsTitle: String?
+    private(set) var window: NSWindow?
+    /// Keeps the gear's delegate alive.
+    private var gear: GearToolbar?
+    /// Its settings show in the place of its content (the gear, ⌘, or Esc to go back).
+    @Published var showingSettings = false
+    /// What was copied last (`flashCopied`): its button says « Copied » meanwhile.
+    @Published private(set) var lastCopied: String?
+    private var copiedReset: DispatchWorkItem?
+
+    init(title: String, width: CGFloat, placeKey: String, settingsTitle: String? = nil) {
+        windowTitle = title
+        windowWidth = width
+        self.placeKey = placeKey
+        self.settingsTitle = settingsTitle
+        super.init()
+    }
+
+    /// Its content (overridden by each tool).
+    func windowContent() -> AnyView { AnyView(EmptyView()) }
+
+    /// The window around its content (overridden by the Color Picker, whose window takes keys).
+    func makeWindow(_ content: AnyView) -> NSWindow {
+        KanifWindows.make(windowTitle, width: windowWidth, content: content)
+    }
+
+    /// Whether moving it keeps its place: not while it is drawn for a picture (a developer aid).
+    var keepsPlace: Bool { WindowSnapshot.request == nil }
+
+    /// Built the first time, then kept.
+    func prepareWindow() -> NSWindow {
+        if let window { return window }
+        let made = makeWindow(windowContent())
+        if let settingsTitle {
+            let gear = GearToolbar(id: "Kanif.\(placeKey)", showing: $showingSettings.eraseToAnyPublisher(),
+                                   window: { [weak self] in self?.window }, titles: (windowTitle, settingsTitle),
+                                   target: self, action: #selector(toggleSettings(_:)))
+            made.toolbar = gear.toolbar
+            self.gear = gear
+            made.title = showingSettings ? settingsTitle : windowTitle
+        }
+        KanifWindows.place(made, placeKey)
+        made.delegate = self
+        window = made
+        return made
+    }
+
+    /// The gear.
+    @objc func toggleSettings(_ sender: Any?) { showingSettings.toggle() }
+
+    /// Kanif › Settings… (⌘,) while it is in front: its own settings. A window without any lets
+    /// the menu go to Kanif's.
+    @objc func openSettings(_ sender: Any?) { showingSettings.toggle() }
+
+    override func responds(to selector: Selector!) -> Bool {
+        if selector == #selector(openSettings(_:)) { return settingsTitle != nil }
+        return super.responds(to: selector)
+    }
+
+    /// Whether it may close now (a Media tool asks first while work runs).
+    func windowShouldClose(_ sender: NSWindow) -> Bool { true }
+
+    func windowWillClose(_ notification: Notification) {
+        showingSettings = false
+        if let window { KanifWindows.shared.closed(window) }
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        if let window, keepsPlace { KanifWindows.remember(window, placeKey) }
+    }
+
+    /// Says « Copied » on what `id` names for two seconds.
+    func flashCopied(_ id: String) {
+        lastCopied = id
+        copiedReset?.cancel()
+        let reset = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { if self?.lastCopied == id { self?.lastCopied = nil } }
+        }
+        copiedReset = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: reset)
+    }
+}
+
 // MARK: - The gear
 
 /// The gear of Kanif's windows that have settings (the Color Picker, Convert Media, Download

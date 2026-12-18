@@ -125,7 +125,7 @@ final class DownloadMedia: MediaToolBase, MediaToolModel {
         }
     }
 
-    override func content() -> AnyView { AnyView(MediaWindow(model: self)) }
+    override func windowContent() -> AnyView { AnyView(MediaWindow(model: self)) }
     override func pasteInTab() { paste(in: tab) }
 
     /// The window asks again as it shows: a link may have been copied since.

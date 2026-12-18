@@ -323,23 +323,19 @@ struct FolderSetting: View {
 /// is in front: Paste (⌘V), Settings… (⌘,). Closing it while work is running asks first: the work
 /// stops with it.
 @MainActor
-class MediaToolBase: NSObject, ObservableObject, NSWindowDelegate {
+class MediaToolBase: KanifWindowOwner {
     let tool: MediaTool
     let queue: MediaQueue
     @Published var tab: MediaKind {
         willSet { objectWillChange.send() }
         didSet { UserDefaults.standard.set(tab.rawValue, forKey: tabKey) }
     }
-    @Published var showingSettings = false
     /// What each tab makes, kept in Kanif's preferences ("convert.result.video"…).
     @Published private var results: [MediaKind: MediaResult] {
         willSet { objectWillChange.send() }
     }
     let history: MediaHistory
-    private(set) var window: NSWindow?
-    private var gear: GearToolbar?
     private var tabKey: String { "media.\(tool.rawValue).tab" }
-    private var placeKey: String { "media.\(tool.rawValue).topLeft" }
     private func resultKey(_ tab: MediaKind) -> String { "\(tool.preferences).result.\(tab.rawValue)" }
 
     /// `restore`: a job of the kept list, as the tool writes them (nil once it has nothing to show).
@@ -354,7 +350,8 @@ class MediaToolBase: NSObject, ObservableObject, NSWindowDelegate {
                 .flatMap { try? JSONDecoder().decode(MediaResult.self, from: $0) }
             return (tab, saved ?? tool.defaultResults[tab]!)
         })
-        super.init()
+        super.init(title: tool.name, width: KanifUI.Width.media, placeKey: "media.\(tool.rawValue).topLeft",
+                   settingsTitle: tool.name + " Settings")
         let history = history
         queue.save = { jobs in history.save(jobs.compactMap(\.entry)) }
         queue.show(history.load().compactMap { restore($0, history) })
@@ -379,8 +376,6 @@ class MediaToolBase: NSObject, ObservableObject, NSWindowDelegate {
         return .mp3
     }
 
-    /// The window's content (MediaWindow with the tool's model).
-    func content() -> AnyView { AnyView(EmptyView()) }
     /// ⌘V in the window.
     func pasteInTab() {}
 
@@ -388,44 +383,15 @@ class MediaToolBase: NSObject, ObservableObject, NSWindowDelegate {
         KanifWindows.shared.show(prepareWindow(), returningTo: app)
     }
 
-    /// Built the first time, then kept.
-    func prepareWindow() -> NSWindow {
-        if let window { return window }
-        let made = KanifWindows.make(tool.name, width: KanifUI.Width.media, content: content())
-        let gear = GearToolbar(id: "Kanif\(tool.rawValue)", showing: $showingSettings.eraseToAnyPublisher(),
-                               window: { [weak self] in self?.window }, titles: (tool.name, tool.name + " Settings"),
-                               target: self, action: #selector(toggleSettings(_:)))
-        made.toolbar = gear.toolbar
-        self.gear = gear
-        KanifWindows.place(made, placeKey)
-        made.delegate = self
-        window = made
-        made.title = showingSettings ? tool.name + " Settings" : tool.name
-        return made
-    }
-
-    /// The gear.
-    @objc func toggleSettings(_ sender: Any?) { showingSettings.toggle() }
-    /// Kanif › Settings… (⌘,) while this window is in front: its own settings.
-    @objc func openSettings(_ sender: Any?) { showingSettings.toggle() }
     /// Edit › Paste (⌘V): the window has no text field, it adds to the tab on show.
     @objc func paste(_ sender: Any?) { pasteInTab() }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
+    override func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard queue.hasRunningJobs else { return true }
         guard Self.confirmStop(what: tool == .download ? "A download is running" : "A conversion is running",
                                consequence: "If you close the window, it stops.", button: "Stop and Close") else { return false }
         queue.cancelAll()
         return true
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        showingSettings = false
-        if let window { KanifWindows.shared.closed(window) }
-    }
-
-    func windowDidMove(_ notification: Notification) {
-        if let window, WindowSnapshot.request == nil { KanifWindows.remember(window, placeKey) }
     }
 
     /// Asks before work is stopped: Cancel (the default) keeps everything as it is.

@@ -78,45 +78,9 @@ enum QRCode {
 /// What the two QR code windows share. They belong to Kanif, like the Color Picker: reading a code
 /// on the screen uses Kanif's own selection and its one Screen Recording permission.
 @MainActor
-class CodeWindow: NSObject, ObservableObject, NSWindowDelegate {
-    @Published private(set) var lastCopied: String?
-
-    private(set) var window: NSWindow?
-    private var copiedReset: DispatchWorkItem?
-    private let title: String
-    private let placeKey: String
-
+class CodeWindow: KanifWindowOwner {
     fileprivate init(_ title: String, placeKey: String) {
-        self.title = title
-        self.placeKey = placeKey
-    }
-
-    /// Built the first time, then kept.
-    fileprivate func prepare<Content: View>(_ content: () -> Content) -> NSWindow {
-        if let window { return window }
-        let made = KanifWindows.make(title, width: KanifUI.Width.code, content: content())
-        KanifWindows.place(made, placeKey)
-        made.delegate = self
-        window = made
-        return made
-    }
-
-    func windowDidMove(_ notification: Notification) {
-        if let window { KanifWindows.remember(window, placeKey) }
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if let window { KanifWindows.shared.closed(window) }
-    }
-
-    fileprivate func flashCopied(_ id: String) {
-        lastCopied = id
-        copiedReset?.cancel()
-        let reset = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { if self?.lastCopied == id { self?.lastCopied = nil } }
-        }
-        copiedReset = reset
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: reset)
+        super.init(title: title, width: KanifUI.Width.code, placeKey: placeKey)
     }
 }
 
@@ -126,10 +90,12 @@ class CodeWindow: NSObject, ObservableObject, NSWindowDelegate {
 final class CodeMaker: CodeWindow {
     static let shared = CodeMaker("Create QR Code", placeKey: "qrCode.topLeft")
 
+    override func windowContent() -> AnyView { AnyView(CreateCode(model: self)) }
+
     @Published var text = ""
 
     func open(returningTo app: NSRunningApplication?) {
-        KanifWindows.shared.show(prepare { CreateCode(model: self) }, returningTo: app)
+        KanifWindows.shared.show(prepareWindow(), returningTo: app)
     }
 
     func copyPicture(_ image: CGImage) {
@@ -162,7 +128,7 @@ final class CodeMaker: CodeWindow {
     /// Developer aid: `--qr create [text]`.
     func demo(_ text: String?) -> NSWindow {
         if let text { self.text = text }
-        return prepare { CreateCode(model: self) }
+        return prepareWindow()
     }
 }
 
@@ -171,6 +137,8 @@ final class CodeMaker: CodeWindow {
 @MainActor
 final class CodeReader: CodeWindow {
     static let shared = CodeReader("Read QR Code", placeKey: "readCode.topLeft")
+
+    override func windowContent() -> AnyView { AnyView(FoundCode(model: self)) }
 
     /// What the codes of the last picture read say, and that picture.
     struct Found {
@@ -222,7 +190,7 @@ final class CodeReader: CodeWindow {
     var hasPermission: () -> Bool = { true }
 
     private func show(returningTo app: NSRunningApplication?) {
-        KanifWindows.shared.show(prepare { FoundCode(model: self) }, returningTo: app)
+        KanifWindows.shared.show(prepareWindow(), returningTo: app)
     }
 
     override func windowWillClose(_ notification: Notification) {
@@ -303,7 +271,7 @@ final class CodeReader: CodeWindow {
     /// Developer aid: `--qr read <picture>`.
     func demo(_ picture: String) -> NSWindow {
         Task { await take(URL(fileURLWithPath: picture)) }
-        return prepare { FoundCode(model: self) }
+        return prepareWindow()
     }
 }
 

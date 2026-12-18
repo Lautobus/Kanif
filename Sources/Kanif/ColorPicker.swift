@@ -207,7 +207,7 @@ enum HexStyle: String, CaseIterable, Identifiable {
 // MARK: - Window
 
 @MainActor
-final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
+final class ColorWindow: KanifWindowOwner {
     static let shared = ColorWindow()
 
     /// The window's three tabs.
@@ -246,10 +246,8 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
     @Published var variants: Variants {
         didSet { if !isDemo { UserDefaults.standard.set(variants.rawValue, forKey: Keys.variants) } }
     }
-    @Published var showingSettings = false
     @Published private(set) var history: [RGBColor]
     /// What was just copied (a value or a swatch), for its short « Copied » state.
-    @Published private(set) var lastCopied: String?
 
     // The palette (ColorPalette.swift)
     @Published var palette: [Swatch] {
@@ -295,13 +293,9 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         didSet { UserDefaults.standard.set(openAfterPick, forKey: Keys.openAfterPick) }
     }
 
-    private(set) var window: NSWindow?
     private var isOpen: Bool { KanifWindows.shared.isOpen(window) }
-    /// Keeps the toolbar's delegate alive.
-    private var toolbarOwner: AnyObject?
     private var picking = false
     private(set) var isDemo = false
-    private var copiedReset: DispatchWorkItem?
 
     private enum Keys {
         static let variants = "colorPicker.variants"
@@ -317,7 +311,7 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         static let paletteFormat = "colorPicker.paletteFormat"
     }
 
-    override init() {
+    init() {
         let defaults = UserDefaults.standard
         variants = defaults.string(forKey: Keys.variants).flatMap(Variants.init(rawValue:)) ?? .scale
         copyWhenPicking = defaults.object(forKey: Keys.copyWhenPicking) as? Bool ?? true
@@ -333,7 +327,7 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         palette = Self.paletteSizes.contains(colors.count)
             ? colors.enumerated().map { Swatch($0.element, locked: locks.indices.contains($0.offset) && locks[$0.offset]) }
             : Self.startingPalette.compactMap { RGBColor(parsing: $0) }.map { Swatch($0) }
-        super.init()
+        super.init(title: "Color Picker", width: KanifUI.Width.color, placeKey: Keys.place, settingsTitle: "Color Picker Settings")
     }
 
     private func savePaletteState() {
@@ -371,7 +365,7 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         sample = state.sample
     }
 
-    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { undo }
+    @objc func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { undo }
 
     /// A color written the way the settings say (HEX style).
     func text(_ notation: ColorNotation, _ color: RGBColor) -> String {
@@ -541,16 +535,6 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    func flashCopied(_ id: String) {
-        lastCopied = id
-        copiedReset?.cancel()
-        let reset = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { if self?.lastCopied == id { self?.lastCopied = nil } }
-        }
-        copiedReset = reset
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: reset)
-    }
-
     // MARK: Menu commands (see MainMenu)
 
     /// Edit › Copy (the window passes it to its delegate): the color, in the preferred format.
@@ -597,13 +581,6 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
-    /// The gear.
-    @objc func toggleSettings(_ sender: Any?) { showingSettings.toggle() }
-
-    /// Kanif › Settings… (⌘,) while this window is in front: its own settings (else Kanif's,
-    /// through the app delegate).
-    @objc func openSettings(_ sender: Any?) { showingSettings.toggle() }
-
     @objc func pickFromMenu(_ sender: Any?) {
         Task { await pick(returningTo: nil) }
     }
@@ -612,34 +589,21 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
 
     func show(returningTo app: NSRunningApplication? = nil) {
         refreshSavedPalettes()
-        let window = self.window ?? makeWindow()
+        let window = prepareWindow()
         let wasOpen = isOpen
         KanifWindows.shared.show(window, returningTo: app)
         // No field has the keyboard as the window opens: ↩ picks again, ⌘C copies the color.
         if !wasOpen { window.makeFirstResponder(nil) }
     }
 
-    func windowWillClose(_ notification: Notification) {
-        showingSettings = false
-        if let window { KanifWindows.shared.closed(window) }
-    }
+    override var keepsPlace: Bool { !isDemo && super.keepsPlace }
 
-    func windowDidMove(_ notification: Notification) {
-        if let window, !isDemo { KanifWindows.remember(window, Keys.place) }
-    }
+    override func windowContent() -> AnyView { AnyView(ColorPickerView(model: self)) }
 
-    private func makeWindow() -> NSWindow {
-        let window = KanifWindows.make("Color Picker", width: KanifUI.Width.color, content: ColorPickerView(model: self),
-                                       as: ColorPickerWindow.self)
+    /// Its own kind of window: it takes the keys of the Color Picker (↩, Delete, the space bar).
+    override func makeWindow(_ content: AnyView) -> NSWindow {
+        let window = KanifWindows.make(windowTitle, width: windowWidth, content: content, as: ColorPickerWindow.self)
         window.keys = { [weak self] in self?.handle($0) ?? false }
-        let toolbar = GearToolbar(id: "KanifColorPicker", showing: $showingSettings.eraseToAnyPublisher(),
-                                  window: { [weak self] in self?.window }, titles: ("Color Picker", "Color Picker Settings"),
-                                  target: self, action: #selector(toggleSettings(_:)))
-        window.toolbar = toolbar.toolbar
-        toolbarOwner = toolbar
-        KanifWindows.place(window, Keys.place)
-        window.delegate = self
-        self.window = window
         return window
     }
 
@@ -666,7 +630,7 @@ final class ColorWindow: NSObject, ObservableObject, NSWindowDelegate {
            let back = RGBColor(parsing: arguments[index + 1]) { background = back }
         if let index = arguments.firstIndex(of: "--demo-image"), index + 1 < arguments.count,
            let image = NSImage(contentsOfFile: arguments[index + 1]) { take(image) }
-        let window = self.window ?? makeWindow()
+        let window = prepareWindow()
         if dark { NSApp.appearance = NSAppearance(named: .darkAqua) }
         if view == "settings" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.showingSettings = true } }
         if let snapshot = WindowSnapshot.request {

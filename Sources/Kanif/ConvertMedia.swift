@@ -16,7 +16,7 @@ final class ConvertMedia: MediaToolBase, MediaToolModel {
         super.init(tool: .convert, parallel: 1) { ConvertJob(entry: $0, history: $1) }
     }
 
-    override func content() -> AnyView { AnyView(MediaWindow(model: self)) }
+    override func windowContent() -> AnyView { AnyView(MediaWindow(model: self)) }
     override func pasteInTab() { paste(in: tab) }
 
     // MARK: What comes in
