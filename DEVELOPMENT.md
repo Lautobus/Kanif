@@ -191,13 +191,16 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 | `ZoneSelector.swift` | The one selector for areas, windows, screens and pixels, on the frozen screen: loupe and crosshair, an area to adjust (handles, move), the bar or a click inside; `--snapshot-selection` draws its states |
 | `ScrollCapture.swift` | Scrolling Capture: scrolls the chosen window (its scroll bar through Accessibility, or the wheel), takes its pictures (ScreenCaptureKit), asks every few screens (a macOS alert that doesn't block), puts the window back where it was; its capsule and preview, which `--snapshot-scroll-hud` draws. Its rules are written in `Kanif-atelier/capture-defilante/conception.md`, beside the repository |
 | `ScrollStitcher.swift` | Joins a scrolling capture's pictures into one: where each picture goes (fingerprinted cells that vote), fixed bars, pinned boxes (cookie banners), side panels, columns that move their own way (a minimap) |
-| `ScreenshotUI.swift` | Kanif's own pictures to macOS's floating thumbnail (its undocumented service, as Parallels Toolbox does; Kanif saves the file itself if macOS doesn't take it), or to the clipboard |
+| `ScreenshotUI.swift` | Kanif's own pictures to macOS's floating thumbnail (its undocumented service, as Parallels Toolbox does; Kanif saves the file itself if macOS doesn't take it) |
+| `Clipboard.swift` | The one way to copy: a text, or a picture as PNG and TIFF at the screen's resolution |
+| `Files.swift` | What every file Kanif writes shares: its image formats (`ImageFormat`, one quality each, macOS's names for screenshots) and a free name when one is taken (`Files.freeName`) |
 | `ColorPicker.swift` | The Color Picker: colors and notations, picking, history, undo; Kanif's menus |
 | `ColorPalette.swift` | Its palette: Generate, an image's main colors, macOS's color lists, Copy as; what a text pair reads for |
 | `ColorPickerView.swift` | Its window: the tabs Color, Palette, Contrast, and its settings |
 | `QRCode.swift` | QR codes: making, reading, and their two windows |
 | `RecordingHUD.swift` | The floating plate with the Stop button while recording |
-| `ToastHUD.swift` | The small confirmation under the menu bar (text copied…) |
+| `ToastHUD.swift` | The small confirmation under the menu bar (text copied…), or what didn't work (`failed`) |
+| `Plates.swift` | What Kanif puts on the screen outside its windows: one plate (`plate()`, `KanifUI.Plate`) and one kind of window (`Floating`: a notice, a control, an outline) |
 | `SystemTools.swift` | Stay awake, hidden files, display sleep |
 | `MediaWork.swift` | The Media tools' engine: tabs, results and their menu, jobs and their queue, the kept list, where files go |
 | `MediaEncoding.swift` | Making a file from another: ffmpeg (videos, GIF, sounds; the filming location removed), ImageIO (images; GPS position and place names removed) |
@@ -209,7 +212,7 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 | `DownloadPipeline.swift` | The download steps: describe, download, change the file afterwards; the list kept between launches |
 | `SignIns.swift` | Download Media's sign-ins: its window, the default browser's session copied on request, the sessions kept per site |
 | `BrowserSessions.swift` | A site's cookies read from a browser's profiles (Chrome's family decrypted with its keychain key, Firefox in clear); Foundation only |
-| `Shell.swift` | Running command-line tools, line by line if needed |
+| `Shell.swift` | The one way to run a command-line tool (`Shell.run`): what it prints, line by line if asked; stopped when its work is cancelled (Ctrl-C, or a key typed for screencapture's recording); why it couldn't start |
 | `KanifUI.swift` | The windows' base: colors, measures (every text size and space, see DESIGN.md), springs, modules (buttons, tabs, settings rows, job rows, drop zone…), switching pages and fitting the window's height (`PageSwap`, `WindowFit`), progress in the Dock |
 | `ToolUI.swift` | Thumbnails of the Media tools' rows (a file's, a site's) |
 | `DemoLists.swift` | Developer aid: sample lists (`--demo-list`) |
