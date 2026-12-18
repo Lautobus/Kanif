@@ -132,7 +132,7 @@ private struct CaptureSettings: View {
             SettingRow("Save location") { FolderMenu(model: model) }
             SettingRow("Image format", detail: "Both are shared with macOS's ⇧⌘3 and ⇧⌘4.") {
                 ValuePicker("Image format", selection: Binding(get: { Screenshots.format }, set: { model.setCaptureFormat($0) }),
-                            options: ScreenshotFormat.allCases, title: \.title)
+                            options: ImageFormat.screenshots, title: \.title)
             }
             SwitchRow("Show clicks in recordings", isOn: $model.showClicks)
             RowDivider()

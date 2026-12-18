@@ -104,7 +104,7 @@ final class GalleryJob: MediaJob, SignInHelped {
             try Task.checkCancellation()
             detail = "Converting \(index + 1) of \(others.count)"
             progress = Double(index) / Double(max(others.count, 1))
-            let output = MediaEncoding.freeName(file.deletingPathExtension().lastPathComponent, format.fileExtension,
+            let output = Files.freeName(file.deletingPathExtension().lastPathComponent, format.fileExtension,
                                                 in: file.deletingLastPathComponent())
             try await MediaEncoding.make(.images(format), from: file, to: output) { _ in }
             try? FileManager.default.removeItem(at: file)

@@ -485,7 +485,7 @@ final class ToolboxModel: ObservableObject {
         screenshotSettings += 1
     }
 
-    func setCaptureFormat(_ format: ScreenshotFormat) {
+    func setCaptureFormat(_ format: ImageFormat) {
         Screenshots.format = format
         screenshotSettings += 1
     }
@@ -523,24 +523,8 @@ enum Screenshots {
         set { write("location", (newValue.path as NSString).abbreviatingWithTildeInPath) }
     }
 
-    static var format: ScreenshotFormat {
-        get { read("type").flatMap { ScreenshotFormat(rawValue: $0.lowercased()) } ?? .png }
-        set { write("type", newValue.rawValue) }
-    }
-}
-
-/// The raw values are macOS's own (`screencapture -t`).
-enum ScreenshotFormat: String, CaseIterable {
-    case png, jpg, heic, tiff
-
-    var title: String { self == .jpg ? "JPEG" : rawValue.uppercased() }
-
-    var type: UTType {
-        switch self {
-        case .png: .png
-        case .jpg: .jpeg
-        case .heic: .heic
-        case .tiff: .tiff
-        }
+    static var format: ImageFormat {
+        get { read("type").flatMap(ImageFormat.init(screencaptureType:)) ?? .png }
+        set { write("type", newValue.screencaptureType) }
     }
 }

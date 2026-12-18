@@ -126,7 +126,7 @@ enum Capture {
             let status = await Shell.run(screencapture, ["-c"] + target).status
             if status == 0 { ToastHUD.shared.show("Copied to clipboard") }
         } else {
-            await Shell.run(screencapture, ["-u", "-t", Screenshots.format.rawValue] + target + [ignoredFile])
+            await Shell.run(screencapture, ["-u", "-t", Screenshots.format.screencaptureType] + target + [ignoredFile])
         }
     }
 

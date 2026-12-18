@@ -209,48 +209,6 @@ enum DownloadFormat: String, CaseIterable, Codable, Identifiable {
     var compatible: Bool { self == .mp4 }
 }
 
-/// An image file Convert makes (macOS's ImageIO), or Download's images turned into JPEG.
-enum ImageFormat: String, CaseIterable, Codable, Identifiable {
-    case jpeg, png, heic
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .jpeg: "JPEG"
-        case .png: "PNG"
-        case .heic: "HEIC"
-        }
-    }
-
-    var hint: String {
-        switch self {
-        case .jpeg: "Opens everywhere: web, Midjourney, messaging apps. Light files."
-        case .png: "Lossless, keeps transparency. Larger files."
-        case .heic: "Apple's format: about half the size of JPEG, but not accepted everywhere on the web."
-        }
-    }
-
-    var type: UTType {
-        switch self {
-        case .jpeg: .jpeg
-        case .png: .png
-        case .heic: .heic
-        }
-    }
-
-    var fileExtension: String { self == .jpeg ? "jpg" : rawValue }
-
-    /// Compression quality for the lossy formats (nil: lossless).
-    var quality: Double? {
-        switch self {
-        case .jpeg: 0.9
-        case .heic: 0.85
-        case .png: nil
-        }
-    }
-}
-
 /// The sizes a menu offers, only ever smaller than the original: a picture's height for a video,
 /// the longest side for an image. 0: as it is.
 enum MediaSizes {
@@ -370,7 +328,7 @@ enum ResultMenu {
             var format = ImageFormat.jpeg
             if case .image(let chosen, let chosenSide) = current { (format, side) = (chosen, chosenSide) }
             var lines: [MenuLine] = [.header("Format")]
-            for option in ImageFormat.allCases {
+            for option in ImageFormat.converted {
                 lines.append(.choice(option.title, chosen: option == format) { choose(.image(option, side: side)) })
             }
             lines += [.divider, .header("Size")]

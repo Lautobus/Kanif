@@ -58,12 +58,12 @@ enum ScreenshotUI {
     }
 
     /// The picture in the format chosen for screenshots, its size in points with it.
-    static func data(_ image: CGImage, scale: CGFloat, format: ScreenshotFormat) -> Data? {
+    static func data(_ image: CGImage, scale: CGFloat, format: ImageFormat) -> Data? {
         guard format != .png else { return pngData(image, scale: scale) }
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, format.type.identifier as CFString, 1, nil) else { return nil }
-        let options: [CFString: Any] = [kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale,
-                                        kCGImageDestinationLossyCompressionQuality: 0.9]
+        var options: [CFString: Any] = [kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale]
+        if let quality = format.quality { options[kCGImageDestinationLossyCompressionQuality] = quality }
         CGImageDestinationAddImage(destination, image, options as CFDictionary)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
@@ -82,7 +82,7 @@ enum ScreenshotUI {
 
     /// The message Parallels Toolbox sends (read from its code): the picture and its type (PNG
     /// there), its size in points, "display" as the kind of capture, no shadow.
-    private static func send(_ data: Data, as format: ScreenshotFormat, points: CGSize) -> Delivery {
+    private static func send(_ data: Data, as format: ImageFormat, points: CGSize) -> Delivery {
         let connection = xpc_connection_create_mach_service("com.apple.screencaptureui", nil, 0)
         let delivery = Delivery(connection)
         xpc_connection_set_event_handler(connection) { event in
@@ -141,18 +141,11 @@ enum ScreenshotUI {
     }
 
     /// When macOS didn't take the picture: "Kanif Screenshot 2026-12-10 at 10.19.35.png".
-    private static func save(_ data: Data, as format: ScreenshotFormat, in folder: URL, date: Date) {
+    private static func save(_ data: Data, as format: ImageFormat, in folder: URL, date: Date) {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        let base = "Kanif Screenshot \(formatter.string(from: date))"
-        var url = folder.appendingPathComponent(base + ".\(format.rawValue)")
-        var number = 2
-        // A name already taken, symbolic link included (even a broken one), moves to the next number.
-        while (try? url.checkResourceIsReachable()) == true || (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil {
-            url = folder.appendingPathComponent("\(base) (\(number)).\(format.rawValue)")
-            number += 1
-        }
+        let url = Files.freeName("Kanif Screenshot \(formatter.string(from: date))", format.fileExtension, in: folder)
         do {
             try data.write(to: url, options: .withoutOverwriting)
             ToastHUD.shared.show("Saved to \(FileManager.default.displayName(atPath: folder.path))")

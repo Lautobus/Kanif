@@ -110,7 +110,7 @@ final class ConvertMedia: MediaToolBase, MediaToolModel {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = "Pasted Image " + Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute().second())
             .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: ".")
-        let file = MediaEncoding.freeName(name, "png", in: folder)
+        let file = Files.freeName(name, "png", in: folder)
         return (try? png.write(to: file)) == nil ? nil : file
     }
 
@@ -166,7 +166,7 @@ final class ConvertJob: MediaJob {
     override func work() async throws -> URL {
         guard let input = source.current else { throw MediaFailure("The original is no longer there.") }
         detail = "Converting"
-        let output = MediaEncoding.freeName(input.deletingPathExtension().lastPathComponent + " (converted)", result.fileExtension,
+        let output = Files.freeName(input.deletingPathExtension().lastPathComponent + " (converted)", result.fileExtension,
                                             in: folder ?? input.deletingLastPathComponent())
         try await MediaEncoding.make(result, from: input, to: output, report: reportProgress)
         picture = .file(output)

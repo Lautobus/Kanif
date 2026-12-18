@@ -478,7 +478,7 @@ final class DownloadJob: MediaJob, SignInHelped {
         defer { try? FileManager.default.removeItem(at: fetched.file) }
         try FileManager.default.createDirectory(at: preferences.folder, withIntermediateDirectories: true)
         let name = Self.fileName(offer.title)
-        let output = MediaEncoding.freeName(name, format.fileExtension, in: preferences.folder)
+        let output = Files.freeName(name, format.fileExtension, in: preferences.folder)
         reporter(.finishing)
         try await MediaEncoding.make(.sound(format), from: fetched.file, to: output) { _ in }
         downloaded = nil
@@ -491,7 +491,7 @@ final class DownloadJob: MediaJob, SignInHelped {
     override func remake() async throws -> URL {
         if case .sound(let format) = result, let video = downloaded, FileManager.default.fileExists(atPath: video.file.path) {
             detail = "Taking the sound…"
-            let output = MediaEncoding.freeName(Self.fileName(video.offer.title), format.fileExtension, in: video.file.deletingLastPathComponent())
+            let output = Files.freeName(Self.fileName(video.offer.title), format.fileExtension, in: video.file.deletingLastPathComponent())
             try await MediaEncoding.make(.sound(format), from: video.file, to: output, report: reportProgress)
             downloaded = nil
             return output

@@ -180,19 +180,6 @@ enum MediaEncoding {
             throw MediaFailure("Conversion failed: the file couldn't be written.")
         }
     }
-
-    /// A free name in `folder`: "Name (converted).ext", numbered if taken. Anything already there
-    /// counts as taken, a symbolic link included, even one pointing nowhere: writing through it
-    /// would create a file somewhere else.
-    static func freeName(_ name: String, _ fileExtension: String, in folder: URL) -> URL {
-        var candidate = folder.appendingPathComponent("\(name).\(fileExtension)")
-        var number = 2
-        while (try? FileManager.default.attributesOfItem(atPath: candidate.path)) != nil {
-            candidate = folder.appendingPathComponent("\(name) \(number).\(fileExtension)")
-            number += 1
-        }
-        return candidate
-    }
 }
 
 private extension CGImage {
