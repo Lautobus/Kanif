@@ -120,8 +120,10 @@ enum SignIns {
         }
     }
 
+    /// The window that asked for a sign-in, in front again once it is done, whichever way it went:
+    /// macOS's question about a browser's key, the browser itself, or Kanif's sign-in window.
     private static func bringBack(_ window: NSWindow?) {
-        if let window { KanifWindows.shared.show(window) }
+        if let window, window.isVisible { KanifWindows.shared.show(window) }
     }
 
     /// The page in the browser; `back` once Kanif is in front again.
@@ -172,8 +174,9 @@ enum SignIns {
 
     private static var windows: [NSWindow] = []
 
-    /// Opens the video's page to sign in; `done` runs when the window closes.
-    static func open(_ link: String, done: @escaping @MainActor () -> Void) {
+    /// Opens the link's page to sign in, as one of Kanif's windows; when it closes, `window` (the one
+    /// that asked) comes back to the front, then `done` runs.
+    static func open(_ link: String, from asking: NSWindow?, done: @escaping @MainActor () -> Void) {
         guard let url = URL(string: link), let site = site(of: link) else { return }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 760),
                               styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
@@ -187,13 +190,14 @@ enum SignIns {
         observers[key] = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
             MainActor.assumeIsolated {
                 if let observer = observers.removeValue(forKey: key) { NotificationCenter.default.removeObserver(observer) }
+                if let closing = windows.first(where: { ObjectIdentifier($0) == key }) { KanifWindows.shared.closed(closing) }
                 windows.removeAll { ObjectIdentifier($0) == key }
+                bringBack(asking)
                 done()
             }
         }
         windows.append(window)
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        KanifWindows.shared.show(window)
     }
 
     private static var observers: [ObjectIdentifier: NSObjectProtocol] = [:]

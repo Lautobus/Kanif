@@ -313,13 +313,13 @@ struct SignInLine<Job: SignInHelped>: View {
                     .buttonStyle(KanifButtonStyle())
                     .help("Uses your \(browser.name) session on \(site): its cookies for that site only.")
                     Button("Sign In Here…") {
-                        SignIns.open(link) { DownloadMedia.shared.queue.retry(job) }
+                        SignIns.open(link, from: DownloadMedia.shared.window) { DownloadMedia.shared.queue.retry(job) }
                     }
                     .buttonStyle(KanifButtonStyle(prominent: false))
                     .help("Signs in to \(site) in a window of Kanif.")
                 } else {
                     Button("Sign In to \(site)…") {
-                        SignIns.open(link) { DownloadMedia.shared.queue.retry(job) }
+                        SignIns.open(link, from: DownloadMedia.shared.window) { DownloadMedia.shared.queue.retry(job) }
                     }
                     .buttonStyle(KanifButtonStyle())
                 }
