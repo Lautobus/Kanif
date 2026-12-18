@@ -1969,3 +1969,23 @@ extension KanifUI {
         return items[(index + (down ? 1 : items.count - 1)) % items.count]
     }
 }
+
+/// A button that copies, and says « Copied » for a moment once it has (KanifWindowOwner.flashCopied):
+/// as wide as the wider of its two words, so it never moves. The one Copy button of Kanif.
+struct CopyButton: View {
+    let title: String
+    let copied: Bool
+    var prominent = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Text(title).hidden()
+                Text("Copied").hidden()
+                Text(copied ? "Copied" : title)
+            }
+        }
+        .buttonStyle(KanifButtonStyle(prominent: prominent))
+    }
+}

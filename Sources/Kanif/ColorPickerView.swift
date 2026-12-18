@@ -244,8 +244,7 @@ private struct PalettePage: View {
                 Button("Save…") { model.askToSavePalette() }
                     .buttonStyle(KanifButtonStyle(prominent: false))
                     .help("Keep it in macOS's color lists")
-                Button(model.lastCopied == "palette" ? "Copied" : "Copy") { model.copyPalette() }
-                    .buttonStyle(KanifButtonStyle(minWidth: 64))
+                CopyButton(title: "Copy", copied: model.lastCopied == "palette") { model.copyPalette() }
             }
         }
     }

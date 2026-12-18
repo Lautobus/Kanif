@@ -346,7 +346,7 @@ extension ColorWindow {
     func take(_ image: NSImage) -> Bool {
         guard var taken = PaletteImage(image) else {
             NSSound.beep()
-            ToastHUD.shared.show("macOS can't read this image", symbol: "exclamationmark.circle")
+            ToastHUD.shared.failed("macOS can't read this image")
             return false
         }
         let found = taken.mainColors(5)
@@ -458,7 +458,7 @@ extension ColorWindow {
             guard answer == .alertFirstButtonReturn, !name.isEmpty, !name.contains("/") else { return }
             MainActor.assumeIsolated {
                 do { try self?.savePalette(named: name) } catch {
-                    ToastHUD.shared.show("The palette couldn't be saved", symbol: "exclamationmark.circle")
+                    ToastHUD.shared.failed("The palette couldn't be saved")
                 }
             }
         }

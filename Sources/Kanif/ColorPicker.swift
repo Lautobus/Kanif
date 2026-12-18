@@ -544,7 +544,7 @@ final class ColorWindow: KanifWindowOwner {
     @objc(paste:) func pasteMenuAction(_ sender: Any?) {
         guard let text = NSPasteboard.general.string(forType: .string), let pasted = RGBColor(parsing: text) else {
             NSSound.beep()
-            ToastHUD.shared.show("No HEX or RGB color in the clipboard", symbol: "exclamationmark.circle")
+            ToastHUD.shared.failed("No HEX or RGB color in the clipboard")
             return
         }
         start(with: pasted)

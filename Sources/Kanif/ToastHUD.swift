@@ -29,6 +29,9 @@ final class ToastHUD {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
     }
 
+    /// Something that didn't work, in the same place, with its own sign.
+    func failed(_ text: String) { show(text, symbol: "exclamationmark.circle") }
+
     func hide() {
         hideWork?.cancel()
         hideWork = nil

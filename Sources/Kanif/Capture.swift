@@ -143,7 +143,7 @@ enum Capture {
         var text: String?
         if let image = await picture(of: shot) { text = await recognizeText(image) }
         guard let text, !text.isEmpty else {
-            ToastHUD.shared.show("No text found in this area", symbol: "exclamationmark.circle")
+            ToastHUD.shared.failed("No text found in this area")
             return
         }
         Clipboard.copy(text)

@@ -165,7 +165,7 @@ final class CodeReader: CodeWindow {
                 show(returningTo: app)
                 return
             }
-            ToastHUD.shared.show("No QR code found in this area", symbol: "exclamationmark.circle")
+            ToastHUD.shared.failed("No QR code found in this area")
         }
         if wasShown {
             show(returningTo: app)
@@ -217,7 +217,7 @@ final class CodeReader: CodeWindow {
     private func take(_ image: CGImage?) async {
         if let image, await read(image) { return }
         NSSound.beep()
-        ToastHUD.shared.show(image == nil ? "Kanif can't read this image" : "No QR code found in this image", symbol: "exclamationmark.circle")
+        ToastHUD.shared.failed(image == nil ? "Kanif can't read this image" : "No QR code found in this image")
     }
 
     private func take(_ file: URL) async {
@@ -240,7 +240,7 @@ final class CodeReader: CodeWindow {
             Task { await take(image) }
         } else {
             NSSound.beep()
-            ToastHUD.shared.show("No image in the clipboard", symbol: "exclamationmark.circle")
+            ToastHUD.shared.failed("No image in the clipboard")
         }
     }
 
@@ -322,8 +322,7 @@ private struct CreateCode: View {
             Footer {
                 Text(image.map { "PNG  ·  \($0.width) px" } ?? "PNG")
             } trailing: {
-                Button(model.lastCopied == "picture" ? "Copied" : "Copy") { if let image { model.copyPicture(image) } }
-                    .buttonStyle(KanifButtonStyle(prominent: false, minWidth: 75))
+                CopyButton(title: "Copy", copied: model.lastCopied == "picture", prominent: false) { if let image { model.copyPicture(image) } }
                 Button("Save…") { if let image { model.savePicture(image) } }
                     .buttonStyle(KanifButtonStyle(minWidth: 91))
             }
@@ -400,8 +399,7 @@ private struct FoundCode: View {
         Footer {
             Button("Scan again") { Task { await model.scanAgain() } }.buttonStyle(KanifButtonStyle(prominent: false))
         } trailing: {
-            Button(model.lastCopied == text ? "Copied" : link == nil ? "Copy Text" : "Copy URL") { model.copy() }
-                .buttonStyle(KanifButtonStyle(minWidth: 92))
+            CopyButton(title: link == nil ? "Copy Text" : "Copy URL", copied: model.lastCopied == text) { model.copy() }
             if let link {
                 Button("Open ↗") { NSWorkspace.shared.open(link) }
                     .buttonStyle(KanifButtonStyle(prominent: false, minWidth: 92))

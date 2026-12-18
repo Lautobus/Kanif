@@ -181,6 +181,7 @@ enum SignIns {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 760),
                               styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "Sign In · \(site)"
+        KanifUI.style(window) // a window of Kanif's: its background up to the title
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(rootView: SignInView(url: url, site: site) { [weak window] in
             window?.close()

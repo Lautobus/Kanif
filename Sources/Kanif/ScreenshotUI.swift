@@ -131,7 +131,7 @@ enum ScreenshotUI {
             try data.write(to: url, options: .withoutOverwriting)
             ToastHUD.shared.show("Saved to \(FileManager.default.displayName(atPath: folder.path))")
         } catch {
-            ToastHUD.shared.show("The screenshot couldn't be saved: \(error.localizedDescription)", symbol: "exclamationmark.circle")
+            ToastHUD.shared.failed("The screenshot couldn't be saved: \(error.localizedDescription)")
         }
     }
 }

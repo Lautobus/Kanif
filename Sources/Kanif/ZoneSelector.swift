@@ -326,12 +326,6 @@ final class ZoneSelector {
         refresh()
     }
 
-    static func hex(_ color: NSColor) -> String {
-        let c = color.usingColorSpace(.sRGB) ?? color
-        func byte(_ v: CGFloat) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
-        return String(format: "#%02X%02X%02X", byte(c.redComponent), byte(c.greenComponent), byte(c.blueComponent))
-    }
-
     // MARK: Screen
 
     /// Ordinary app windows on screen, front to back (no menu bar, Dock, desktop or Kanif's own;
@@ -1232,7 +1226,7 @@ final class SelectionOverlay: NSView {
 
         // Under the loupe: the color when picking, else the coordinates (top-left origin, like macOS).
         if selector?.mode == .pick, let color = color(at: p) {
-            drawPill(ZoneSelector.hex(color), center: NSPoint(x: loupe.midX, y: loupe.minY - 14), swatch: color)
+            drawPill(ColorWindow.shared.hex(RGBColor(color)), center: NSPoint(x: loupe.midX, y: loupe.minY - 14), swatch: color)
         } else if let primary = NSScreen.screens.first {
             let gx = Int(screenFrame.minX + p.x)
             let gy = Int(primary.frame.maxY - (screenFrame.minY + p.y) - 1)
