@@ -572,7 +572,7 @@ final class ColorWindow: KanifWindowOwner {
         case 49 where tab == .palette:
             generate()
             return true
-        case 51, 117 where tab == .palette && !checked.isEmpty:
+        case 51 where tab == .palette && !checked.isEmpty, 117 where tab == .palette && !checked.isEmpty:
             removeSwatches(checked)
             return true
         default:
