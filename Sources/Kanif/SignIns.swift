@@ -84,17 +84,23 @@ enum SignIns {
     /// « Sign In with Chrome… » on a row. The first time, the site's session is copied from the
     /// browser and the work tried again. Not signed in there (nothing to copy, or a first copy that
     /// didn't do): the page opens in the browser, and coming back to Kanif copies the session and
-    /// tries again. Kanif says first what macOS is about to ask (once per browser).
-    static func signIn(with browser: SessionBrowser, link: String, firstTry: Bool, retry: @escaping @MainActor () -> Void) {
+    /// tries again. Kanif says first what macOS is about to ask (once per browser). `window`: the
+    /// one asking, brought back to the front once the session is copied: macOS's own question about
+    /// the browser's key leaves the focus to another app when it closes.
+    static func signIn(with browser: SessionBrowser, link: String, firstTry: Bool, from window: NSWindow?,
+                       retry: @escaping @MainActor () -> Void) {
         guard let site = site(of: link), let url = URL(string: link), explain(browser, site: site) else { return }
         Task {
             if firstTry {
                 do {
-                    if try await copySession(of: site, from: browser) > 0 {
+                    let copied = try await copySession(of: site, from: browser)
+                    bringBack(window)
+                    if copied > 0 {
                         retry()
                         return
                     }
                 } catch {
+                    bringBack(window)
                     tell(error.localizedDescription)
                     return
                 }
@@ -103,13 +109,19 @@ enum SignIns {
                 Task {
                     do {
                         _ = try await copySession(of: site, from: browser)
+                        bringBack(window)
                         retry()
                     } catch {
+                        bringBack(window)
                         tell(error.localizedDescription)
                     }
                 }
             }
         }
+    }
+
+    private static func bringBack(_ window: NSWindow?) {
+        if let window { KanifWindows.shared.show(window) }
     }
 
     /// The page in the browser; `back` once Kanif is in front again.

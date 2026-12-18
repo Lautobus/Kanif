@@ -306,7 +306,9 @@ struct SignInLine<Job: SignInHelped>: View {
                     Button("Sign In with \(browser.name)…") {
                         let first = !job.browserTried
                         job.browserTried = true
-                        SignIns.signIn(with: browser, link: link, firstTry: first) { DownloadMedia.shared.queue.retry(job) }
+                        SignIns.signIn(with: browser, link: link, firstTry: first, from: DownloadMedia.shared.window) {
+                            DownloadMedia.shared.queue.retry(job)
+                        }
                     }
                     .buttonStyle(KanifButtonStyle())
                     .help("Uses your \(browser.name) session on \(site): its cookies for that site only.")
