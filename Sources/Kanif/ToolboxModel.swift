@@ -82,10 +82,6 @@ final class ToolboxModel: ObservableObject {
     @Published var showClicks: Bool {
         didSet { UserDefaults.standard.set(showClicks, forKey: Keys.showClicks) }
     }
-    /// Files dropped on the menu bar icon go to their tool (see MenuBarDrop). Off by default.
-    @Published var menuBarDrop: Bool {
-        didSet { UserDefaults.standard.set(menuBarDrop, forKey: Keys.menuBarDrop) }
-    }
     /// What happens once an area, a window or the screen is chosen, each on its own.
     @Published private(set) var afterSelecting: [CaptureTarget: AfterSelecting]
     /// The tools switched off in Settings › Tools, by id: not in the panel, and dropped files don't go to them.
@@ -144,7 +140,6 @@ final class ToolboxModel: ObservableObject {
 
     private enum Keys {
         static let showClicks = "showClicks"
-        static let menuBarDrop = "menuBarDrop"
         static let disabledTools = "disabledTools"
         static let toolOrder = "toolOrder"
         static let customOrder = "customToolOrder"
@@ -156,7 +151,6 @@ final class ToolboxModel: ObservableObject {
     init() {
         let defaults = UserDefaults.standard
         showClicks = defaults.bool(forKey: Keys.showClicks)
-        menuBarDrop = defaults.bool(forKey: Keys.menuBarDrop)
         afterSelecting = Dictionary(uniqueKeysWithValues: CaptureTarget.allCases.map { target in
             (target, defaults.string(forKey: Keys.after(target)).flatMap(AfterSelecting.init(rawValue:)) ?? .ask)
         })

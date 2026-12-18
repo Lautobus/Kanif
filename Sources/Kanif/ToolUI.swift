@@ -47,26 +47,11 @@ struct RemoteThumbnail: View {
 /// "3 videos", "1 image".
 func counted(_ count: Int, _ noun: String) -> String { "\(count) \(noun)\(count == 1 ? "" : "s")" }
 
-/// Where a tool saves its results: next to the original (empty setting) or a chosen folder.
+/// Where Convert Media saves its results: next to the original (empty setting) or a chosen folder.
 enum OutputFolder {
     static func current(_ key: String) -> URL? {
         let path = UserDefaults.standard.string(forKey: key) ?? ""
         return path.isEmpty ? nil : URL(fileURLWithPath: path, isDirectory: true)
-    }
-
-    /// "Name (converted).ext", numbered if taken, in `folder` or next to the source. Anything already
-    /// there counts as taken, a symbolic link included, even one pointing nowhere: writing through
-    /// it would create a file somewhere else.
-    static func url(for source: URL, fileExtension: String, in folder: URL?) -> URL {
-        let directory = folder ?? source.deletingLastPathComponent()
-        let name = source.deletingPathExtension().lastPathComponent
-        var candidate = directory.appendingPathComponent("\(name) (converted).\(fileExtension)")
-        var number = 2
-        while (try? FileManager.default.attributesOfItem(atPath: candidate.path)) != nil {
-            candidate = directory.appendingPathComponent("\(name) (converted \(number)).\(fileExtension)")
-            number += 1
-        }
-        return candidate
     }
 }
 
@@ -134,108 +119,7 @@ struct ToolSettingsCommands: Commands {
     }
 }
 
-/// Where the files of a converter come in and what they become, above its list.
-struct FileToolHead<Format: Hashable, Size: Hashable>: View {
-    let add: () -> Void
-    @Binding var format: Format
-    let formats: [Format]
-    let formatTitle: (Format) -> String
-    @Binding var size: Size
-    let sizes: [Size]
-    let sizeTitle: (Size) -> String
-    let help: String
-
-    var body: some View {
-        HStack {
-            Button("Add files…", action: add).buttonStyle(KanifButtonStyle(prominent: false))
-            Spacer(minLength: KanifUI.Space.s)
-            MenuValue(label: "Output", text: "\(formatTitle(format))  ·  \(sizeTitle(size))", help: help) {
-                [.header("Format")] + MenuLine.choices(formats, $format, title: formatTitle)
-                    + [.divider, .header("Size")] + MenuLine.choices(sizes, $size, title: sizeTitle)
-            }
-            .fixedSize()
-        }
-    }
-}
-
-/// Body of a file tool: the empty state, or the list of jobs, and the folder line. The whole
-/// window takes dropped files; Add files… and ⌘O choose them.
-struct FileToolBody<Item: Identifiable, Row: View>: View {
-    let items: [Item]
-    let noun: String
-    let types: [UTType]
-    let canClear: Bool
-    let folderKey: String
-    @Binding var importing: Bool
-    let add: ([URL]) -> Void
-    let clear: () -> Void
-    @ViewBuilder let row: (Item) -> Row
-    @State private var targeted = false
-    @AppStorage private var folderPath: String
-
-    init(items: [Item], noun: String, types: [UTType], canClear: Bool, folderKey: String, importing: Binding<Bool>,
-         add: @escaping ([URL]) -> Void, clear: @escaping () -> Void, @ViewBuilder row: @escaping (Item) -> Row) {
-        self.items = items
-        self.noun = noun
-        self.types = types
-        self.canClear = canClear
-        self.folderKey = folderKey
-        _importing = importing
-        self.add = add
-        self.clear = clear
-        self.row = row
-        _folderPath = AppStorage(wrappedValue: "", folderKey)
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if items.isEmpty {
-                DropZone(symbol: "square.and.arrow.down", title: "Drop \(noun)s here", targeted: targeted) { EmptyView() }
-                    .padding(.horizontal, KanifUI.Space.margin)
-                    .padding(.bottom, KanifUI.Space.m)
-            } else {
-                CappedScroll(maxHeight: 399) { JobList(items: items, row: row) }
-                    .padding(.bottom, KanifUI.Space.xs)
-            }
-            FolderLine(text: folderPath.isEmpty ? "Next to the original" : FileManager.default.displayName(atPath: folderPath),
-                       folder: folderPath.isEmpty ? nil : URL(fileURLWithPath: folderPath, isDirectory: true),
-                       clearTitle: canClear ? "Clear finished" : nil, clear: clear)
-        }
-        .overlay {
-            if !items.isEmpty {
-                let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-                shape.strokeBorder(KanifUI.blueColor, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                    .background(shape.fill(KanifUI.blueColor.opacity(0.08)))
-                    .padding(KanifUI.Space.s)
-                    .opacity(targeted ? 1 : 0)
-                    .allowsHitTesting(false)
-                    .animation(KanifUI.moderate, value: targeted)
-            }
-        }
-        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-            for provider in providers {
-                _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
-                    guard let url = (object as? NSURL) as URL?, url.isFileURL else { return }
-                    DispatchQueue.main.async { add([url]) }
-                }
-            }
-            return !providers.isEmpty
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: types, allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { add(urls) }
-        }
-        .background {
-            Button("Add Files…") { importing = true }
-                .keyboardShortcut("o")
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-/// Settings of a converter, in its window: where the results go, then the same format and size as
-/// above its list.
+/// Settings of Convert Media, in its window: where the results go.
 struct OutputSettings<Choices: View>: View {
     @ViewBuilder let choices: Choices
     @AppStorage private var folderPath: String

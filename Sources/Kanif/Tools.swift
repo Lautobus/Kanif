@@ -53,6 +53,21 @@ struct ToolValue {
                       }
                   })
     }
+
+    /// The tab a Media tool opens on (MediaTab), shared with the tool itself. Choosing one opens the
+    /// tool on it at once.
+    static func mediaTab(of tool: MediaTool) -> ToolValue {
+        ToolValue(label: "\(tool.name), opens on", text: { _, _ in MediaTab.current(tool).title },
+                  help: { _ in "Opens on its \(MediaTab.current(tool).title) tab. Click to open another." },
+                  lines: { m, row in
+                      MediaKind.allCases.map { kind in
+                          .choice(kind.title, chosen: MediaTab.current(tool) == kind) {
+                              MediaTab.set(kind, for: tool)
+                              m.run(row)
+                          }
+                      }
+                  })
+    }
 }
 
 /// Every tool in the panel. To add a tool, add an entry here; its code goes in Capture.swift,
@@ -89,23 +104,21 @@ enum ToolCatalog {
              run: { m in await Capture.readCode(m) }),
 
         // MARK: Media
-        Tool(id: "download-video", name: "Download Video", shortName: "Download Video", symbol: .system("square.and.arrow.down"), group: .media,
-             help: "Downloads the video of a web page from its link (copied, pasted or dropped).",
+        Tool(id: MediaTool.download.rawValue, name: "Download Media…", shortName: "Download Media", symbol: .system("square.and.arrow.down"),
+             group: .media,
+             help: "Downloads a video, its sound alone, or the images of a post, from its link (copied, pasted or dropped). The value opens it on another tab.",
+             value: .mediaTab(of: .download),
              run: { m in
                  m.closePanel()
-                 ToolApps.launch("download-video", from: m)
+                 ToolApps.launch(MediaTool.download.rawValue, from: m)
              }),
-        Tool(id: "convert-video", name: "Convert Video", shortName: "Convert Video", symbol: .system("film"), group: .media,
-             help: "Converts videos to MP4 or ProRes, keeping or reducing their size.",
+        Tool(id: MediaTool.convert.rawValue, name: "Convert Media…", shortName: "Convert Media", symbol: .system("arrow.left.arrow.right"),
+             group: .media,
+             help: "Converts videos, sounds and images: to MP4, ProRes or GIF, to MP3, M4A or WAV, to JPEG, PNG or HEIC, smaller if you wish. The value opens it on another tab.",
+             value: .mediaTab(of: .convert),
              run: { m in
                  m.closePanel()
-                 ToolApps.launch("convert-video", from: m)
-             }),
-        Tool(id: "convert-image", name: "Convert Image", shortName: "Convert Image", symbol: .system("photo"), group: .media,
-             help: "Converts images to JPEG, PNG, HEIC or TIFF, keeping or reducing their size.",
-             run: { m in
-                 m.closePanel()
-                 ToolApps.launch("convert-image", from: m)
+                 ToolApps.launch(MediaTool.convert.rawValue, from: m)
              }),
         Tool(id: "qr-create", name: "Create QR Code", shortName: "Create QR Code", symbol: .system("qrcode"), group: .media,
              help: "Makes the QR code of a link or a text, to copy or save as a picture.",

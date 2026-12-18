@@ -142,7 +142,7 @@ struct ToolIcon: View {
 }
 
 /// App icon of a tool app (Dock, Finder): its tile, drawn at 1024 px with macOS's usual margin.
-/// `Kanif --render-icon download-video icon.png`, used by build.sh.
+/// `Kanif --render-icon download-media icon.png`, used by build.sh.
 enum AppIconRenderer {
     @MainActor static func render(toolID: String, to path: String) {
         guard let tile = ToolTiles.all[toolID] else { return }
@@ -176,6 +176,8 @@ enum ToolTiles {
         "download-video": (IconSpec(pictogram: .video, badge: .download), .turquoise),
         "convert-video": (IconSpec(pictogram: .video, badge: .convert), .turquoise),
         "convert-image": (IconSpec(pictogram: .photo, badge: .convert), .turquoise),
+        "download-media": (IconSpec(pictogram: .video, badge: .download), .turquoise),
+        "convert-media": (IconSpec(pictogram: .video, badge: .convert), .turquoise),
         "awake": (IconSpec(pictogram: .cup), .green),
         "hidden": (IconSpec(pictogram: .eye), .green),
         "sleep": (IconSpec(pictogram: .moon), .green),

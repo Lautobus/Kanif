@@ -1,6 +1,6 @@
 import Foundation
 
-// Download Video, per video: what a video offers (qualities, audio languages, subtitles), what goes
+// Download Media, per video: what a video offers (qualities, audio languages, subtitles), what goes
 // into its file, and the commands that get it there. Foundation only: no window, so the whole
 // pipeline can be checked from the command line on real videos.
 
@@ -422,12 +422,12 @@ enum YtDlp {
             + ["-o", output, "--", link]
     }
 
-    /// Audio only, as M4A (the "Audio Only" setting). The preferred language as the settings give
-    /// it ("en" finds "en-US").
-    static func audioOnly(_ link: String, language: String?, ffmpegFolder: String, output: String) -> [String] {
-        let wanted = language.map { "ba[language^=\($0)]/" } ?? ""
-        return downloading(ffmpegFolder: ffmpegFolder) + ["-f", "\(wanted)ba/b", "-x", "--audio-format", "m4a",
-                                                          "-o", output, "--", link]
+    /// The sound alone, as the site gives it (`selector`: one track; else its best sound), for
+    /// MediaEncoding to make into the Sound tab's format. Failing a sound alone, the whole video:
+    /// its sound is taken from it.
+    static func soundAlone(_ link: String, selector: String?, ffmpegFolder: String, output: String) -> [String] {
+        let wanted = selector.map { "\($0)/" } ?? ""
+        return downloading(ffmpegFolder: ffmpegFolder) + ["-f", "\(wanted)ba/b", "-o", output, "--", link]
     }
 
     /// Subtitle files from a description rewritten by `subtitleInfo`: "s.<key>.vtt" in `folder`,

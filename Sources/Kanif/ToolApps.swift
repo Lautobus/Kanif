@@ -7,9 +7,8 @@ import SwiftUI
 enum ToolApps {
     /// Tool id → app name (also the bundle's file name). build.sh creates one bundle per entry.
     static let names = [
-        "download-video": "Download Video",
-        "convert-video": "Convert Video",
-        "convert-image": "Convert Image",
+        MediaTool.download.rawValue: MediaTool.download.name,
+        MediaTool.convert.rawValue: MediaTool.convert.name,
     ]
 
     @MainActor static func launch(_ id: String, from model: ToolboxModel) {
@@ -140,63 +139,3 @@ final class ToolAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.hide(nil)
     }
 }
-
-struct DownloaderApp: App {
-    @NSApplicationDelegateAdaptor(ToolAppDelegate.self) private var delegate
-
-    init() {
-        _ = DownloadPreferences.current() // registers the default choices, once
-        DemoLists.fillIfAsked("download-video")
-        ToolAppDelegate.hasRunningWork = { VideoDownloader.shared.hasRunningJobs }
-        ToolAppDelegate.stopAllWork = { VideoDownloader.shared.cancelAll() }
-        ToolAppDelegate.openFiles = { _ = VideoDownloader.shared.add(VideoDownloader.links(inFiles: $0)) }
-        // Developer aid: `--download <links>` adds links at launch.
-        let arguments = DeveloperAids.arguments
-        if let index = arguments.firstIndex(of: "--download"), index + 1 < arguments.count {
-            let text = arguments[(index + 1)...].joined(separator: " ")
-            DispatchQueue.main.async { MainActor.assumeIsolated { _ = VideoDownloader.shared.add(VideoDownloader.links(in: text)) } }
-        }
-        // Developer aid: `--change '<choice as JSON>'` changes the first video of the list (kept from
-        // an earlier launch), as its menus would: `{"height":720,"audios":["en"],"subtitles":["fr"]}`.
-        if let index = arguments.firstIndex(of: "--change"), index + 1 < arguments.count,
-           let choice = try? JSONDecoder().decode(VideoChoice.self, from: Data(arguments[index + 1].utf8)) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                MainActor.assumeIsolated {
-                    guard let job = VideoDownloader.shared.jobs.first else { return }
-                    VideoDownloader.shared.change(job, to: choice)
-                }
-            }
-        }
-    }
-
-    var body: some Scene {
-        Window("Download Video", id: "main") {
-            DownloaderWindow().fitsWindow()
-        }
-        .windowResizability(.contentSize)
-        .windowToolbarStyle(.unifiedCompact)
-        .commands { ToolSettingsCommands() }
-    }
-}
-
-struct ConverterApp: App {
-    @NSApplicationDelegateAdaptor(ToolAppDelegate.self) private var delegate
-
-    init() {
-        ToolAppDelegate.hasRunningWork = { VideoConverter.shared.hasRunningJobs }
-        ToolAppDelegate.stopAllWork = { VideoConverter.shared.cancelAll() }
-        ToolAppDelegate.openFiles = { VideoConverter.shared.add($0) }
-        DemoLists.fillIfAsked("convert-video")
-    }
-
-    var body: some Scene {
-        Window("Convert Video", id: "main") {
-            ConverterWindow().fitsWindow()
-        }
-        .windowResizability(.contentSize)
-        .windowToolbarStyle(.unifiedCompact)
-        .commands { ToolSettingsCommands() }
-    }
-}
-
-

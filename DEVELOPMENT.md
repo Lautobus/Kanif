@@ -34,7 +34,7 @@ xcrun notarytool store-credentials kanif-notary --apple-id <Apple ID> --team-id 
 
 The Team ID is the 10 characters in parentheses in the certificate's name (`security find-identity -v -p codesigning`). Then `./scripts/make-dmg.sh` notarizes on its own: a few minutes per submission, the app first, then the .dmg. `NOTARIZE=0` skips it.
 
-Notarization requires the hardened runtime on every executable. yt-dlp, a packaged Python that loads the libraries it unpacks at run time, needs one exception to it: `Resources/yt-dlp.entitlements`.
+Notarization requires the hardened runtime on every executable. yt-dlp and gallery-dl, packaged Pythons that load the libraries they unpack at run time, need one exception to it each: `Resources/yt-dlp.entitlements`, `Resources/gallery-dl.entitlements`.
 
 ## Updates and releases
 
@@ -152,9 +152,10 @@ See **[DESIGN.md](DESIGN.md)**: the shared base of the panel and the windows (co
 Kanif depends on nothing installed on the Mac. It carries in `Contents/MacOS`:
 
 - **yt-dlp** (video downloads): the official build from github.com/yt-dlp, SHA-256 checked. Kanif runs it from `~/Library/Application Support/Kanif`, so it can be updated from the settings without touching the app.
-- **ffmpeg / ffprobe** (muxing and conversion): compiled from the official source at ffmpeg.org, with Apple's frameworks only (VideoToolbox hardware encoders).
+- **gallery-dl** (the images of a post or a board: Instagram, Pinterest, X, Reddit, Flickr…): the project's own standalone macOS build, from github.com/gdl-org/builds (its stable releases have executables for Windows and Linux only). The build is pinned, with its SHA-256: the one made from the commit tagged v1.32.22. Kanif runs it from the app, so it changes only with Kanif. It could update itself (`-U`), but that would rewrite the signed app: Kanif never asks it to. Its safety arguments and environment: `BundledTools.galleryDlSafety` and `galleryDlEnvironment`.
+- **ffmpeg / ffprobe** (muxing and conversion): compiled from the official source at ffmpeg.org, with Apple's frameworks only (VideoToolbox hardware encoders). LAME, the MP3 encoder, is compiled into it: official source from lame.sourceforge.io, SHA-256 checked.
 
-`./scripts/fetch-tools.sh` prepares them in `vendor/bin` (called by `build.sh`; does nothing if they are already there). To renew them: `FORCE=1 ./scripts/fetch-tools.sh`, optionally with `YTDLP_TAG=…` or `FFMPEG_VERSION=…`. Their licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+`./scripts/fetch-tools.sh` prepares them in `vendor/bin` (called by `build.sh`; does nothing if they are already there). To renew them all: `FORCE=1 ./scripts/fetch-tools.sh`; only some: `FORCE="ffmpeg gallery-dl" ./scripts/fetch-tools.sh`. Versions: `YTDLP_TAG=…`, `FFMPEG_VERSION=…`, and with their SHA-256, `LAME_VERSION=… LAME_SHA256=…` and `GALLERYDL_TAG=… GALLERYDL_SHA256=…` (a gallery-dl build's SHA-256 is on its release page). Their licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Adding a tool
 

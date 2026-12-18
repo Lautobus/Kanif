@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 import WebKit
 
-/// Download Video's own sign-ins: a video that needs an account opens its page in a small window
+/// Download Media's own sign-ins: a video that needs an account opens its page in a small window
 /// (Safari's engine), the person signs in there, and the downloads of that site use the session.
-/// The sessions live in Download Video's own web storage, never Chrome's or Safari's; yt-dlp only
+/// The sessions live in Download Media's own web storage, never Chrome's or Safari's; yt-dlp only
 /// gets the cookies of the video's site, in a file written for one call and removed after it.
 @MainActor
 enum SignIns {
-    /// Download Video's web storage, apart from any browser's and from Kanif's other windows.
+    /// Download Media's web storage, apart from any browser's and from Kanif's other windows.
     static let store = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "5D3B7A52-0C55-4A1E-9F0B-6C1D2E8A4B71")!)
 
     /// The same browser for the window and for yt-dlp: some sites tie a session to it.
@@ -67,7 +67,7 @@ enum SignIns {
 
     /// yt-dlp's words when a video needs an account.
     nonisolated static func helps(_ message: String) -> Bool {
-        message == DownloadPipeline.signInMessage || message == DownloadPipeline.privateMessage
+        message.contains("requires being signed in") || message == DownloadPipeline.privateMessage
     }
 
     // MARK: Window
@@ -153,7 +153,7 @@ private struct SignInWebView: NSViewRepresentable {
     }
 }
 
-/// The sites Download Video is signed in to, in its settings.
+/// The sites Download Media is signed in to, in its settings.
 struct SignInsSettings: View {
     @State private var sites: [String] = []
     @Environment(\.pageOnScreen) private var onScreen

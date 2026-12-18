@@ -1,0 +1,279 @@
+import AppKit
+import Foundation
+
+/// A link of Download's Image tab: the images of a post, a board or a thread (Instagram, Pinterest,
+/// X, Reddit, Flickr, Behance…), with the bundled gallery-dl, into a folder of their own. Only the
+/// images: the videos of a post are left out, and its row says how many. As JPEG if asked, by the
+/// same engine as Convert's (MediaEncoding).
+@MainActor
+final class GalleryJob: MediaJob, SignInHelped {
+    private let address: String
+    /// What the link holds, once looked at: its images (their addresses) and the videos left out.
+    private var images: [URL] = []
+    private var videosLeft = 0
+    @Published var signInHelps = false
+
+    init(link: String, result: MediaResult) {
+        address = link
+        super.init(tab: .image, title: URL(string: link)?.host ?? link, result: result)
+        detail = "Looking for images…"
+    }
+
+    override var link: String? { address }
+    override var needsPreparing: Bool { images.isEmpty }
+
+    override var doneText: String {
+        let found = counted(images.count, "image")
+        return videosLeft > 0 ? found + " · " + counted(videosLeft, "video") + " left out" : found
+    }
+
+    override func failed(_ message: String) {
+        state = .failed(message)
+        signInHelps = SignIns.helps(message)
+    }
+
+    // MARK: Looking at the link
+
+    override func prepare() async {
+        detail = "Looking for images…"
+        signInHelps = false
+        do {
+            let found = try await GalleryDl.describe(address)
+            guard state == .preparing else { return }
+            images = found.images
+            videosLeft = found.videos
+            if !found.title.isEmpty { title = found.title }
+            if let first = found.images.first { picture = .web(first) }
+            guard !images.isEmpty else {
+                failed(found.videos > 0 ? "No images here, only videos: paste it in Video." : "No images found at this address.")
+                refused = found.videos > 0
+                return
+            }
+            detail = counted(images.count, "image")
+        } catch is CancellationError {
+            return
+        } catch {
+            guard state == .preparing else { return }
+            failed(error.localizedDescription)
+        }
+    }
+
+    // MARK: Downloading
+
+    /// Into "Title" in the download folder (numbered if taken), then as JPEG if asked.
+    override func work() async throws -> URL {
+        signInHelps = false
+        detail = "Downloading"
+        let preferences = DownloadPreferences.current()
+        try FileManager.default.createDirectory(at: preferences.folder, withIntermediateDirectories: true)
+        let folder = Self.freeFolder(DownloadJob.fileName(title), in: preferences.folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let total = images.count
+        let files = try await GalleryDl.download(address, into: folder) { [weak self] done in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.progress = total > 0 ? min(Double(done) / Double(total), 1) : nil
+                    self?.detail = "Downloading \(done) of \(total)"
+                }
+            }
+        }
+        guard !files.isEmpty else {
+            try? FileManager.default.removeItem(at: folder)
+            throw MediaFailure("No images could be downloaded.")
+        }
+        if case .images(let format?) = result { try await convert(files, to: format) }
+        if let first = Self.pictures(in: folder).first { picture = .file(first) }
+        return folder
+    }
+
+    /// After a change on its row: to JPEG, the images already there are converted; back to the
+    /// original format, they are downloaded again.
+    override func remake() async throws -> URL {
+        if case .images(let format?) = result, let folder = file {
+            detail = "Converting"
+            try await convert(Self.pictures(in: folder), to: format)
+            return folder
+        }
+        return try await work()
+    }
+
+    /// Each image not yet in `format`, converted in place (the original goes).
+    private func convert(_ files: [URL], to format: ImageFormat) async throws {
+        let others = files.filter { $0.pathExtension.lowercased() != format.fileExtension && !(format == .jpeg && $0.pathExtension.lowercased() == "jpeg") }
+        for (index, file) in others.enumerated() {
+            try Task.checkCancellation()
+            detail = "Converting \(index + 1) of \(others.count)"
+            progress = Double(index) / Double(max(others.count, 1))
+            let output = MediaEncoding.freeName(file.deletingPathExtension().lastPathComponent, format.fileExtension,
+                                                in: file.deletingLastPathComponent())
+            try await MediaEncoding.make(.images(format), from: file, to: output) { _ in }
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    private static func pictures(in folder: URL) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { MediaKind.of($0) == .image }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    /// A folder name free in `parent`, numbered if taken.
+    private static func freeFolder(_ name: String, in parent: URL) -> URL {
+        var candidate = parent.appendingPathComponent(name, isDirectory: true)
+        var number = 2
+        while (try? FileManager.default.attributesOfItem(atPath: candidate.path)) != nil {
+            candidate = parent.appendingPathComponent("\(name) \(number)", isDirectory: true)
+            number += 1
+        }
+        return candidate
+    }
+
+    // MARK: Kept between launches
+
+    private struct Entry: Codable {
+        var kind = "gallery"
+        var id: UUID
+        var title: String
+        var link: String
+        var result: MediaResult
+        var folder: SavedFile
+        var images: Int
+        var videosLeft: Int
+    }
+
+    override var entry: Data? {
+        guard let file else { return nil }
+        return try? JSONEncoder().encode(Entry(id: id, title: title, link: address, result: result, folder: SavedFile(file),
+                                               images: images.count, videosLeft: videosLeft))
+    }
+
+    /// A kept download of images; nil once its folder has gone.
+    convenience init?(entry data: Data) {
+        guard let entry = try? JSONDecoder().decode(Entry.self, from: data), entry.kind == "gallery",
+              let folder = entry.folder.current else { return nil }
+        self.init(link: entry.link, result: entry.result, id: entry.id)
+        title = entry.title
+        // What it holds, counted again: some may have been thrown away since.
+        images = Self.pictures(in: folder)
+        videosLeft = entry.videosLeft
+        if let first = images.first { picture = .file(first) }
+        state = .done(folder)
+        detail = ""
+    }
+
+    private init(link: String, result: MediaResult, id: UUID) {
+        address = link
+        super.init(id: id, tab: .image, title: link, result: result)
+    }
+}
+
+/// gallery-dl, as Download's Image tab runs it: never reading a configuration file of the Mac
+/// (BundledTools.galleryDlSafety), the link always after `--`, the cookies of the link's site from
+/// Download's own sign-ins, in a file written for one call and removed after it.
+enum GalleryDl {
+    struct Found {
+        var title = ""
+        var images: [URL] = []
+        var videos = 0
+    }
+
+    private static let videoExtensions: Set<String> = ["mp4", "webm", "mov", "m4v", "mkv", "avi", "m3u8"]
+    /// Only images reach the disk (gallery-dl's own filter, on each file's extension).
+    private static let imagesOnly = "extension not in (" + videoExtensions.sorted().map { "'\($0)'" }.joined(separator: ", ") + ")"
+
+    private static func run<T>(_ link: String, _ arguments: [String], _ work: (_ executable: URL, _ arguments: [String]) async throws -> T) async throws -> T {
+        let executable = try BundledTools.galleryDl()
+        let cookies = await SignIns.cookiesFile(for: link)
+        defer { if let cookies { try? FileManager.default.removeItem(at: cookies) } }
+        let signIn = cookies.map { ["--cookies", $0.path] } ?? []
+        return try await work(executable, BundledTools.galleryDlSafety + signIn + arguments + ["--", link])
+    }
+
+    /// What a link holds: gallery-dl's description of every file, without downloading any.
+    static func describe(_ link: String) async throws -> Found {
+        try await run(link, ["--dump-json"]) { executable, arguments in
+            let result = await Shell.runCapturing(executable.path, arguments, environment: BundledTools.galleryDlEnvironment)
+            try Task.checkCancellation()
+            guard result.status == 0 || !result.output.isEmpty,
+                  let messages = (try? JSONSerialization.jsonObject(with: Data(result.output.utf8))) as? [Any] else {
+                throw MediaFailure(explain(result.error))
+            }
+            var found = Found()
+            for case let message as [Any] in messages {
+                guard let type = message.first as? Int else { continue }
+                // [2, directory]: what the files have in common; [3, url, file]: one file.
+                if type == 2, let directory = message.last as? [String: Any], found.title.isEmpty {
+                    found.title = title(of: directory, link: link)
+                }
+                if type == 3, message.count >= 3, let address = message[1] as? String, let file = message[2] as? [String: Any] {
+                    let ext = (file["extension"] as? String ?? URL(string: address)?.pathExtension ?? "").lowercased()
+                    if videoExtensions.contains(ext) {
+                        found.videos += 1
+                    } else if let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                        found.images.append(url)
+                    }
+                    if found.title.isEmpty { found.title = title(of: file, link: link) }
+                }
+            }
+            return found
+        }
+    }
+
+    /// Downloads the images into `folder`; `done` gets how many are there so far. Returns them.
+    static func download(_ link: String, into folder: URL, done: @escaping @Sendable (Int) -> Void) async throws -> [URL] {
+        try await run(link, ["--directory", folder.path, "--filter", imagesOnly, "--no-part"]) { executable, arguments in
+            final class Seen: @unchecked Sendable { let lock = NSLock(); var files: [URL] = []; var error: String? }
+            let seen = Seen()
+            let status = await Shell.stream(executable.path, arguments, environment: BundledTools.galleryDlEnvironment) { line, isError in
+                if isError {
+                    if line.contains("[error]") || line.localizedCaseInsensitiveContains("error") { seen.lock.withLock { seen.error = line } }
+                    return
+                }
+                // Each file written, by its path; one already there starts with "# ".
+                let path = line.hasPrefix("# ") ? String(line.dropFirst(2)) : line
+                guard path.hasPrefix(folder.path) else { return }
+                let count = seen.lock.withLock { () -> Int in
+                    seen.files.append(URL(fileURLWithPath: path))
+                    return seen.files.count
+                }
+                done(count)
+            }
+            try Task.checkCancellation()
+            let (files, error) = seen.lock.withLock { (seen.files, seen.error) }
+            if status != 0 && files.isEmpty { throw MediaFailure(explain(error)) }
+            return files.filter { FileManager.default.fileExists(atPath: $0.path) }
+        }
+    }
+
+    /// A name for the images of a link: the post's or board's title, else whose they are.
+    private static func title(of metadata: [String: Any], link: String) -> String {
+        for key in ["title", "board", "album", "gallery", "post"] {
+            if let value = metadata[key] as? String, !value.isEmpty { return String(value.prefix(80)) }
+            let inner = metadata[key] as? [String: Any]
+            if let value = (inner?["title"] ?? inner?["name"]) as? String, !value.isEmpty { return String(value.prefix(80)) }
+        }
+        let owner = ["username", "author", "user", "owner"].lazy.compactMap { key -> String? in
+            if let name = metadata[key] as? String { return name }
+            return ((metadata[key] as? [String: Any])?["name"] ?? (metadata[key] as? [String: Any])?["username"]) as? String
+        }.first
+        let site = metadata["category"] as? String ?? URL(string: link)?.host ?? ""
+        if let owner, !owner.isEmpty { return "\(owner.hasPrefix("@") ? owner : "@" + owner) · \(site.capitalized)" }
+        // "Imgur · jZCvTX2": the site and the post's own code, from the link.
+        let code = URL(string: link)?.pathComponents.last { $0 != "/" && !$0.isEmpty } ?? ""
+        let name = site.replacingOccurrences(of: "www.", with: "").split(separator: ".").first.map(String.init)?.capitalized ?? site
+        return code.isEmpty ? name : "\(name) · \(code)"
+    }
+
+    /// gallery-dl's error, as a sentence for the row.
+    static func explain(_ error: String?) -> String {
+        guard let error, !error.isEmpty else { return "No images found at this address." }
+        if error.localizedCaseInsensitiveContains("unsupported url") || error.localizedCaseInsensitiveContains("no suitable extractor") {
+            return "No images found at this address."
+        }
+        if ["login", "log in", "sign in", "authorization", "authenticat", "cookies"].contains(where: error.localizedCaseInsensitiveContains) {
+            return DownloadPipeline.signInMessage.replacingOccurrences(of: "video", with: "post")
+        }
+        let message = error.split(separator: "\n").last.map(String.init) ?? error
+        return message.replacingOccurrences(of: #"^\[[^\]]+\]\[[^\]]+\]\s*"#, with: "", options: .regularExpression)
+    }
+}

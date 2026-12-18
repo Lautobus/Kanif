@@ -1,6 +1,6 @@
 import Foundation
 
-// Download Video's steps: describe a link, download a video as chosen, change its file later.
+// Download Media's steps: describe a link, download a video as chosen, change its file later.
 // Foundation only (see DownloadOffer.swift): the window calls these, and so can a check from the
 // command line on real videos.
 
@@ -380,61 +380,4 @@ enum DownloadPipeline {
         let message = error.replacingOccurrences(of: #"^(ERROR:\s*)?\[[^\]]+\]\s*[^:]*:\s*"#, with: "", options: .regularExpression)
         return message.isEmpty ? "The download failed." : message
     }
-}
-
-// MARK: - History
-
-/// Download Video's list, kept between launches until "Clear finished": each video's file, what it
-/// holds, and its own folder (subtitles kept) in Application Support.
-struct DownloadHistory {
-    struct Entry: Codable {
-        var id: UUID
-        var title: String
-        var thumbnail: String?
-        var link: String
-        var file: URL
-        /// Finds the file again after a move (same disk).
-        var bookmark: Data?
-        /// Nil for audio-only downloads: nothing to change.
-        var video: DownloadedVideo?
-    }
-
-    let folder: URL
-
-    static var standard: DownloadHistory {
-        DownloadHistory(folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Kanif/Download Video", isDirectory: true))
-    }
-
-    private var list: URL { folder.appendingPathComponent("history.json") }
-
-    func videoFolder(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString, isDirectory: true) }
-
-    func load() -> [Entry] {
-        guard let data = try? Data(contentsOf: list), var entries = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
-        for index in entries.indices {
-            guard let bookmark = entries[index].bookmark else { continue }
-            var stale = false
-            if let moved = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale), moved != entries[index].file {
-                entries[index].file = moved
-                entries[index].video?.file = moved
-            }
-        }
-        return entries
-    }
-
-    func save(_ entries: [Entry]) {
-        var entries = entries
-        for index in entries.indices {
-            entries[index].bookmark = try? entries[index].file.bookmarkData()
-        }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(entries) { try? data.write(to: list, options: .atomic) }
-    }
-
-    /// A video's own folder, when it leaves the list (its file stays where it is).
-    func forget(_ id: UUID) { try? FileManager.default.removeItem(at: videoFolder(id)) }
-
-    /// Everything, when the list isn't kept between launches.
-    func clear() { try? FileManager.default.removeItem(at: folder) }
 }

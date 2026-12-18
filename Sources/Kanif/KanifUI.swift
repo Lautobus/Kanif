@@ -11,8 +11,8 @@ enum KanifUI {
         /// Room for the longest capture and its result, « Capture Window… » and « Record ».
         static let panel: CGFloat = 274
         static let settings: CGFloat = 420
-        static let download: CGFloat = 416
-        static let convert: CGFloat = 402
+        /// Convert Media and Download Media: one window, one width.
+        static let media: CGFloat = 416
         static let color: CGFloat = 480
         static let code: CGFloat = 370
         static let dock: CGFloat = 402

@@ -4,11 +4,14 @@ import Foundation
 /// pipeline that uses it can be checked outside the app.
 enum Shell {
     /// Runs a command and returns what it printed and its error output, separately.
-    static func runCapturing(_ path: String, _ arguments: [String]) async -> (status: Int32, output: String, error: String) {
+    /// `environment`: variables added to the inherited ones.
+    static func runCapturing(_ path: String, _ arguments: [String],
+                             environment: [String: String] = [:]) async -> (status: Int32, output: String, error: String) {
         await withCheckedContinuation { continuation in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: path)
             process.arguments = arguments
+            if !environment.isEmpty { process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 } }
             let output = Pipe(), error = Pipe()
             process.standardOutput = output
             process.standardError = error
@@ -59,11 +62,12 @@ enum Shell {
     /// Runs a command and hands over each line it prints (output and errors) as it comes, on a
     /// background thread. Cancelling the task interrupts the command, as Ctrl-C would. Returns its
     /// exit status, once every line has been handed over.
-    static func stream(_ path: String, _ arguments: [String],
+    static func stream(_ path: String, _ arguments: [String], environment: [String: String] = [:],
                        onLine: @escaping @Sendable (_ line: String, _ isError: Bool) -> Void) async -> Int32 {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
+        if !environment.isEmpty { process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 } }
         process.standardInput = FileHandle.nullDevice
         let output = Pipe(), errors = Pipe()
         process.standardOutput = output

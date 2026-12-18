@@ -90,62 +90,32 @@ enum BundledTools {
             return error.localizedDescription
         }
     }
-}
 
-/// Runs a tool and hands each line it prints (stdout and stderr) to the main actor.
-final class LineProcess {
-    let process = Process()
-    private var buffers: [ObjectIdentifier: Data] = [:]
-    private let lock = NSLock()
+    // MARK: gallery-dl
 
-    init(_ executable: URL, _ arguments: [String],
-         onLine: @escaping @MainActor (String, _ isError: Bool) -> Void,
-         onExit: @escaping @MainActor (Int32) -> Void) {
-        process.executableURL = executable
-        process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
-        let out = Pipe(), err = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        watch(out.fileHandleForReading, isError: false, onLine: onLine)
-        watch(err.fileHandleForReading, isError: true, onLine: onLine)
-        process.terminationHandler = { finished in
-            let status = finished.terminationStatus
-            // Let the last lines arrive first.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                MainActor.assumeIsolated { onExit(status) }
-            }
-        }
-    }
+    /// Before any other gallery-dl argument. `--config-ignore`: none of its configuration files
+    /// (/etc/gallery-dl.conf, ~/.config/gallery-dl/config.json, ~/.gallery-dl.conf, gallery-dl.conf
+    /// beside the executable), which can run Python code ("globals", extractor modules, `exec`).
+    /// `--cache-file :memory:`: its cache in memory, never ~/.cache/gallery-dl/cache.sqlite3, whose
+    /// values it unpickles (a planted file could run code).
+    static let galleryDlSafety = ["--config-ignore", "--cache-file", ":memory:"]
 
-    func start() throws { try process.run() }
-    func interrupt() { if process.isRunning { process.interrupt() } }
+    /// The environment gallery-dl also needs: when it hands a link to the yt-dlp built into it,
+    /// that yt-dlp loads plugins from its folders (~/.config/yt-dlp/plugins…), whatever the
+    /// arguments; only this variable stops it. Add it to the process's environment.
+    static let galleryDlEnvironment = ["YTDLP_NO_PLUGINS": "1"]
 
-    private func watch(_ handle: FileHandle, isError: Bool, onLine: @escaping @MainActor (String, Bool) -> Void) {
-        let key = ObjectIdentifier(handle)
-        handle.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                return
-            }
-            guard let self else { return }
-            self.lock.lock()
-            var buffer = self.buffers[key, default: Data()]
-            buffer.append(data)
-            var lines: [String] = []
-            while let newline = buffer.firstIndex(where: { $0 == 0x0A || $0 == 0x0D }) {
-                let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
-                buffer.removeSubrange(buffer.startIndex...newline)
-                if !line.isEmpty { lines.append(line) }
-            }
-            self.buffers[key] = buffer
-            self.lock.unlock()
-            if !lines.isEmpty {
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated { lines.forEach { onLine($0, isError) } }
-                }
-            }
-        }
+    /// The gallery-dl Kanif carries, run from the app itself. Never pass it `-U` or `--update…`:
+    /// it would replace itself inside the signed app.
+    static func galleryDl() throws -> URL { try require("gallery-dl") }
+
+    /// Version of the gallery-dl Kanif carries ("1.32.22"; it says "1.32.22:2026.12.05", the
+    /// date being the day its build was made).
+    static func galleryDlVersion() async -> String {
+        guard let executable = try? galleryDl() else { return "not found" }
+        let said = await Shell.run(executable.path, galleryDlSafety + ["--version"]).output
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(said.prefix { $0 != ":" })
     }
 }
+

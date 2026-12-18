@@ -8,7 +8,7 @@
 
 <p align="center"><a href="https://kanif.tools/">Website</a> · <a href="https://github.com/Lautobus/Kanif/releases/latest">Download</a></p>
 
-Capture and record the screen, pick text and colors, download and convert video and images, make and read QR codes, keep the Mac awake. One short list under the menu bar, built on what macOS already does. Free and open source, for Macs with Apple silicon on macOS 14 or later.
+Capture and record the screen, pick text and colors, download and convert videos, sounds and images, make and read QR codes, keep the Mac awake. One short list under the menu bar, built on what macOS already does. Free and open source, for Macs with Apple silicon on macOS 14 or later.
 
 ## Tools
 
@@ -31,13 +31,12 @@ One click on the knife in the menu bar opens the list. Kanif is a toolbox to mak
 | Extract Text | Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline). |
 | Read QR Code | Select the area around a code: a small window says what it holds. A link shows its whole address and opens only if you click Open. |
 
-**Media**: small apps of their own, with a Dock icon you can drop files on. While one works, its row in the panel says how far along it is.
+**Media**: two small apps of their own, with a Dock icon you can drop on, and one window built the same way: three tabs that say what you get (Video, Sound, Image), what each tab makes at the top, then the list, where each row can be made again in another way, even once it's done. The value at the end of their row in the panel opens them on a tab. While one works, its row says how far along it is.
 
 | Tool | What it does |
 |---|---|
-| Download Video | Downloads the video of a web page from its link (copied, pasted or dropped). Every subtitle comes in the file; quality, audio languages and the subtitle shown can be chosen per video, even after the download. |
-| Convert Video | Videos to MP4 (H.264 or HEVC) or MOV ProRes. Keeps or reduces the size. |
-| Convert Image | Images (HEIC from the iPhone, PNG, TIFF…) to JPEG, PNG, HEIC or TIFF. Keeps or reduces the size. |
+| Download Media… | From a link (copied, pasted or dropped): a video (MP4, or the best the site has; every subtitle in the file, the quality, the sound and the subtitle shown chosen per video, even after the download), its sound alone (MP3, M4A or WAV), or the images of a post or a board (Instagram, Pinterest, X, Reddit, Flickr…). |
+| Convert Media… | Videos to MP4 (H.264 or HEVC), MOV ProRes or GIF, or their sound alone; sounds to MP3, M4A or WAV; images (HEIC from the iPhone, PNG…) to JPEG, PNG or HEIC. Keeps or reduces the size. Files come by Add Files…, a drop, or ⌘V. |
 | Create QR Code | Makes the code of a link or a text, to copy or save as a PNG. |
 
 **System**
@@ -59,8 +58,8 @@ Requirements: a Mac with Apple silicon (M1 or later), macOS 14 or later.
 ## Privacy
 
 - **Two permissions.** Screen Recording, to capture and to freeze the screen under the loupe. Accessibility, for Scrolling Capture only: to scroll a window by itself (without it, you scroll and Kanif follows).
-- **Everything inside the app.** yt-dlp and FFmpeg ship inside Kanif, FFmpeg built from source with Apple's frameworks only. No Homebrew, nothing installed elsewhere.
-- **Online only when asked.** Kanif connects to download the videos you ask for and to update yt-dlp. Nothing else leaves the Mac.
+- **Everything inside the app.** yt-dlp, gallery-dl and FFmpeg ship inside Kanif, FFmpeg built from source with Apple's frameworks and LAME (for MP3) only. No Homebrew, nothing installed elsewhere.
+- **Online only when asked.** Kanif connects to download the videos, sounds and images you ask for and to update yt-dlp. Nothing else leaves the Mac.
 - **Location removed.** Converted photos lose their GPS position and place names, converted videos their filming location.
 - **Notarized.** Signed with a Developer ID and scanned by Apple before each release: macOS opens Kanif without a warning.
 
@@ -75,7 +74,7 @@ cd Kanif
 ./build.sh                       # builds, signs, installs in /Applications and launches Kanif
 ```
 
-The first build downloads yt-dlp (checksum verified) and compiles FFmpeg from its official source, which takes a few minutes; later builds reuse them. Without the certificate, `build.sh` signs ad hoc and macOS asks for the permission again after each update. `INSTALL=0 ./build.sh` builds `build/Kanif.app` without installing it, and `./scripts/make-dmg.sh` packs it into `dist/Kanif-<version>.dmg`.
+The first build downloads yt-dlp and gallery-dl (checksums verified) and compiles FFmpeg and LAME from their official sources, which takes a few minutes; later builds reuse them. Without the certificate, `build.sh` signs ad hoc and macOS asks for the permission again after each update. `INSTALL=0 ./build.sh` builds `build/Kanif.app` without installing it, and `./scripts/make-dmg.sh` packs it into `dist/Kanif-<version>.dmg`.
 
 ## Documentation
 

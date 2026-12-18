@@ -15,9 +15,9 @@ INSTALL="${INSTALL:-1}"
 # else the personal "Lautobus Apps" certificate (scripts/make-signing-cert.sh), else ad hoc.
 # SIGN_IDENTITY="…" picks another one.
 # Tools carried inside the app (see scripts/fetch-tools.sh).
-HELPERS=(yt-dlp ffmpeg ffprobe)
+HELPERS=(yt-dlp ffmpeg ffprobe gallery-dl)
 # Tool apps (own Dock icon) inside Kanif: "id|Name". Keep in sync with ToolApps.names.
-TOOL_APPS=("download-video|Download Video" "convert-video|Convert Video" "convert-image|Convert Image")
+TOOL_APPS=("download-media|Download Media" "convert-media|Convert Media")
 
 echo "→ Compiling"
 swift build -c release
@@ -69,9 +69,8 @@ for helper in $HELPERS; do TO_SIGN+=("$STAGE/Contents/MacOS/$helper"); done
 document_types() {
   local plist="$2" types=()
   case "$1" in
-    convert-video) types=(public.movie public.audiovisual-content) ;;
-    convert-image) types=(public.image) ;;
-    download-video) types=(public.plain-text com.apple.web-internet-location) ;;
+    convert-media) types=(public.movie public.audiovisual-content public.audio public.image) ;;
+    download-media) types=(public.plain-text com.apple.web-internet-location) ;;
     *) return ;;
   esac
   local pb=/usr/libexec/PlistBuddy
@@ -121,21 +120,23 @@ SIGN_FLAGS=(--force --sign "$SIGN" --options runtime)
 # A Developer ID signature carries a secure timestamp, which notarization requires.
 [[ "$SIGN" == "Developer ID Application: "* ]] && SIGN_FLAGS+=(--timestamp)
 # Hardened runtime (no injected libraries, no debugger, no DYLD_ variables) on everything:
-# notarization requires it. yt-dlp, a packaged Python that loads the libraries it unpacks at run
-# time, gets one exception (Resources/yt-dlp.entitlements). Inner parts first, then the app. The
-# keychain asks at most once per call, and never again once Always Allow has been chosen.
+# notarization requires it. yt-dlp and gallery-dl, packaged Pythons that load the libraries they
+# unpack at run time, get one exception each (Resources/yt-dlp.entitlements,
+# Resources/gallery-dl.entitlements). Inner parts first, then the app. The keychain asks at most
+# once per call, and never again once Always Allow has been chosen.
 # Sparkle's own programs, inner ones first (as its documentation says: no --deep).
 SPARKLE="$STAGE/Contents/Frameworks/Sparkle.framework/Versions/B"
 codesign "${SIGN_FLAGS[@]}" "$SPARKLE/XPCServices/Installer.xpc"
 codesign "${SIGN_FLAGS[@]}" --preserve-metadata=entitlements "$SPARKLE/XPCServices/Downloader.xpc"
 codesign "${SIGN_FLAGS[@]}" "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app"
 codesign "${SIGN_FLAGS[@]}" "$STAGE/Contents/Frameworks/Sparkle.framework"
-YTDLP_SIGN=()
 OTHER_SIGN=()
 for item in "${TO_SIGN[@]}"; do
-  if [[ "$(basename "$item")" == "yt-dlp" ]]; then YTDLP_SIGN+=("$item"); else OTHER_SIGN+=("$item"); fi
+  case "$(basename "$item")" in
+    yt-dlp|gallery-dl) codesign "${SIGN_FLAGS[@]}" --entitlements "Resources/$(basename "$item").entitlements" "$item" ;;
+    *) OTHER_SIGN+=("$item") ;;
+  esac
 done
-[[ ${#YTDLP_SIGN[@]} -gt 0 ]] && codesign "${SIGN_FLAGS[@]}" --entitlements Resources/yt-dlp.entitlements "${YTDLP_SIGN[@]}"
 codesign "${SIGN_FLAGS[@]}" "${OTHER_SIGN[@]}" "$STAGE"
 
 if [[ "$INSTALL" == "0" ]]; then

@@ -50,9 +50,8 @@ enum Entry {
 
         let tool = Bundle.main.object(forInfoDictionaryKey: "KanifTool") as? String ?? value(after: "--tool")
         switch tool {
-        case "download-video": DownloaderApp.main()
-        case "convert-video": ConverterApp.main()
-        case "convert-image": ImageConverterApp.main()
+        case MediaTool.download.rawValue: DownloadMediaApp.main()
+        case MediaTool.convert.rawValue: ConvertMediaApp.main()
         default: MenuBarApp.run()
         }
     }
@@ -77,7 +76,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let panelFit = WindowFit()
     /// When the panel last closed: a click on the icon that closed it doesn't reopen it.
     private var lastClosed: Date?
-    private var menuBarDrop: MenuBarDrop?
     private var updateDot: MenuBarUpdateDot?
     private var panelSnapshotWindow: NSWindow?
     private var updates: Updates!
@@ -136,7 +134,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.toolTip = "Kanif"
             button.target = self
             button.action = #selector(statusItemClicked(_:))
-            menuBarDrop = MenuBarDrop(button: button, model: model)
             updateDot = MenuBarUpdateDot(on: button)
         }
 
@@ -156,6 +153,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // The tool apps say what they have at work, for their rows.
         ToolWorkLine.listen { [model] id, work in model.setWork(work, of: id) }
+        // The tab a Media tool opens on, the value of its row, may change in the tool itself.
+        for tool in [MediaTool.convert, .download] {
+            MediaTab.follow(tool) { [model] _ in model.objectWillChange.send() }
+        }
 
         // Updates: a new version puts a dot on the icon and a line in the panel (see Updates).
         updates = Updates()

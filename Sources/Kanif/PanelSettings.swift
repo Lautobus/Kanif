@@ -76,8 +76,6 @@ private struct GeneralSettings: View {
             SettingSection("Startup")
             SwitchRow("Open at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
             LinkRow(title: "Tools in Dock…", symbol: "dock.rectangle") { DockWindow.shared.open(model) }
-            SwitchRow("Drop files on the menu bar icon",
-                      detail: "Videos and images convert, links download.", isOn: $model.menuBarDrop)
             if let updates = model.updates { UpdateSwitch(updates: updates) }
             RowDivider()
             SettingSection("Appearance")
@@ -341,7 +339,8 @@ final class DockWindow: NSObject, NSWindowDelegate {
 
 private struct DockView: View {
     let model: ToolboxModel
-    private let tools = [("download-video", "Video links"), ("convert-video", "Video files"), ("convert-image", "Image files")]
+    private let tools = [(MediaTool.download.rawValue, "Links: videos, sounds, images"),
+                         (MediaTool.convert.rawValue, "Video, sound and image files")]
 
     var body: some View {
         VStack(spacing: 0) {
