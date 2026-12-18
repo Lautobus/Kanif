@@ -28,7 +28,7 @@ Every text size, margin, space and line spacing comes from these constants, in t
 | `Size.secondary` | 13 | What explains it (the help under a setting, a status, a file's details); buttons, tabs, chips; titles, semibold |
 | `Size.caption` | 12 | The title of a section or a field, medium |
 | `Size.small` | 11 | Figures under the colour bands, counters, badges |
-| `Size.display` | 24 | One big value: a colour's code, the specimen, a QR code's address |
+| `Size.display` | 24 | One big value: the contrast specimen, a QR code's address (a colour's code on its tile is the tile's own size, 20, so that it holds whole) |
 | `Glyph.tiny / small / regular / pictogram / medium / large` | 9 / 13 / 15 / 16 / 24 / 34 | Chevrons and ticks / beside secondary text / an action of its own / the panel's tools / an empty zone without, then with, a frame |
 | `Space.margin` | 21 | Left and right of everything |
 | `Space.row` | 34 | A line of a list: the panel, the settings, a colour's values (`rowGap` 1 between the panel's) |
@@ -66,7 +66,7 @@ Secondary text takes `KanifUI.secondaryColor`, not SwiftUI's `.secondary`, which
 | Module | Use |
 |---|---|
 | `HeadStrip` + `BandStage` | The zone under the title: a field, or a converter's files and output. Empty while the settings show; the window's `PageSwap` drives it |
-| `SegmentTabs` | Tabs on a soft track, the chosen one on its own tile. A click doesn't take the keyboard (no focus ring); with keyboard navigation on, Tab reaches it and ← → change the tab, as macOS's own |
+| `SegmentTabs` | Tabs on a soft track, the chosen one on its own tile. A click doesn't take the keyboard (no focus ring); with keyboard navigation on, Tab reaches it and ← → change the tab, as macOS's own. Its `.words` look (words side by side, the chosen one blue, never cut) is the Color Picker's row of bands (Scale … History): the same tabs, the same keys |
 | `KanifButtonStyle` | 26 pt. Blue for what the window is for, one per window; soft gray for the others |
 | `KanifMenu` (`opensMenu`) | The one menu of Kanif: every value that opens choices opens it, in the panel, the settings and the windows; never a SwiftUI `Menu`, nor another kind of list. The panel's background, corners, 34 pt rows and blue; a blue check at the right of the value chosen, a switch for what is on or off (the menu then stays), a round swatch before a color, gray titles for groups. Out of the value on the panel's spring (`menuSpring`, quicker since it is smaller), its edge against the value never moving, its lines fading in; back into it as it closes, a third quicker. It behaves as macOS's: it opens as the button goes down; a click, or press, drag and release; a click elsewhere only closes it; arrows, Return, Esc, first letters; longer than the room, it scrolls, the cut line fading. Right-clicks alone keep macOS's menus (the colors of the Color Picker, the files of the tools' lists): shortcuts one looks for, not part of the interface |
 | `MenuValue` (`ValueLabel`), `ValuePicker` | The one label of what opens a menu, the same everywhere: blue text and two small chevrons; under the pointer, or its menu open, white on a blue tile 26 pt high, which is also its target. Two sizes: 15 pt in a setting, 13 pt in a row or a footer (11 pt over a field). It varies only by what helps to tell values apart, always drawn the same: a light gray pictogram before it (the subtitles and the sound of a video) or its name in gray (« Copy as »). Blue means a click changes it; what can't be changed is the same label in gray, without chevrons. `ValuePicker`: one value among several, in a setting |
@@ -78,6 +78,7 @@ Secondary text takes `KanifUI.secondaryColor`, not SwiftUI's `.secondary`, which
 | `SettingSection`, `RowDivider` | A group's title, the hairline between groups |
 | `JobList` + `JobRowView` | Files at work: thumbnail, name, one status line with its progress, and the action on the right, always in sight (cancel, Retry, show in the Finder) |
 | `DropZone` | Where files are dropped when there is nothing yet. The whole window accepts drops |
+| `DropFrame`, `dropHighlight` | What says « drop it here » while something is dragged over a window: the drop zone's dashed blue frame and tint, the same over a list (the Media tools), a picture (Read QR Code) or a whole window (the Color Picker) |
 | `Footer` | The bottom of a page or a window, the same everywhere (Settings › General and › Tools, the QR code windows, the file tools, signing in): a hairline inside the margins, what to know on the left in secondary text, buttons on the right; 12 pt above and under its row. It ends the page: a page without one ends 16 pt under its last row |
 | `FolderLine` | The footer of a file tool: where the results go (a click opens it), and Clear finished |
 | `PageSwap`, `SettingsSwap` | Moving from one page to another in the same place, in three steps: the page fades out, the window takes the new page's size (the panel's width too, for its settings), the new page fades in |

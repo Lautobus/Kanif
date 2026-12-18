@@ -967,8 +967,8 @@ final class SelectionOverlay: NSView {
     }
 
     private func stepHover() {
-        // Stiffness 420, damping ratio 0.7: in about 0.25 s, overshooting by a few percent.
-        let stiffness: CGFloat = 420, damping: CGFloat = 2 * sqrt(420) * 0.7
+        // Kanif's `slow` spring (what changes colour), drawn here frame by frame.
+        let stiffness = CGFloat(KanifUI.slowSpring.stiffness), damping = CGFloat(KanifUI.slowSpring.damping)
         let dt: CGFloat = 1.0 / 120
         let force = -stiffness * (hot.value - hot.target) - damping * hot.velocity
         hot.velocity += force * dt

@@ -112,7 +112,9 @@ enum KanifUI {
     /// Three springs only: the bigger what moves, the slower (from Fluid Functionalism).
     static let fast = Animation.spring(duration: 0.08, bounce: 0)
     static let moderate = Animation.spring(duration: 0.16, bounce: 0)
-    static let slow = Animation.spring(duration: 0.24, bounce: 0.12)
+    static let slow = Animation.spring(slowSpring)
+    /// `slow` as numbers, for what AppKit draws itself frame by frame (the selection's highlight).
+    static let slowSpring = Spring(duration: 0.24, bounce: 0.12)
     /// The panel taking its new size (tools ⇄ settings): soft, a little past the end, then settled.
     static let panelSpring = (duration: 0.42, bounce: 0.25)
     /// The panel closing: the opening backwards (the content and the frame back into the arrow),
@@ -274,12 +276,53 @@ struct SymbolButton: View {
 /// doesn't take the keyboard (no focus ring); with keyboard navigation on (System Settings ›
 /// Keyboard), Tab reaches the track and the arrow keys move between the tabs.
 struct SegmentTabs<Tab: Hashable>: View {
+    /// How the tabs look; they behave the same (a click, ← → with keyboard navigation on).
+    enum Style {
+        /// On a soft track, the chosen one on its own tile: a window's tabs.
+        case segments
+        /// Words side by side, the chosen one blue: what a band of the Color Picker shows.
+        case words
+    }
+
     let tabs: [Tab]
     let selection: Tab
     let title: (Tab) -> String
+    var style: Style = .segments
+    var help: ((Tab) -> String)? = nil
     let select: (Tab) -> Void
 
     var body: some View {
+        switch style {
+        case .segments: segments.keys(move)
+        case .words: words.keys(move)
+        }
+    }
+
+    private var words: some View {
+        HStack(spacing: KanifUI.Space.xl) {
+            ForEach(tabs, id: \.self) { tab in
+                let chosen = tab == selection
+                Button { select(tab) } label: {
+                    // As wide as its semibold self, so that the words don't move when one is chosen.
+                    Text(title(tab))
+                        .font(.system(size: KanifUI.Size.secondary, weight: .semibold)).hidden()
+                        .overlay {
+                            Text(title(tab))
+                                .font(.system(size: KanifUI.Size.secondary, weight: chosen ? .semibold : .medium))
+                                .foregroundStyle(chosen ? KanifUI.accentColor : KanifUI.secondaryColor)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help(help?(tab) ?? "")
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+        .fixedSize() // a tab's name is never cut
+    }
+
+    private var segments: some View {
         HStack(spacing: 0) {
             ForEach(tabs, id: \.self) { tab in
                 let chosen = tab == selection
@@ -306,15 +349,21 @@ struct SegmentTabs<Tab: Hashable>: View {
         }
         .padding(KanifUI.Space.xxs)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.softColor))
-        .focusable(interactions: .activate)
-        .onKeyPress(.leftArrow) { move(-1) }
-        .onKeyPress(.rightArrow) { move(1) }
     }
 
     private func move(_ step: Int) -> KeyPress.Result {
         guard let index = tabs.firstIndex(of: selection), tabs.indices.contains(index + step) else { return .ignored }
         select(tabs[index + step])
         return .handled
+    }
+}
+
+private extension View {
+    /// Reached with Tab when keyboard navigation is on (a click doesn't take the keyboard), ← → move.
+    func keys(_ move: @escaping (Int) -> KeyPress.Result) -> some View {
+        focusable(interactions: .activate)
+            .onKeyPress(.leftArrow) { move(-1) }
+            .onKeyPress(.rightArrow) { move(1) }
     }
 }
 
@@ -1277,9 +1326,33 @@ struct DropZone<Extra: View>: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: height)
-        .background(shape.fill(targeted ? KanifUI.blueColor.opacity(0.10) : framed ? KanifUI.softColor : .clear))
-        .overlay(shape.strokeBorder(KanifUI.blueColor, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])).opacity(targeted ? 1 : 0))
+        .background(shape.fill(targeted ? .clear : framed ? KanifUI.softColor : .clear))
+        .overlay(DropFrame().opacity(targeted ? 1 : 0))
         .animation(KanifUI.moderate, value: targeted)
+    }
+}
+
+/// What says « drop it here » while something is dragged over Kanif: a dashed blue frame on a
+/// blue tint, 10 pt corners. The empty drop zone's, and over a list or a picture already there
+/// (`dropHighlight`): one look wherever a window takes drops.
+struct DropFrame: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        shape.strokeBorder(KanifUI.blueColor, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+            .background(shape.fill(KanifUI.blueColor.opacity(0.10)))
+    }
+}
+
+extension View {
+    /// The drop frame over this, `inset` from its edges, while something is dragged over it.
+    func dropHighlight(_ targeted: Bool, inset: CGFloat = KanifUI.Space.s) -> some View {
+        overlay {
+            DropFrame()
+                .padding(inset)
+                .opacity(targeted ? 1 : 0)
+                .allowsHitTesting(false)
+                .animation(KanifUI.moderate, value: targeted)
+        }
     }
 }
 

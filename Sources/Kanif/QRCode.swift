@@ -363,7 +363,8 @@ private struct FoundCode: View {
                 .padding(KanifUI.Space.s)
                 .frame(maxWidth: .infinity)
                 .frame(height: 149)
-                .background(shape.fill(targeted ? KanifUI.blueColor.opacity(0.10) : KanifUI.softColor))
+                .background(shape.fill(KanifUI.softColor))
+                .dropHighlight(targeted, inset: 0)
             HStack {
                 Text(link == nil ? "Text" : "Web address").font(.system(size: KanifUI.Size.caption, weight: .medium)).foregroundStyle(KanifUI.secondaryColor)
                 Spacer()

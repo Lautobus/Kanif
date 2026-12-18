@@ -74,9 +74,7 @@ struct RecordingHUDView: View {
         .onReceive(blink) { _ in dotVisible.toggle() }
     }
 
-    private var elapsed: String {
-        String(format: "%02d:%02d", model.recordingSeconds / 60, model.recordingSeconds % 60)
-    }
+    private var elapsed: String { ToolboxModel.recordingTime(model.recordingSeconds) }
 
     /// Developer aid: `Kanif --snapshot-hud file.png` renders the capsule.
     @MainActor static func render(to path: String) {

@@ -378,10 +378,14 @@ final class ToolboxModel: ObservableObject {
     // MARK: Menu bar text (recording)
 
     func showMenuBarText(_ text: String?) {
-        setMenuBarTitle(text.map {
-            NSAttributedString(string: " \($0)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)])
-        })
+        setMenuBarTitle(text.map { NSAttributedString(string: " \($0)", attributes: [.font: Self.menuBarFont]) })
     }
+
+    /// The text beside the menu bar icon.
+    private static let menuBarFont = NSFont.monospacedDigitSystemFont(ofSize: KanifUI.Size.caption, weight: .medium)
+
+    /// A recording's time, the same in the menu bar and on its capsule: 0:42, 12:05.
+    static func recordingTime(_ seconds: Int) -> String { String(format: "%d:%02d", seconds / 60, seconds % 60) }
 
     func recordingStarted(stop: @escaping () -> Void) {
         isRecording = true
@@ -424,12 +428,11 @@ final class ToolboxModel: ObservableObject {
         guard let start = recordingStartedAt else { return }
         let seconds = Int(Date().timeIntervalSince(start))
         recordingSeconds = seconds
+        // The recording's red, as on its capsule and the capture bar.
         let title = NSMutableAttributedString(string: " ●", attributes: [
-            .foregroundColor: NSColor.systemRed, .font: NSFont.systemFont(ofSize: 11),
+            .foregroundColor: KanifUI.record, .font: NSFont.systemFont(ofSize: KanifUI.Size.small),
         ])
-        title.append(NSAttributedString(string: String(format: " %d:%02d", seconds / 60, seconds % 60), attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-        ]))
+        title.append(NSAttributedString(string: " " + Self.recordingTime(seconds), attributes: [.font: Self.menuBarFont]))
         setMenuBarTitle(title)
     }
 

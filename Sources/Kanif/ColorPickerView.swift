@@ -10,8 +10,13 @@ struct ColorPickerView: View {
 
     /// Inside the margins.
     static let inner = KanifUI.Width.color - 2 * KanifUI.Space.margin
+    /// The color's code on its tile: the tile's own size, so that the widest code holds whole
+    /// (`Size.display`, 24, would cut it).
+    static let tileCode: CGFloat = 20
     /// Each tab's page, as tall as the tallest one.
     static let pageHeight: CGFloat = 396
+
+    @State private var targeted = false
 
     var body: some View {
         // The gear (or ⌘,) swaps the picker for its settings, in the window, as in every tool.
@@ -23,7 +28,8 @@ struct ColorPickerView: View {
         .frame(width: KanifUI.Width.color)
         .kanifInk()
         // An image dropped anywhere on the window: its colors make the palette.
-        .onDrop(of: [.fileURL, .image], isTargeted: nil) { model.receive($0) }
+        .dropHighlight(targeted && !model.showingSettings)
+        .onDrop(of: [.fileURL, .image], isTargeted: $targeted) { model.receive($0) }
     }
 
     private var picker: some View {
@@ -109,7 +115,7 @@ private struct ColorTile: View {
             }
             .frame(height: 26)
             Spacer(minLength: 0)
-            HexField(name: "Color", color: color, text: model.hex(color), size: 20) { model.type($0) }
+            HexField(name: "Color", color: color, text: model.hex(color), size: ColorPickerView.tileCode) { model.type($0) }
         }
         .foregroundStyle(ink)
         .padding(.horizontal, KanifUI.Space.l)
@@ -478,9 +484,9 @@ private struct Specimen: View {
             TextField("Sample", text: $model.specimen, prompt: Text(""))
                 .textFieldStyle(.plain)
                 .labelsHidden()
-                .font(.system(size: 28, weight: .semibold))
+                .font(.system(size: KanifUI.Size.display, weight: .semibold))
                 .overlay(alignment: .leading) {
-                    if model.specimen.isEmpty { Text("Type your own text").font(.system(size: 28, weight: .semibold)).allowsHitTesting(false) }
+                    if model.specimen.isEmpty { Text("Type your own text").font(.system(size: KanifUI.Size.display, weight: .semibold)).allowsHitTesting(false) }
                 }
                 .help("Type your own text")
             Text("jumps over the lazy dog").font(.system(size: KanifUI.Size.body)).padding(.top, KanifUI.Space.xxs)
@@ -661,26 +667,13 @@ private struct VariantsBar: View {
 
     var body: some View {
         VStack(spacing: KanifUI.Space.s) {
-            HStack(spacing: KanifUI.Space.xl) {
-                ForEach(ColorWindow.Variants.allCases, id: \.self) { variants in
-                    let chosen = model.variants == variants
-                    Button { model.variants = variants } label: {
-                        Text(variants.title)
-                            .font(.system(size: KanifUI.Size.secondary, weight: .semibold)).hidden()
-                            .overlay {
-                                Text(variants.title)
-                                    .font(.system(size: KanifUI.Size.secondary, weight: chosen ? .semibold : .medium))
-                                    .foregroundStyle(chosen ? KanifUI.accentColor : KanifUI.secondaryColor)
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(variants.help)
-                    .accessibilityAddTraits(chosen ? .isSelected : [])
-                }
-                Spacer()
+            HStack(spacing: 0) {
+                SegmentTabs(tabs: ColorWindow.Variants.allCases, selection: model.variants, title: \.title, style: .words,
+                            help: \.help) { model.variants = $0 }
+                Spacer(minLength: KanifUI.Space.l)
                 if model.variants == .history, !model.history.isEmpty {
-                    textButton("Clear history") { model.clearHistory() }
+                    // « Clear » beside History: « Clear history » cut the tabs' names short.
+                    textButton("Clear") { model.clearHistory() }.help("Clear history").fixedSize()
                 }
             }
             .frame(height: 24)

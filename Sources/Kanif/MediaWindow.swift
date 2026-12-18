@@ -126,17 +126,8 @@ struct MediaWindow<Model: MediaToolModel>: View {
                        folder: folder.url,
                        clearTitle: queue.hasFinishedJobs(in: tab) ? "Clear finished" : nil) { queue.clearFinished(in: tab) }
         }
-        .overlay {
-            if !jobs.isEmpty {
-                let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-                shape.strokeBorder(KanifUI.blueColor, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                    .background(shape.fill(KanifUI.blueColor.opacity(0.08)))
-                    .padding(KanifUI.Space.s)
-                    .opacity(targeted ? 1 : 0)
-                    .allowsHitTesting(false)
-                    .animation(KanifUI.moderate, value: targeted)
-            }
-        }
+        // The empty zone says it itself; a list gets the same frame over it.
+        .dropHighlight(targeted && !jobs.isEmpty)
     }
 }
 

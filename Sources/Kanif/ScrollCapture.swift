@@ -1208,7 +1208,7 @@ struct ScrollPreviewView: View {
             HStack {
                 Text("Preview").font(.system(size: KanifUI.Size.secondary, weight: .semibold)).foregroundStyle(.white)
                 Spacer()
-                Text(session.screens == 1 ? "1 screen" : "\(session.screens) screens")
+                Text(counted(session.screens, "screen"))
                     .font(.system(size: KanifUI.Size.small).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
             }
             VStack(spacing: 0) {
@@ -1232,25 +1232,18 @@ struct ScrollCaptureHUDView: View {
     @ObservedObject var session: ScrollCapture
 
     var body: some View {
+        // On Kanif's plate, as the recording capsule and the capture bar: light or dark with Kanif.
         HStack(spacing: KanifUI.Space.s) {
-            Button { session.cancel() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: KanifUI.Glyph.small, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(Color.white.opacity(0.12)))
-            }
-            .buttonStyle(.plain)
-            .help("Cancel (Esc)")
+            SymbolButton(symbol: "xmark", help: "Cancel (Esc)", size: KanifUI.Glyph.small) { session.cancel() }
 
             VStack(alignment: .leading, spacing: KanifUI.Space.xxs) {
                 Text(title)
                     .font(.system(size: KanifUI.Size.secondary, weight: .semibold))
-                    .foregroundStyle(session.warning != nil ? KanifColor.orange.color : .white)
+                    .foregroundStyle(session.warning != nil ? KanifUI.errorColor : KanifUI.inkColor)
                     .lineLimit(1)
                 Text(detail)
                     .font(.system(size: KanifUI.Size.small).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(KanifUI.secondaryColor)
                     .lineLimit(1)
             }
             .frame(width: 300, alignment: .leading)
@@ -1258,15 +1251,11 @@ struct ScrollCaptureHUDView: View {
             HStack(spacing: KanifUI.Space.s) { buttons }
                 .frame(width: 236, alignment: .trailing) // the same width in every state
         }
-        .padding(.leading, KanifUI.Space.s)
-        .padding(.trailing, KanifUI.Space.xs)
-        .padding(.vertical, KanifUI.Space.xs)
-        .background(
-            Capsule()
-                .fill(Color(white: 0.13).opacity(0.94))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
-        )
-        .padding(4) // room for the window shadow
+        .padding(.leading, KanifUI.Space.xs)
+        .padding(.trailing, KanifUI.Space.s)
+        .frame(height: KanifUI.Plate.height)
+        .plate()
+        .padding(KanifUI.Plate.shadowRoom)
     }
 
     @ViewBuilder private var buttons: some View {
@@ -1284,7 +1273,7 @@ struct ScrollCaptureHUDView: View {
             }
     }
 
-    private var screensText: String { session.screens == 1 ? "1 screen" : "\(session.screens) screens" }
+    private var screensText: String { counted(session.screens, "screen") }
 
     private var title: String {
         if let warning = session.warning { return warning }
@@ -1307,19 +1296,15 @@ struct ScrollCaptureHUDView: View {
         }
     }
 
+    /// Kanif's buttons: blue for Done, what the capsule is for; soft gray for the others.
     private func button(_ title: String, symbol: String? = nil, primary: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: KanifUI.Space.xs) {
                 if let symbol { Image(systemName: symbol) }
                 Text(title)
             }
-            .font(.system(size: KanifUI.Size.secondary, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, primary ? KanifUI.Space.m : KanifUI.Space.s)
-            .padding(.vertical, KanifUI.Space.xs)
-            .background(Capsule().fill(primary ? KanifUI.blueColor : Color.white.opacity(0.14)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(KanifButtonStyle(prominent: primary))
     }
 
     /// Developer aid: `Kanif --snapshot-scroll-hud file.png` renders the capsule in its states.
