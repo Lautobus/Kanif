@@ -41,8 +41,8 @@ enum MediaEncoding {
         switch result {
         case .image(let format, let side):
             try await image(source, to: output, format: format, maxSide: side)
-        case .images(let format):
-            try await image(source, to: output, format: format ?? .jpeg, maxSide: 0)
+        case .images(let format?):
+            try await image(source, to: output, format: format, maxSide: 0)
         case .video(let format, let height):
             try await ffmpeg(source, to: output, report: report) { probe in
                 guard probe.hasVideo else { throw MediaFailure("This file has no picture to convert.") }
@@ -56,7 +56,8 @@ enum MediaEncoding {
                 guard probe.hasAudio else { throw MediaFailure("This file has no sound.") }
                 return ["-vn", "-map", "0:a:0"] + format.ffmpegArguments
             }
-        case .download:
+        case .download, .images(nil):
+            // A video as the site gives it, images as published: nothing to make.
             throw MediaFailure("Nothing to convert.")
         }
     }

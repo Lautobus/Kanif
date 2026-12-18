@@ -290,54 +290,48 @@ enum ResultMenu {
         }
         switch (tool, tab) {
         case (.convert, .video):
-            var height = 0
-            var format: VideoFormat?
-            if case .video(let chosen, let chosenHeight) = current { (format, height) = (chosen, chosenHeight) }
-            var lines: [MenuLine] = [.header("Format")]
-            for option in VideoFormat.allCases {
-                lines.append(.choice(option.title, chosen: option == format) { choose(.video(option, height: height)) })
-            }
-            lines += soundOnly(current, sound: sound, choose: choose)
-            lines += [.divider, .header("Size")]
-            for (pixels, label) in videoSizes(false) {
-                lines.append(.choice(label, chosen: format != nil && pixels == height) { choose(.video(format ?? .h264, height: pixels)) })
-            }
-            return lines
+            let (format, height): (VideoFormat?, Int) = if case .video(let chosen, let height) = current { (chosen, height) } else { (nil, 0) }
+            return formatsAndSizes(VideoFormat.allCases, title: \.title, chosen: format, size: height, sizes: videoSizes(false),
+                                   fallback: .h264, then: soundOnly(current, sound: sound, choose: choose),
+                                   make: { .video($0, height: $1) }, choose: choose)
         case (.download, .video):
-            var height = 0
-            var format: DownloadFormat?
-            if case .download(let chosen, let chosenHeight) = current { (format, height) = (chosen, chosenHeight) }
-            var lines: [MenuLine] = [.header("Format")]
-            for option in DownloadFormat.allCases {
-                lines.append(.choice(option.title, chosen: option == format) { choose(.download(option, height: height)) })
-            }
-            lines += soundOnly(current, sound: sound, choose: choose)
-            lines += [.divider, .header("Size")]
-            for (pixels, label) in videoSizes(true) {
-                lines.append(.choice(label, chosen: format != nil && pixels == height) { choose(.download(format ?? .mp4, height: pixels)) })
-            }
-            return lines
+            let (format, height): (DownloadFormat?, Int) = if case .download(let chosen, let height) = current { (chosen, height) } else { (nil, 0) }
+            return formatsAndSizes(DownloadFormat.allCases, title: \.title, chosen: format, size: height, sizes: videoSizes(true),
+                                   fallback: .mp4, then: soundOnly(current, sound: sound, choose: choose),
+                                   make: { .download($0, height: $1) }, choose: choose)
         case (_, .sound):
             return SoundFormat.allCases.map { option in
                 MenuLine.choice(option.title, chosen: current == .sound(option)) { choose(.sound(option)) }
             }
         case (.convert, .image):
-            var side = 0
-            var format = ImageFormat.jpeg
-            if case .image(let chosen, let chosenSide) = current { (format, side) = (chosen, chosenSide) }
-            var lines: [MenuLine] = [.header("Format")]
-            for option in ImageFormat.converted {
-                lines.append(.choice(option.title, chosen: option == format) { choose(.image(option, side: side)) })
-            }
-            lines += [.divider, .header("Size")]
-            for pixels in MediaSizes.image {
-                lines.append(.choice(MediaSizes.title(pixels, of: .image), chosen: pixels == side) { choose(.image(format, side: pixels)) })
-            }
-            return lines
+            let (format, side): (ImageFormat, Int) = if case .image(let chosen, let side) = current { (chosen, side) } else { (.jpeg, 0) }
+            return formatsAndSizes(ImageFormat.converted, title: \.title, chosen: format, size: side,
+                                   sizes: MediaSizes.image.map { ($0, MediaSizes.title($0, of: .image)) },
+                                   fallback: .jpeg, then: [], make: { .image($0, side: $1) }, choose: choose)
         case (.download, .image):
-            return [.choice("Original Format", chosen: current == .images(nil)) { choose(.images(nil)) },
-                    .choice("JPEG", chosen: current == .images(.jpeg)) { choose(.images(.jpeg)) }]
+            return [nil, ImageFormat.jpeg].map { option in
+                MenuLine.choice(MediaResult.images(option).title, chosen: current == .images(option)) { choose(.images(option)) }
+            }
         }
+    }
+
+    /// Its formats, what comes after them (Sound only), then its sizes: the one menu of a video,
+    /// Convert's or Download's, and of Convert's images. A tool gives its formats and how a choice
+    /// becomes a result, never a menu of its own. A size is checked only with a format chosen.
+    private static func formatsAndSizes<Format: Equatable>(_ formats: [Format], title: (Format) -> String, chosen format: Format?,
+                                                           size: Int, sizes: [(Int, String)], fallback: Format, then extra: [MenuLine],
+                                                           make: @escaping (Format, Int) -> MediaResult,
+                                                           choose: @escaping (MediaResult) -> Void) -> [MenuLine] {
+        var lines: [MenuLine] = [.header("Format")]
+        for option in formats {
+            lines.append(.choice(title(option), chosen: option == format) { choose(make(option, size)) })
+        }
+        lines += extra
+        lines += [.divider, .header("Size")]
+        for (pixels, label) in sizes {
+            lines.append(.choice(label, chosen: format != nil && pixels == size) { choose(make(format ?? fallback, pixels)) })
+        }
+        return lines
     }
 
     private static func soundOnly(_ current: MediaResult, sound: SoundFormat, choose: @escaping (MediaResult) -> Void) -> [MenuLine] {
