@@ -166,6 +166,9 @@ final class GalleryJob: MediaJob, SignInHelped {
     }
 }
 
+/// What a site that wants an account says on the row (SignIns.helps offers to sign in).
+private let signInMessage = "This post requires being signed in to the site."
+
 /// gallery-dl, as Download's Image tab runs it: never reading a configuration file of the Mac
 /// (BundledTools.galleryDlSafety), the link always after `--`, the cookies of the link's site from
 /// Download's own sign-ins, in a file written for one call and removed after it.
@@ -180,26 +183,41 @@ enum GalleryDl {
     /// Only images reach the disk (gallery-dl's own filter, on each file's extension).
     private static let imagesOnly = "extension not in (" + videoExtensions.sorted().map { "'\($0)'" }.joined(separator: ", ") + ")"
 
-    private static func run<T>(_ link: String, _ arguments: [String], _ work: (_ executable: URL, _ arguments: [String]) async throws -> T) async throws -> T {
+    /// gallery-dl with the sign-in of the link's site, if Download Media has one: its cookies and
+    /// the browser they came from (some sites tie a session to it). `signedIn` says whether it had one.
+    private static func run<T>(_ link: String, _ arguments: [String],
+                               _ work: (_ executable: URL, _ arguments: [String], _ signedIn: Bool) async throws -> T) async throws -> T {
         let executable = try BundledTools.galleryDl()
         let cookies = await SignIns.cookiesFile(for: link)
         defer { if let cookies { try? FileManager.default.removeItem(at: cookies) } }
-        let signIn = cookies.map { ["--cookies", $0.path] } ?? []
-        return try await work(executable, BundledTools.galleryDlSafety + signIn + arguments + ["--", link])
+        let signIn = cookies.map { ["--cookies", $0.path, "--user-agent", SignIns.userAgent] } ?? []
+        return try await work(executable, BundledTools.galleryDlSafety + signIn + arguments + ["--", link], cookies != nil)
     }
 
-    /// What a link holds: gallery-dl's description of every file, without downloading any.
-    static func describe(_ link: String) async throws -> Found {
-        try await run(link, ["--dump-json"]) { executable, arguments in
+    /// What a link holds: gallery-dl's description of every file, without downloading any. A link
+    /// that leads to other pages (a profile to its posts) is followed one step.
+    static func describe(_ link: String, following: Bool = true) async throws -> Found {
+        try await run(link, ["--dump-json"]) { executable, arguments, signedIn in
             let result = await Shell.runCapturing(executable.path, arguments, environment: BundledTools.galleryDlEnvironment)
             try Task.checkCancellation()
             guard result.status == 0 || !result.output.isEmpty,
                   let messages = (try? JSONSerialization.jsonObject(with: Data(result.output.utf8))) as? [Any] else {
-                throw MediaFailure(explain(result.error))
+                throw MediaFailure(explain(result.error, signedIn: signedIn))
             }
             var found = Found()
+            // gallery-dl ends as a success and says what went wrong in the description itself.
+            var error: String?
+            var further: [String] = []
             for case let message as [Any] in messages {
                 guard let type = message.first as? Int else { continue }
+                // [-1, {error, message}]: what stopped it (a site that wants an account says 401 here).
+                if type == -1, let failure = message.last as? [String: Any] {
+                    error = [failure["error"] as? String, failure["message"] as? String].compactMap { $0 }.joined(separator: ": ")
+                }
+                // [6, url, …]: another page to look at (a profile's posts).
+                if type == 6, message.count >= 2, let next = message[1] as? String, DownloadMedia.isWebLink(next) {
+                    further.append(next)
+                }
                 // [2, directory]: what the files have in common; [3, url, file]: one file.
                 if type == 2, let directory = message.last as? [String: Any], found.title.isEmpty {
                     found.title = title(of: directory, link: link)
@@ -214,13 +232,25 @@ enum GalleryDl {
                     if found.title.isEmpty { found.title = title(of: file, link: link) }
                 }
             }
+            if found.images.isEmpty && found.videos == 0 {
+                if following, !further.isEmpty {
+                    for next in further.prefix(20) {
+                        let more = try await describe(next, following: false)
+                        found.images += more.images
+                        found.videos += more.videos
+                        if found.title.isEmpty { found.title = more.title }
+                    }
+                } else if let error {
+                    throw MediaFailure(explain(error, signedIn: signedIn))
+                }
+            }
             return found
         }
     }
 
     /// Downloads the images into `folder`; `done` gets how many are there so far. Returns them.
     static func download(_ link: String, into folder: URL, done: @escaping @Sendable (Int) -> Void) async throws -> [URL] {
-        try await run(link, ["--directory", folder.path, "--filter", imagesOnly, "--no-part"]) { executable, arguments in
+        try await run(link, ["--directory", folder.path, "--filter", imagesOnly, "--no-part"]) { executable, arguments, signedIn in
             final class Seen: @unchecked Sendable { let lock = NSLock(); var files: [URL] = []; var error: String? }
             let seen = Seen()
             let status = await Shell.stream(executable.path, arguments, environment: BundledTools.galleryDlEnvironment) { line, isError in
@@ -239,7 +269,7 @@ enum GalleryDl {
             }
             try Task.checkCancellation()
             let (files, error) = seen.lock.withLock { (seen.files, seen.error) }
-            if status != 0 && files.isEmpty { throw MediaFailure(explain(error)) }
+            if status != 0 && files.isEmpty { throw MediaFailure(explain(error, signedIn: signedIn)) }
             return files.filter { FileManager.default.fileExists(atPath: $0.path) }
         }
     }
@@ -263,14 +293,19 @@ enum GalleryDl {
         return code.isEmpty ? name : "\(name) · \(code)"
     }
 
-    /// gallery-dl's error, as a sentence for the row.
-    static func explain(_ error: String?) -> String {
+    /// gallery-dl's error, as a sentence for the row. A site that refuses (401, 403, a login page),
+    /// or that hides what it holds from someone not signed in (« could not be found »), asks for a
+    /// sign-in: the row then offers one.
+    static func explain(_ error: String?, signedIn: Bool) -> String {
         guard let error, !error.isEmpty else { return "No images found at this address." }
         if error.localizedCaseInsensitiveContains("unsupported url") || error.localizedCaseInsensitiveContains("no suitable extractor") {
             return "No images found at this address."
         }
-        if ["login", "log in", "sign in", "authorization", "authenticat", "cookies"].contains(where: error.localizedCaseInsensitiveContains) {
-            return DownloadPipeline.signInMessage.replacingOccurrences(of: "video", with: "post")
+        let refused = ["401", "403", "unauthorized", "forbidden", "login", "log in", "sign in", "authorization", "authenticat", "cookies"]
+        let hidden = ["could not be found", "notfound", "404"]
+        if refused.contains(where: error.localizedCaseInsensitiveContains)
+            || (!signedIn && hidden.contains(where: error.localizedCaseInsensitiveContains)) {
+            return signedIn ? "The site refused: this post requires being signed in again." : signInMessage
         }
         let message = error.split(separator: "\n").last.map(String.init) ?? error
         return message.replacingOccurrences(of: #"^\[[^\]]+\]\[[^\]]+\]\s*"#, with: "", options: .regularExpression)

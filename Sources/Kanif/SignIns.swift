@@ -12,7 +12,7 @@ enum SignIns {
     static let store = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "5D3B7A52-0C55-4A1E-9F0B-6C1D2E8A4B71")!)
 
     /// The same browser for the window and for yt-dlp: some sites tie a session to it.
-    static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+    nonisolated static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
     /// The site a link belongs to, as sessions are kept: "player.vimeo.com" → "vimeo.com".
     nonisolated static func site(of link: String) -> String? {
