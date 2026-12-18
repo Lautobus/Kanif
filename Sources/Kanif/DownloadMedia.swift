@@ -290,18 +290,38 @@ final class DownloadMedia: MediaToolBase, MediaToolModel {
 @MainActor
 protocol SignInHelped: MediaJob {
     var signInHelps: Bool { get }
+    /// The browser's session was copied once already: the next time, its page opens.
+    var browserTried: Bool { get set }
 }
 
-/// Under a row that failed for want of an account: sign in, then it is tried again.
+/// Under a row that failed for want of an account: the default browser's session (Chrome, Firefox…),
+/// or Kanif's own sign-in window (the only one with Safari); then it is tried again.
 struct SignInLine<Job: SignInHelped>: View {
     @ObservedObject var job: Job
 
     var body: some View {
         if case .failed = job.state, job.signInHelps, let link = job.link, let site = SignIns.site(of: link) {
-            Button("Sign In to \(site)…") {
-                SignIns.open(link) { DownloadMedia.shared.queue.retry(job) }
+            HStack(spacing: KanifUI.Space.s) {
+                if let browser = SignIns.browser {
+                    Button("Sign In with \(browser.name)…") {
+                        let first = !job.browserTried
+                        job.browserTried = true
+                        SignIns.signIn(with: browser, link: link, firstTry: first) { DownloadMedia.shared.queue.retry(job) }
+                    }
+                    .buttonStyle(KanifButtonStyle())
+                    .help("Uses your \(browser.name) session on \(site): its cookies for that site only.")
+                    Button("Sign In Here…") {
+                        SignIns.open(link) { DownloadMedia.shared.queue.retry(job) }
+                    }
+                    .buttonStyle(KanifButtonStyle(prominent: false))
+                    .help("Signs in to \(site) in a window of Kanif.")
+                } else {
+                    Button("Sign In to \(site)…") {
+                        SignIns.open(link) { DownloadMedia.shared.queue.retry(job) }
+                    }
+                    .buttonStyle(KanifButtonStyle())
+                }
             }
-            .buttonStyle(KanifButtonStyle())
             .padding(.leading, 60 + KanifUI.Space.m)
             .padding(.bottom, KanifUI.Space.m)
         }
@@ -331,6 +351,7 @@ final class DownloadJob: MediaJob, SignInHelped {
     /// Whether the video downloaded was asked for in MP4 (H.264 and AAC).
     private var madeCompatible: Bool?
     @Published var signInHelps = false
+    var browserTried = false
 
     init(link: String, tab: MediaKind, result: MediaResult) {
         address = link

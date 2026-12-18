@@ -58,6 +58,7 @@ Requirements: a Mac with Apple silicon (M1 or later), macOS 14 or later.
 ## Privacy
 
 - **Two permissions.** Screen Recording, to capture and to freeze the screen under the loupe. Accessibility, for Scrolling Capture only: to scroll a window by itself (without it, you scroll and Kanif follows).
+- **Your browser's session, only when asked.** To download from a site that wants an account (Instagram), « Sign In with Chrome… » on the row copies that site's cookies from your default browser (Chrome, Arc, Brave, Edge or Firefox) into Kanif, and nothing else: never your passwords, never another site's. With Chrome and its family, macOS asks once to let Kanif use the key they lock their cookies with (« Chrome Safe Storage »): choose Always Allow. With Safari, Kanif signs you in in its own window instead.
 - **Everything inside the app.** yt-dlp, gallery-dl and FFmpeg ship inside Kanif, FFmpeg built from source with Apple's frameworks and LAME (for MP3) only. No Homebrew, nothing installed elsewhere.
 - **Online only when asked.** Kanif connects to download the videos, sounds and images you ask for and to update yt-dlp. Nothing else leaves the Mac.
 - **Location removed.** Converted photos lose their GPS position and place names, converted videos their filming location.

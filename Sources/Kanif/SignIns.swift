@@ -65,6 +65,92 @@ enum SignIns {
         await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: records)
     }
 
+    // MARK: The browser's session
+
+    /// The default browser, if Kanif can copy its sessions (not Safari: its own window then).
+    static var browser: SessionBrowser? {
+        guard let app = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://kanif.tools")!),
+              let id = Bundle(url: app)?.bundleIdentifier else { return nil }
+        return SessionBrowser.named(bundleID: id)
+    }
+
+    /// The site's cookies copied from the browser into Kanif's sign-ins; how many.
+    static func copySession(of site: String, from browser: SessionBrowser) async throws -> Int {
+        let cookies = try await Task.detached(priority: .userInitiated) { try browser.cookies(for: site) }.value
+        for cookie in cookies { await store.httpCookieStore.setCookie(cookie) }
+        return cookies.count
+    }
+
+    /// « Sign In with Chrome… » on a row. The first time, the site's session is copied from the
+    /// browser and the work tried again. Not signed in there (nothing to copy, or a first copy that
+    /// didn't do): the page opens in the browser, and coming back to Kanif copies the session and
+    /// tries again. Kanif says first what macOS is about to ask (once per browser).
+    static func signIn(with browser: SessionBrowser, link: String, firstTry: Bool, retry: @escaping @MainActor () -> Void) {
+        guard let site = site(of: link), let url = URL(string: link), explain(browser, site: site) else { return }
+        Task {
+            if firstTry {
+                do {
+                    if try await copySession(of: site, from: browser) > 0 {
+                        retry()
+                        return
+                    }
+                } catch {
+                    tell(error.localizedDescription)
+                    return
+                }
+            }
+            open(url, in: browser) {
+                Task {
+                    do {
+                        _ = try await copySession(of: site, from: browser)
+                        retry()
+                    } catch {
+                        tell(error.localizedDescription)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The page in the browser; `back` once Kanif is in front again.
+    private static func open(_ url: URL, in browser: SessionBrowser, back: @escaping @MainActor () -> Void) {
+        guard let app = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://kanif.tools")!) else { return }
+        var observer: NSObjectProtocol?
+        observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                if let observer { NotificationCenter.default.removeObserver(observer) }
+                back()
+            }
+        }
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// What Kanif is about to do, the first time with a browser: what it copies, and what macOS asks.
+    private static func explain(_ browser: SessionBrowser, site: String) -> Bool {
+        let key = "signIns.explained.\(browser.bundleID)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Sign in with \(browser.name)?"
+        var text = "Kanif copies the cookies of \(site) from \(browser.name), and nothing else: your session there, not your password. If you aren't signed in yet, the page opens in \(browser.name); come back to Kanif once you are."
+        if let item = browser.keychainItem {
+            text += "\n\nmacOS will then ask to let Kanif use “\(item)”, the key \(browser.name) locks its cookies with. Choose Always Allow: it won't ask again."
+        }
+        alert.informativeText = text
+        alert.addButton(withTitle: "Continue")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        UserDefaults.standard.set(true, forKey: key)
+        return true
+    }
+
+    private static func tell(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "The session couldn't be copied"
+        alert.informativeText = message
+        alert.runModal()
+    }
+
     /// yt-dlp's words when a video needs an account.
     nonisolated static func helps(_ message: String) -> Bool {
         message.contains("requires being signed in") || message == DownloadPipeline.privateMessage

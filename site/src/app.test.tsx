@@ -15,8 +15,8 @@ describe("the prerendered page", () => {
     expect(html).not.toContain("Three switches for the Mac");
   });
 
-  it("keeps the six privacy facts", () => {
-    for (const fact of ["One permission", "Everything inside the app", "Online only when asked",
+  it("keeps the seven privacy facts", () => {
+    for (const fact of ["Two permissions", "Your browser, only when asked", "Everything inside the app", "Online only when asked",
       "Location removed", "Notarized", "Open source"]) expect(html).toContain(fact);
   });
 });

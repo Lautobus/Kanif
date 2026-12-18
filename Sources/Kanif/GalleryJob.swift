@@ -12,6 +12,7 @@ final class GalleryJob: MediaJob, SignInHelped {
     private var images: [URL] = []
     private var videosLeft = 0
     @Published var signInHelps = false
+    var browserTried = false
 
     init(link: String, result: MediaResult) {
         address = link

@@ -164,6 +164,8 @@ struct MediaRow<Model: MediaToolModel>: View {
             }
         }
         .padding(.top, KanifUI.Space.xs)
+        // Without its result under it (refused, or being looked at), room above the next row's line.
+        .padding(.bottom, showsResult ? 0 : KanifUI.Space.s)
         .onHover { hovering = $0 }
         .animation(KanifUI.moderate, value: showsResult)
         .contextMenu {
