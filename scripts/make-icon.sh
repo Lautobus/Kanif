@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds Resources/AppIcon.icns from Resources/AppIcon-1024.png, the felt cube of December 2026
+# Builds Resources/AppIcon.icns from Resources/AppIcon-1024.png, the cube « Coussin » of December 2026
 # (on a transparent background, its body at 824 of 1024 as in macOS's icon grid).
 # Called by build.sh on every build, so the icon always matches the artwork.
 set -euo pipefail
