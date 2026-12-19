@@ -127,15 +127,20 @@ final class ScrollStitcher {
     /// `held`: a share of the rows that scroll on screen (0 to 0.6) that new rows travel up before they're
     /// kept (a film: what fades in or loads as it comes into view has time to show). The rows held back come
     /// from the last picture, which `rest(on:)` makes the one at rest.
-    func add(_ frame: ScrollFrame, previous: ScrollFrame? = nil, expected: Int? = nil, held: Double = 0) -> Step {
+    /// `within`: how far the content can have moved since the last picture placed, in pixels, when Kanif
+    /// knows it (what it scrolled since): moves outside are not considered (a page whose rows repeat, like
+    /// a log or a table, offers several places that look right).
+    func add(_ frame: ScrollFrame, previous: ScrollFrame? = nil, expected: Int? = nil, held: Double = 0,
+             within: ClosedRange<Int>? = nil) -> Step {
         guard frame.width == width, frame.height == frameHeight, !isFull else { return .lost }
         let prints = Prints(frame, scale: scale, previous: previous)
-        var located = Self.locate(prints, against: anchorPrints, sureOnly: expected != nil, known: lastFound)
+        var located = Self.locate(prints, against: anchorPrints, sureOnly: expected != nil, known: lastFound, within: within)
         // Rows held back: what the last picture showed below the rows kept was still changing (fading in,
         // loading), and may not look like it any more. The picture is then placed against the rows kept,
         // which no longer change.
         if located == nil, held > 0, let tail, tail > (lastFound?.top ?? 0) + 8 * scale {
-            located = Self.locate(prints, against: Prints(keptAsPicture(down: tail), scale: scale), sureOnly: true, known: lastFound)
+            located = Self.locate(prints, against: Prints(keptAsPicture(down: tail), scale: scale), sureOnly: true, known: lastFound,
+                                  within: within)
             if located != nil { Self.trace?("placed against the rows kept") }
         }
         if located == nil, let expected, expected >= minimumMove, let last = lastFound {
@@ -477,7 +482,8 @@ final class ScrollStitcher {
     /// `sureOnly`: no guessing that it didn't move when unsure (the caller knows better: nil then).
     /// `known`: what the last move found (the top bar, the pinned boxes at the bottom): cells there stay in
     /// place whether the page moved or not, so they don't vote for "it didn't move".
-    static func locate(_ b: Prints, against a: Prints, sureOnly: Bool = false, known: Found? = nil) -> Found? {
+    static func locate(_ b: Prints, against a: Prints, sureOnly: Bool = false, known: Found? = nil,
+                       within: ClosedRange<Int>? = nil) -> Found? {
         let h = a.rows.count
         var top = 0
         while top < h && a.rows[top] == b.rows[top] { top += 1 }
@@ -550,6 +556,7 @@ final class ScrollStitcher {
                 votes[ia - i, default: 0] += 1
             }
         }
+        if let within { votes = votes.filter { $0.key == 0 || within.contains($0.key) } }
         let ranked = votes.sorted { $0.value > $1.value }.prefix(3).map { "\($0.key):\($0.value)" }.joined(separator: " ")
         trace?("votes \(ranked)")
 
@@ -839,18 +846,19 @@ final class ScrollAssembly {
 
     /// What each part did with this picture, in the order of `parts`.
     /// `expected`: how far each part was moved, by its left edge, when known (see ScrollStitcher.add).
-    func add(_ frame: ScrollFrame, previous: ScrollFrame? = nil, expected: [Int: Int] = [:], held: Double = 0) -> [ScrollStitcher.Step] {
+    func add(_ frame: ScrollFrame, previous: ScrollFrame? = nil, expected: [Int: Int] = [:], held: Double = 0,
+             within: ClosedRange<Int>? = nil) -> [ScrollStitcher.Step] {
         if history != nil {
             if history!.count < 8 { history!.append((frame, previous, expected[parts[mainIndex].x])) } else { history = nil }
         }
         guard let first else {
             return parts.map { part in
-                parts.count == 1 ? part.stitcher.add(frame, previous: previous, expected: expected[part.x], held: held)
+                parts.count == 1 ? part.stitcher.add(frame, previous: previous, expected: expected[part.x], held: held, within: within)
                     : part.stitcher.add(Self.crop(frame, part.x, part.width), previous: previous.map { Self.crop($0, part.x, part.width) },
-                                        expected: expected[part.x], held: held)
+                                        expected: expected[part.x], held: held, within: within)
             }
         }
-        let step = parts[0].stitcher.add(frame, previous: previous, expected: expected[0], held: held)
+        let step = parts[0].stitcher.add(frame, previous: previous, expected: expected[0], held: held, within: within)
         guard case .added = step else { return [step] }
         self.first = nil
         let left = joined.left ? 0 : parts[0].stitcher.panels?.left ?? 0
@@ -867,7 +875,7 @@ final class ScrollAssembly {
         parts = cuts.map { Part(x: $0.x, width: $0.width, stitcher: ScrollStitcher(first: Self.crop(first, $0.x, $0.width), scale: scale),
                                 isMain: $0.main, showsOwn: $0.own) }
         history = nil // the panels aren't tried on their own while the content scrolls in one move
-        return parts.map { $0.stitcher.add(Self.crop(frame, $0.x, $0.width), held: held) }
+        return parts.map { $0.stitcher.add(Self.crop(frame, $0.x, $0.width), held: held, within: within) }
     }
 
     /// Whether the content's part of a picture could be placed now (see ScrollStitcher.canPlace).

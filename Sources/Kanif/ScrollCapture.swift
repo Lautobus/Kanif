@@ -246,7 +246,9 @@ final class ScrollCapture: ObservableObject {
         }
         #endif
         if poster == nil {
-            poster = ScrollPoster(point: wheelPoint, bar: startBar?.bar)
+            let poster = ScrollPoster(point: wheelPoint, bar: startBar?.bar)
+            engine?.scrolledSoFar = { [weak poster] in poster?.sentPath ?? 0 }
+            self.poster = poster
         }
         steer = Steer()
         steer.started = Date()
@@ -686,6 +688,12 @@ final class ScrollEngine: @unchecked Sendable {
     private var previewedRows = 0, previewPixels = 0
     /// The stitcher the preview follows: the content's, which changes once if panels are found beside it.
     private var previewSource: ObjectIdentifier?
+    /// How far Kanif has scrolled in all, both ways (points), when it scrolls: a picture can't have moved
+    /// farther than that since the last one placed.
+    var scrolledSoFar: (() -> CGFloat)?
+    private var scrolledAtLastPlaced: CGFloat = 0
+    private let scale: Int
+
     /// The newest rows of the content, shrunk for the preview, on the main thread; `true`: start again
     /// (the content was found to be narrower than the whole part).
     var onPreview: (@MainActor (CGImage, Bool) -> Void)?
@@ -693,6 +701,7 @@ final class ScrollEngine: @unchecked Sendable {
 
     init(first: ScrollFrame, scale: Int, space: CGColorSpace?, previewWidth: Int, crop: CGRect) {
         assembly = ScrollAssembly(first: first, scale: scale)
+        self.scale = scale
         self.space = space
         self.previewWidth = previewWidth
         self.crop = crop
@@ -733,7 +742,19 @@ final class ScrollEngine: @unchecked Sendable {
     private func join(_ frame: ScrollFrame) {
         guard frame.width == assembly.width, frame.height == assembly.frameHeight else { return }
         let began = Date()
-        let steps = assembly.add(frame, held: Self.held)
+        // The farthest the content can have moved since the last picture placed: what was scrolled since
+        // (half as much again, an app may scroll more than it's sent), plus 120 points (a picture shows the
+        // window a moment before it's joined).
+        let scrolled = scrolledSoFar?()
+        var within: ClosedRange<Int>?
+        if let scrolled {
+            let since: CGFloat = scrolled - scrolledAtLastPlaced
+            let points: CGFloat = since * 1.5 + 120
+            let reach = Int(points * CGFloat(scale))
+            within = -reach...reach
+        }
+        let steps = assembly.add(frame, held: Self.held, within: within)
+        if let scrolled, case .added = steps[assembly.mainIndex] { scrolledAtLastPlaced = scrolled }
         let took = Date().timeIntervalSince(began)
         let step = steps[assembly.mainIndex]
         let now = Date()
@@ -871,6 +892,9 @@ final class ScrollPoster: @unchecked Sendable {
     }
     /// Points sent down, in all.
     var sentForward: CGFloat { lock.withLock { _sentForward } }
+    /// Points sent, both ways, in all.
+    var sentPath: CGFloat { lock.withLock { _sentPath } }
+    private var _sentPath: CGFloat = 0
     /// The bar is at its end (nothing more below).
     var atEnd: Bool { lock.withLock { _atEnd } }
     /// You're using the mouse: since when (the wheel waits until it has rested a second).
@@ -943,6 +967,7 @@ final class ScrollPoster: @unchecked Sendable {
         }
         if whole != 0 {
             _sent += whole
+            _sentPath += abs(whole)
             if whole > 0 { _sentForward += whole }
         }
         var phase: CGScrollPhase?
