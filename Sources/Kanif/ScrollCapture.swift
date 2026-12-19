@@ -161,7 +161,11 @@ final class ScrollCapture: ObservableObject {
         warning = nil
         let engine = ScrollEngine(first: first, scale: Int(scale.rounded()), space: colorSpace,
                                   previewWidth: Int(Self.previewWidth * 2), crop: crop)
-        engine.onPreview = { [weak self] slice in self?.preview.append(PreviewSlice(id: self?.preview.count ?? 0, image: slice)) }
+        engine.onPreview = { [weak self] slice, restart in
+            guard let self else { return }
+            if restart { preview = [] }
+            preview.append(PreviewSlice(id: preview.count, image: slice))
+        }
         self.engine = engine
         let feed = WindowFeed(crop: crop)
         let labTap: ((CMSampleBuffer) -> Void)? = {
@@ -613,8 +617,11 @@ final class ScrollEngine: @unchecked Sendable {
     private let space: CGColorSpace?
     private let previewWidth: Int
     private var previewedRows = 0, previewPixels = 0
-    /// The newest rows of the content, shrunk for the preview, on the main thread.
-    var onPreview: (@MainActor (CGImage) -> Void)?
+    /// The stitcher the preview follows: the content's, which changes once if panels are found beside it.
+    private var previewSource: ObjectIdentifier?
+    /// The newest rows of the content, shrunk for the preview, on the main thread; `true`: start again
+    /// (the content was found to be narrower than the whole part).
+    var onPreview: (@MainActor (CGImage, Bool) -> Void)?
     let crop: CGRect
 
     init(first: ScrollFrame, scale: Int, space: CGColorSpace?, previewWidth: Int, crop: CGRect) {
@@ -701,6 +708,13 @@ final class ScrollEngine: @unchecked Sendable {
 
     private func updatePreview() {
         let stitcher = assembly.main
+        var restart = false
+        if previewSource != ObjectIdentifier(stitcher) {
+            restart = previewSource != nil
+            previewSource = ObjectIdentifier(stitcher)
+            previewedRows = 0
+            previewPixels = 0
+        }
         let kept = stitcher.keptRows
         let target = Int((Double(kept) * Double(previewWidth) / Double(stitcher.width)).rounded())
         let height = target - previewPixels
@@ -711,7 +725,7 @@ final class ScrollEngine: @unchecked Sendable {
         previewedRows = kept
         previewPixels = target
         let onPreview = self.onPreview
-        DispatchQueue.main.async { MainActor.assumeIsolated { onPreview?(image) } }
+        DispatchQueue.main.async { MainActor.assumeIsolated { onPreview?(image, restart) } }
     }
 
     static func scaled(_ pixels: ArraySlice<UInt8>, width: Int, rows: Int, toWidth pw: Int, height: Int?,

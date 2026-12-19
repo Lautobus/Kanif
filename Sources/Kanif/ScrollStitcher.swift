@@ -507,7 +507,8 @@ final class ScrollStitcher {
                 b.luma.withUnsafeBufferPointer { lb in
                     for (j, cols) in bands.enumerated() {
                         let o = j * m
-                        for i in max(0, -d, below)..<min(m, m - d) {
+                        // The rows that overlap at this move, below the head (none when the move is longer).
+                        for i in max(0, -d, below)..<max(0, -d, below, min(m, m - d)) {
                             let ia = i + d
                             // Cells pinned in place, in either picture, didn't move with the page.
                             guard ca.detail[o + ia], cb.prints[o + i] != ca.prints[o + i],
@@ -586,7 +587,8 @@ final class ScrollStitcher {
                     for i in 0..<m where na.detail[i] { countA[na.prints[i], default: 0] += 1 }
                     for i in 0..<m where nb.detail[i] { countB[nb.prints[i], default: 0] += 1 }
                     var any = false
-                    for i in (max(0, h / 2 - top))..<m where nb.detail[i] && nb.prints[i] == na.prints[i]
+                    // The lower half of the picture (nothing when the rows that move are all above it).
+                    for i in min(m, max(0, h / 2 - top))..<m where nb.detail[i] && nb.prints[i] == na.prints[i]
                         && countB[nb.prints[i]] == 1 && countA[na.prints[i]] == 1 {
                         stayed[i] = true
                         any = true
