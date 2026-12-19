@@ -14,8 +14,9 @@ INSTALL="${INSTALL:-1}"
 # the Developer ID certificate if the keychain holds one (needed to notarize, see scripts/make-dmg.sh),
 # else the personal "Lautobus Apps" certificate (scripts/make-signing-cert.sh), else ad hoc.
 # SIGN_IDENTITY="…" picks another one.
-# Tools carried inside the app (see scripts/fetch-tools.sh).
-HELPERS=(yt-dlp ffmpeg ffprobe gallery-dl)
+# Tools carried inside the app (see scripts/fetch-tools.sh): ffmpeg and ffprobe here, and one Python
+# (Contents/Resources/python) that runs yt-dlp and gallery-dl.
+HELPERS=(ffmpeg ffprobe)
 
 echo "→ Compiling"
 swift build -c release
@@ -31,7 +32,8 @@ rm -rf build
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp ".build/release/$EXECUTABLE" "$STAGE/Contents/MacOS/$EXECUTABLE"
 for helper in $HELPERS; do cp "vendor/bin/$helper" "$STAGE/Contents/MacOS/$helper"; done
-cp vendor/bin/yt-dlp.version "$STAGE/Contents/Resources/"
+ditto vendor/python "$STAGE/Contents/Resources/python"
+cp vendor/bin/yt-dlp.zip vendor/bin/yt-dlp.version "$STAGE/Contents/Resources/"
 cp Resources/AppIcon.icns "$STAGE/Contents/Resources/"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$STAGE/Contents/Info.plist"
 
@@ -64,6 +66,10 @@ name_icon_by_content "$STAGE"
 
 TO_SIGN=("$STAGE"/Contents/Frameworks/*.dylib)
 for helper in $HELPERS; do TO_SIGN+=("$STAGE/Contents/MacOS/$helper"); done
+# Python and every library it loads (its own modules, the packages'), found by what they are.
+for item in "$STAGE"/Contents/Resources/python/**/*(N.); do
+  [[ "$(file -b "$item")" == Mach-O* ]] && TO_SIGN+=("$item")
+done
 
 echo "→ Signature"
 DEVELOPER_ID="$(security find-identity -v -p codesigning | awk -F'"' '/"Developer ID Application: / {print $2; exit}')"
@@ -83,25 +89,17 @@ fi
 SIGN_FLAGS=(--force --sign "$SIGN" --options runtime)
 # A Developer ID signature carries a secure timestamp, which notarization requires.
 [[ "$SIGN" == "Developer ID Application: "* ]] && SIGN_FLAGS+=(--timestamp)
-# Hardened runtime (no injected libraries, no debugger, no DYLD_ variables) on everything:
-# notarization requires it. yt-dlp and gallery-dl, packaged Pythons that load the libraries they
-# unpack at run time, get one exception each (Resources/yt-dlp.entitlements,
-# Resources/gallery-dl.entitlements). Inner parts first, then the app. The keychain asks at most
-# once per call, and never again once Always Allow has been chosen.
+# Hardened runtime (no injected libraries, no debugger, no DYLD_ variables) on everything, without
+# exception: notarization requires it, and every library Python loads carries the same signature.
+# Inner parts first, then the app. The keychain asks at most once per call, and never again once
+# Always Allow has been chosen.
 # Sparkle's own programs, inner ones first (as its documentation says: no --deep).
 SPARKLE="$STAGE/Contents/Frameworks/Sparkle.framework/Versions/B"
 codesign "${SIGN_FLAGS[@]}" "$SPARKLE/XPCServices/Installer.xpc"
 codesign "${SIGN_FLAGS[@]}" --preserve-metadata=entitlements "$SPARKLE/XPCServices/Downloader.xpc"
 codesign "${SIGN_FLAGS[@]}" "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app"
 codesign "${SIGN_FLAGS[@]}" "$STAGE/Contents/Frameworks/Sparkle.framework"
-OTHER_SIGN=()
-for item in "${TO_SIGN[@]}"; do
-  case "$(basename "$item")" in
-    yt-dlp|gallery-dl) codesign "${SIGN_FLAGS[@]}" --entitlements "Resources/$(basename "$item").entitlements" "$item" ;;
-    *) OTHER_SIGN+=("$item") ;;
-  esac
-done
-codesign "${SIGN_FLAGS[@]}" "${OTHER_SIGN[@]}" "$STAGE"
+codesign "${SIGN_FLAGS[@]}" "${TO_SIGN[@]}" "$STAGE"
 
 if [[ "$INSTALL" == "0" ]]; then
   echo "✓ Kanif $VERSION ($BUILD) assembled in $STAGE (not installed)."

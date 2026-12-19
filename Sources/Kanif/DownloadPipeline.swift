@@ -5,7 +5,7 @@ import Foundation
 // command line on real videos.
 
 struct DownloadTools: Sendable {
-    var ytDlp: URL
+    var ytDlp: ToolCommand
     var ffmpeg: URL
     /// A site's sign-in (SignIns.swift): its cookies file, and the browser they came from.
     var cookies: URL? = nil
@@ -95,7 +95,7 @@ enum DownloadPipeline {
 
     /// yt-dlp's description of a link: one video, or a playlist whose entries are not described.
     static func describe(_ link: String, playlist: Bool, tools: DownloadTools) async throws -> [String: Any] {
-        let result = await Shell.run(tools.ytDlp.path, tools.withSignIn(YtDlp.describe(link, playlist: playlist)))
+        let result = await tools.ytDlp.run(tools.withSignIn(YtDlp.describe(link, playlist: playlist)))
         try Task.checkCancellation()
         guard result.status == 0, let data = result.output.data(using: .utf8),
               let info = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
@@ -235,7 +235,7 @@ enum DownloadPipeline {
             var destinations: [String] = []
         }
         let found = Found()
-        let ran = await Shell.run(tools.ytDlp.path, tools.withSignIn(arguments)) { line, isError in
+        let ran = await tools.ytDlp.run(tools.withSignIn(arguments)) { line, isError in
             if line.hasPrefix(YtDlp.file) {
                 found.lock.withLock { found.file = String(line.dropFirst(YtDlp.file.count)) }
             } else if line.hasPrefix(YtDlp.height) {
@@ -295,7 +295,7 @@ enum DownloadPipeline {
         // --ignore-errors says: that track is left out, and the others are asked again.
         var remaining = keys
         for _ in 0..<5 where !remaining.isEmpty && !Task.isCancelled {
-            let status = await Shell.run(tools.ytDlp.path, tools.withSignIn(YtDlp.subtitles(infoFile: description.path, keys: remaining,
+            let status = await tools.ytDlp.run(tools.withSignIn(YtDlp.subtitles(infoFile: description.path, keys: remaining,
                                                                                                 folder: subtitles.path))) { _, _ in }.status
             let broken = removePieces(in: subtitles)
             let onDisk = subtitleFiles(in: folder)

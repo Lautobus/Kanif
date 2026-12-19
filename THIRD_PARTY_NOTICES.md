@@ -1,6 +1,6 @@
 # Third-party notices
 
-Kanif's own code is under the MIT License (see [LICENSE](LICENSE)). The app built by `./build.sh`, and the `.dmg` on the Releases page, also carry the programs below. FFmpeg (with LAME inside it), yt-dlp and gallery-dl are separate programs that Kanif runs; Sparkle is a framework Kanif links to. Their code is not part of this repository.
+Kanif's own code is under the MIT License (see [LICENSE](LICENSE)). The app built by `./build.sh`, and the `.dmg` on the Releases page, also carry the programs below. FFmpeg (with LAME inside it), Python and the yt-dlp and gallery-dl it runs are separate programs that Kanif runs; Sparkle is a framework Kanif links to. Their code is not part of this repository.
 
 ## FFmpeg (ffmpeg, ffprobe)
 
@@ -21,15 +21,31 @@ Kanif uses LAME to encode MP3 (https://lame.sourceforge.io).
 ## yt-dlp
 
 - **License:** The Unlicense (public domain), https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE.
-- **Source:** https://github.com/yt-dlp/yt-dlp. `scripts/fetch-tools.sh` downloads the official standalone macOS build (`yt-dlp_macos`) and checks it against the release's `SHA2-256SUMS`.
-- The standalone build bundles a Python interpreter and libraries, each under its own license; yt-dlp lists them in https://github.com/yt-dlp/yt-dlp/blob/master/THIRD_PARTY_LICENSES.txt.
+- **Source:** https://github.com/yt-dlp/yt-dlp. `scripts/fetch-tools.sh` downloads the official zip (`yt-dlp`, with yt-dlp-ejs inside, also under the Unlicense) and checks it against the release's `SHA2-256SUMS`. Kanif runs it, unmodified, with the Python below.
 
 ## gallery-dl
 
 - **License:** GNU General Public License, version 2 (GPL-2.0-only). Copyright 2014-2026 Mike Fährmann. Its LICENSE file is "GNU GENERAL PUBLIC LICENSE, Version 2, June 1991", and each source file says it may be redistributed and modified "under the terms of the GNU General Public License version 2 as published by the Free Software Foundation".
-- **What Kanif carries:** gallery-dl 1.32.22, as the project's standalone macOS build (`gallery-dl_macos`) of 5 December 2026: https://github.com/gdl-org/builds/releases/tag/2026.12.05. It was made by the project's own workflow (`.github/workflows/executables.yml`, PyInstaller) from the commit tagged v1.32.22. `scripts/fetch-tools.sh` downloads it and checks it against a SHA-256 written in the script. Kanif runs it unmodified, as a separate program, like ffmpeg: it is not linked to Kanif's code.
+- **What Kanif carries:** gallery-dl 1.32.22, its official wheel from PyPI (`gallery_dl-1.32.22-py3-none-any.whl`, SHA-256 in `scripts/python-packages.txt`), installed unmodified as a package of the Python below, compiled to bytecode. Its LICENSE file travels with it (`gallery_dl-1.32.22.dist-info`). Kanif runs it as a separate program, like ffmpeg: it is not linked to Kanif's code.
 - **Source:** gallery-dl moved its development to https://codeberg.org/mikf/gallery-dl. The source of the version carried: https://codeberg.org/mikf/gallery-dl/src/tag/v1.32.22 (commit fcc8fb3118f5ffd80f39fd33df5e4c5b4669ce3f), and its release tarball on PyPI, https://pypi.org/project/gallery-dl/1.32.22/ (`gallery_dl-1.32.22.tar.gz`, SHA-256 4f5aa4ce08a192783bae93c97107faf93541a39b5780a979ea6a2e4793f4bc91).
-- The standalone build bundles a Python interpreter and libraries (requests, yt-dlp, PySocks, PyYAML, truststore…), each under its own license.
+
+## Python (for yt-dlp and gallery-dl)
+
+- **License:** Python Software Foundation License Version 2 (PSF-2.0). Its LICENSE.txt, which also lists the licenses of the libraries built into CPython (OpenSSL, libffi, expat, zlib, SQLite, mpdecimal…), is in the app at `Contents/Resources/python/lib/python3.14/LICENSE.txt`.
+- **What Kanif carries:** CPython 3.14, as built by the python-build-standalone project (https://github.com/astral-sh/python-build-standalone, release and SHA-256 pinned in `scripts/fetch-tools.sh`), unmodified but trimmed: modules neither tool uses removed (Tcl/Tk, IDLE, pip…), every module compiled to bytecode, the standard library zipped.
+- **Packages** (from PyPI, unmodified, each wheel's version and SHA-256 in `scripts/python-packages.txt`; each one's license file travels with it in its `.dist-info` folder):
+  - brotli: MIT
+  - certifi: Mozilla Public License 2.0 (MPL-2.0)
+  - cffi: MIT-0
+  - charset-normalizer: MIT
+  - curl_cffi: MIT
+  - idna: BSD-3-Clause
+  - pycparser: BSD-3-Clause
+  - pycryptodomex: BSD and public domain
+  - requests: Apache-2.0
+  - urllib3: MIT
+  - websockets: BSD-3-Clause
+  - gallery-dl: GPL-2.0-only (above)
 
 ## Sparkle (updates)
 

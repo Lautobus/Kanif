@@ -1,7 +1,20 @@
 import AppKit
 
-/// The command-line tools Kanif carries in Contents/MacOS (see scripts/fetch-tools.sh):
-/// nothing is taken from the Mac itself (Homebrew, PATH…).
+/// A tool Kanif runs: an executable and the arguments that always come first (a Python tool: the
+/// Python, its flags and the tool). Run through Shell.run, the one runner.
+struct ToolCommand: Sendable {
+    let path: String
+    let leading: [String]
+
+    func run(_ arguments: [String], environment: [String: String] = [:], stop: Shell.Stop = .interrupt,
+             onLine: (@Sendable (_ line: String, _ isError: Bool) -> Void)? = nil) async -> Shell.Result {
+        await Shell.run(path, leading + arguments, environment: environment, stop: stop, onLine: onLine)
+    }
+}
+
+/// The command-line tools Kanif carries (see scripts/fetch-tools.sh): ffmpeg and ffprobe in
+/// Contents/MacOS, and one Python in Contents/Resources/python for yt-dlp and gallery-dl. Nothing is
+/// taken from the Mac itself (Homebrew, PATH…).
 enum BundledTools {
     struct Missing: LocalizedError {
         let name: String
@@ -23,16 +36,33 @@ enum BundledTools {
         return url
     }
 
+    // MARK: Python
+
+    /// The Python yt-dlp and gallery-dl share. `-I`: nothing from the environment or the user's
+    /// folders (PYTHONPATH, PYTHONSTARTUP, the user's site-packages). `-B`: it never writes bytecode,
+    /// so never into the signed app (its own comes compiled).
+    private static func python(_ leading: [String]) throws -> ToolCommand {
+        let python = kanifBundleURL.appendingPathComponent("Contents/Resources/python/bin/python3.14")
+        guard FileManager.default.isExecutableFile(atPath: python.path) else { throw Missing(name: "python3.14") }
+        return ToolCommand(path: python.path, leading: ["-I", "-B"] + leading)
+    }
+
     // MARK: yt-dlp
 
-    /// yt-dlp runs from Kanif's own folder in Application Support, so it can update itself
-    /// (video sites change often) without touching the signed app.
+    /// Kanif's own folder in Application Support: yt-dlp's copy, the Media tools' lists and work.
+    /// yt-dlp (its official zip, run by Kanif's Python) runs from there, so it can update itself
+    /// (video sites change often) without touching the signed app. Developer aid:
+    /// `--support-folder <path>` puts it elsewhere, so a development build never touches the
+    /// installed Kanif's.
     static var supportDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let folder = DeveloperAids.value(after: "--support-folder") { return URL(fileURLWithPath: folder, isDirectory: true) }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Kanif", isDirectory: true)
     }
 
-    private static var ytDlpCopy: URL { supportDirectory.appendingPathComponent("yt-dlp") }
+    private static var ytDlpCopy: URL { supportDirectory.appendingPathComponent("yt-dlp.zip") }
+    /// Where versions before the shared Python kept yt-dlp, as a program of its own (36 MB).
+    private static var formerYtDlpCopy: URL { supportDirectory.appendingPathComponent("yt-dlp") }
     private static var ytDlpCopyVersion: URL { supportDirectory.appendingPathComponent("yt-dlp.version") }
 
     private static func readVersion(_ url: URL?) -> String {
@@ -44,36 +74,43 @@ enum BundledTools {
     /// nothing but Kanif decides what yt-dlp runs.
     static let ytDlpSafety = YtDlp.safety
 
-    /// The yt-dlp to run: Kanif's copy, refreshed from the app when the app carries a newer one.
-    static func ytDlp() throws -> URL {
+    /// Kanif's copy of yt-dlp, refreshed from the app when the app carries a newer one.
+    private static func ytDlpZip() throws -> URL {
         let fileManager = FileManager.default
-        let bundled = try require("yt-dlp")
+        let bundled = kanifBundleURL.appendingPathComponent("Contents/Resources/yt-dlp.zip")
+        guard fileManager.fileExists(atPath: bundled.path) else { throw Missing(name: "yt-dlp") }
         let bundledVersion = readVersion(kanifBundleURL.appendingPathComponent("Contents/Resources/yt-dlp.version"))
         let copyVersion = readVersion(ytDlpCopyVersion)
         // Versions are dates (2026.11.20), so text order is time order.
-        if !fileManager.isExecutableFile(atPath: ytDlpCopy.path) || copyVersion < bundledVersion {
+        if !fileManager.fileExists(atPath: ytDlpCopy.path) || copyVersion < bundledVersion {
             try fileManager.createDirectory(at: supportDirectory, withIntermediateDirectories: true)
             if fileManager.fileExists(atPath: ytDlpCopy.path) { try fileManager.removeItem(at: ytDlpCopy) }
-            try fileManager.copyItem(at: bundled, to: ytDlpCopy)
+            // The file itself, never a link to it (a development build links to vendor/): -U
+            // rewrites the copy.
+            try fileManager.copyItem(at: bundled.resolvingSymlinksInPath(), to: ytDlpCopy)
             try bundledVersion.write(to: ytDlpCopyVersion, atomically: true, encoding: .utf8)
         }
+        try? fileManager.removeItem(at: formerYtDlpCopy)
         return ytDlpCopy
     }
 
+    /// The yt-dlp to run: Kanif's copy, by Kanif's Python.
+    static func ytDlp() throws -> ToolCommand { try python([ytDlpZip().path]) }
+
     /// Version of the yt-dlp Kanif runs (from its own record, else by asking it).
     static func ytDlpVersion() async -> String {
-        guard let executable = try? ytDlp() else { return "not found" }
+        guard let ytDlp = try? ytDlp() else { return "not found" }
         let recorded = readVersion(ytDlpCopyVersion)
         if !recorded.isEmpty { return recorded }
-        return await Shell.run(executable.path, ytDlpSafety + ["--version"]).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return await ytDlp.run(ytDlpSafety + ["--version"]).output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// `yt-dlp -U`. Returns a sentence for the user.
+    /// `yt-dlp -U`: it replaces its zip in Application Support. Returns a sentence for the user.
     static func updateYtDlp() async -> String {
         do {
-            let executable = try ytDlp()
-            let update = await Shell.run(executable.path, ytDlpSafety + ["-U"])
-            let version = await Shell.run(executable.path, ytDlpSafety + ["--version"]).output
+            let ytDlp = try ytDlp()
+            let update = await ytDlp.run(ytDlpSafety + ["-U"])
+            let version = await ytDlp.run(ytDlpSafety + ["--version"]).output
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             if !version.isEmpty { try? version.write(to: ytDlpCopyVersion, atomically: true, encoding: .utf8) }
             if update.status == -1, !update.error.isEmpty { return "The video downloader couldn't start: \(update.error)" }
@@ -94,20 +131,23 @@ enum BundledTools {
     /// values it unpickles (a planted file could run code).
     static let galleryDlSafety = ["--config-ignore", "--cache-file", ":memory:"]
 
-    /// The environment gallery-dl also needs: when it hands a link to the yt-dlp built into it,
-    /// that yt-dlp loads plugins from its folders (~/.config/yt-dlp/plugins…), whatever the
-    /// arguments; only this variable stops it. Add it to the process's environment.
+    /// The environment gallery-dl also needs: when it hands a link to yt-dlp, that yt-dlp loads
+    /// plugins from its folders (~/.config/yt-dlp/plugins…), whatever the arguments; only this
+    /// variable stops it. Add it to the process's environment.
     static let galleryDlEnvironment = ["YTDLP_NO_PLUGINS": "1"]
 
-    /// The gallery-dl Kanif carries, run from the app itself. Never pass it `-U` or `--update…`:
-    /// it would replace itself inside the signed app.
-    static func galleryDl() throws -> URL { try require("gallery-dl") }
+    /// The gallery-dl Kanif carries, a package of Kanif's Python. The links it hands to yt-dlp
+    /// (some posts' videos) go to Kanif's own copy of yt-dlp, the one that updates itself: added to
+    /// Python's path last, after gallery-dl's own packages. Never pass it `-U` or `--update…`.
+    static func galleryDl() throws -> ToolCommand {
+        try python(["-c", "import sys; sys.path.append(sys.argv.pop(1)); from gallery_dl import main; sys.exit(main())",
+                    ytDlpZip().path])
+    }
 
-    /// Version of the gallery-dl Kanif carries ("1.32.22"; it says "1.32.22:2026.12.05", the
-    /// date being the day its build was made).
+    /// Version of the gallery-dl Kanif carries ("1.32.22").
     static func galleryDlVersion() async -> String {
-        guard let executable = try? galleryDl() else { return "not found" }
-        let said = await Shell.run(executable.path, galleryDlSafety + ["--version"]).output
+        guard let galleryDl = try? galleryDl() else { return "not found" }
+        let said = await galleryDl.run(galleryDlSafety + ["--version"]).output
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return String(said.prefix { $0 != ":" })
     }

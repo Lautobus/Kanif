@@ -1,0 +1,18 @@
+# The Python packages Kanif carries for yt-dlp and gallery-dl, read by scripts/fetch-tools.sh:
+# exact versions, each wheel checked against its SHA-256 (pip --require-hashes), Apple Silicon
+# and CPython 3.14. They are what yt-dlp's "default" and "curl-cffi" extras ask for, without
+# yt-dlp itself (its official zip, which updates itself, carries yt-dlp-ejs), without mutagen (only
+# for --embed-* options, which Kanif doesn't use), plus gallery-dl. To renew them: pip download
+# them the same way (fetch-tools.sh shows the line), then write each wheel's version and SHA-256.
+brotli==1.2.1 --hash=sha256:b8b2fc7901b31d5885f26521cf2d74feccdc126a272ba1d879b7545bb25468bc
+certifi==2026.11.20 --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+cffi==2.1.1 --hash=sha256:661c298b4821edebead0c91edd2b00374d67ad7c5a1f7a91d4442633b79d6a72
+charset-normalizer==3.5.3 --hash=sha256:8231365b03b702b516aad35c9515694177ac31c9dc6240326f07308a4c45c708
+curl-cffi==0.17.1 --hash=sha256:0750e2108a9feb614ebeaadba304b864b7cc89a24dcccd1bafd61e6205c02805
+gallery-dl==1.32.22 --hash=sha256:f174599733cb80aa579efc14304850de9b1704f217b220b52bbd34f9d5187655
+idna==3.22 --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
+pycparser==3.12 --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+pycryptodomex==3.24.2 --hash=sha256:18a41772bae7b876d84c768bdec6afb95c3d16da50200956ddcc5fccd2d84549
+requests==2.34.2 --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+urllib3==2.8.1 --hash=sha256:12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435
+websockets==17.4 --hash=sha256:a0457561e8a87a6a3b509e21c35084d7d207ced262139de3f738e9676a476bbd

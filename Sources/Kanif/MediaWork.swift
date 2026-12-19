@@ -83,10 +83,7 @@ enum MediaTool: String {
     }
 
     /// Kanif's own folder for the tool, in Application Support: its list, its pieces of work.
-    var supportFolder: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Kanif/\(name)", isDirectory: true)
-    }
+    var supportFolder: URL { BundledTools.supportDirectory.appendingPathComponent(name, isDirectory: true) }
 }
 
 /// Developer aid: `--tab sound` opens a Media tool on that tab, without changing the one kept.

@@ -1,12 +1,15 @@
 #!/bin/zsh
 # Gets the tools Kanif carries inside the app, so it depends on nothing installed on the Mac:
-#   - yt-dlp: official standalone macOS build from github.com/yt-dlp, SHA-256 checked;
-#   - gallery-dl: official standalone macOS build from github.com/gdl-org/builds, SHA-256 pinned;
+#   - Python: one CPython (python-build-standalone, Apple Silicon), SHA-256 pinned, for yt-dlp and
+#     gallery-dl, with the packages in scripts/python-packages.txt (each wheel's SHA-256 pinned);
+#   - yt-dlp: its official zip from github.com/yt-dlp, SHA-256 checked, run by that Python;
+#   - gallery-dl: a package of that Python (official wheel from PyPI);
 #   - ffmpeg + ffprobe: compiled here from the official source (ffmpeg.org), using only Apple's
 #     frameworks (VideoToolbox, AudioToolbox) and system libraries, with LAME (MP3) compiled in;
 #     both programs share one set of libraries (vendor/Frameworks).
-# Results go to vendor/bin and vendor/Frameworks (reused by build.sh). FORCE=1 refreshes every
-# tool, FORCE="ffmpeg" (or "yt-dlp", "gallery-dl", several separated by spaces) only the ones named.
+# Results go to vendor/python, vendor/bin and vendor/Frameworks (reused by build.sh). FORCE=1
+# refreshes every tool, FORCE="ffmpeg" (or "python", "yt-dlp", several separated by spaces) only
+# the ones named.
 #   YTDLP_TAG=2026.11.20 FFMPEG_VERSION=9.0.3 ./scripts/fetch-tools.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,12 +20,11 @@ FFMPEG_VERSION="${FFMPEG_VERSION:-9.0.3}"
 # Another LAME_VERSION needs its own LAME_SHA256.
 LAME_VERSION="${LAME_VERSION:-3.100}"
 LAME_SHA256="${LAME_SHA256:-ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e}"
-# gallery-dl's stable releases come with executables for Windows and Linux only; its macOS build
-# (arm64) comes from the project's own daily builds. The one of 2026.12.05 was made from the
-# commit tagged v1.32.22 (its release notes name it). GitHub shows each file's SHA-256 on the
-# release page: another GALLERYDL_TAG needs its own GALLERYDL_SHA256.
-GALLERYDL_TAG="${GALLERYDL_TAG:-2026.12.05}"
-GALLERYDL_SHA256="${GALLERYDL_SHA256:-32b99963731f1f38059be60bb99fa0af17fc49af90624be00757c40acce5a78b}"
+# Python: python-build-standalone's CPython for Apple Silicon, "install_only_stripped". Its SHA-256
+# is in the release's SHA256SUMS: another PYTHON_VERSION or PYTHON_RELEASE needs its own PYTHON_SHA256.
+PYTHON_VERSION="${PYTHON_VERSION:-3.14.11}"
+PYTHON_RELEASE="${PYTHON_RELEASE:-20261215}"
+PYTHON_SHA256="${PYTHON_SHA256:-31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c}"
 
 VENDOR="$PWD/vendor"
 BIN="$VENDOR/bin"
@@ -30,6 +32,9 @@ mkdir -p "$BIN" "$VENDOR/downloads"
 
 # True when FORCE asks to refresh this tool (FORCE=1: every tool).
 refresh() { [[ "${FORCE:-}" == 1 || " ${FORCE:-} " == *" $1 "* ]]; }
+
+# Clean environment: nothing from Homebrew, Anaconda… can leak into the builds.
+CLEAN=(env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME")
 
 # Fails unless the file's SHA-256 is the expected one.
 check_sha256() {
@@ -41,29 +46,89 @@ check_sha256() {
   fi
 }
 
+# ---------- Python, for yt-dlp and gallery-dl ----------
+# One Python for both: as standalone programs, each carried its own Python and unpacked it at every
+# launch (8 s for yt-dlp, 4 s for gallery-dl). Kept small: no Tcl/Tk, IDLE, pip, headers or tests,
+# Apple Silicon only, every module compiled ahead without its source, the standard library in one
+# zip. Nothing is left for Python to write in the signed app (Kanif runs it with -B).
+PYTHON="$VENDOR/python"
+if [[ ! -x "$PYTHON/bin/python3.14" ]] || refresh python; then
+  echo "→ Python $PYTHON_VERSION ($PYTHON_RELEASE)"
+  ARCHIVE="cpython-$PYTHON_VERSION+$PYTHON_RELEASE-aarch64-apple-darwin-install_only_stripped.tar.gz"
+  curl -fL --progress-bar -o "$VENDOR/downloads/$ARCHIVE" \
+    "https://github.com/astral-sh/python-build-standalone/releases/download/$PYTHON_RELEASE/${ARCHIVE//+/%2B}"
+  check_sha256 "$VENDOR/downloads/$ARCHIVE" "$PYTHON_SHA256" Python
+  rm -rf "$PYTHON" "$VENDOR/python-unpacked"
+  mkdir -p "$VENDOR/python-unpacked"
+  tar -xzf "$VENDOR/downloads/$ARCHIVE" -C "$VENDOR/python-unpacked"
+  mv "$VENDOR/python-unpacked/python" "$PYTHON"
+  rmdir "$VENDOR/python-unpacked"
+  PY=("${CLEAN[@]}" "$PYTHON/bin/python3.14" -I)
+  LIB="$PYTHON/lib/python3.14"
+
+  # The packages, each wheel checked against its SHA-256, then unpacked as it is: no installer runs.
+  WHEELS="$VENDOR/downloads/wheels"
+  rm -rf "$WHEELS"
+  mkdir -p "$WHEELS"
+  "${PY[@]}" -m pip download --quiet --disable-pip-version-check --no-deps --require-hashes \
+      --only-binary :all: --platform macosx_14_0_arm64 --python-version 3.14 --implementation cp \
+      --dest "$WHEELS" -r scripts/python-packages.txt
+  rm -rf "$LIB/site-packages"
+  mkdir -p "$LIB/site-packages"
+  "${PY[@]}" -c 'import sys, zipfile; [zipfile.ZipFile(w).extractall(sys.argv[1]) for w in sys.argv[2:]]' \
+      "$LIB/site-packages" "$WHEELS"/*.whl
+
+  # What neither tool uses.
+  find "$PYTHON/bin" -mindepth 1 ! -name python3.14 -exec rm -rf {} +
+  rm -rf "$PYTHON"/{include,share}(N) "$PYTHON"/lib/{itcl,tcl,tk,thread}*(N) \
+      "$PYTHON"/lib/{libpython3.14.dylib,libpython3.14.tbd.in,pkgconfig}(N) "$PYTHON"/lib/libtcl*(N) \
+      "$LIB"/{config-3.14-darwin,ensurepip,idlelib,pydoc_data,tkinter,turtle.py,turtledemo,venv}(N) \
+      "$LIB"/lib-dynload/{_tkinter,_xxtestfuzz,xxsubtype,_curses,_curses_panel}.*.so(N) \
+      "$LIB"/site-packages/Cryptodome/SelfTest(N) "$LIB"/site-packages/*.data(N)
+  # Apple Silicon only, like Kanif: the Intel half of universal libraries goes.
+  for file in "$PYTHON"/**/*.(so|dylib)(N.); do
+    if lipo -archs "$file" | grep -q x86_64; then
+      lipo -thin arm64 "$file" -output "$file.arm64"
+      mv "$file.arm64" "$file"
+    fi
+  done
+  # Every module compiled ahead, without its source, then the standard library in one zip
+  # (lib/python314.zip, on Python's path by default): 11 MB of files become 5.
+  "${PY[@]}" -m compileall -q -b -j0 "$LIB" > /dev/null
+  find "$LIB" -name '*.py' -delete
+  find "$LIB" -name __pycache__ -type d -prune -exec rm -rf {} +
+  # Kept as files: native modules, packages, the build's settings, and Python's license.
+  KEPT=(lib-dynload site-packages _sysconfigdata__darwin_darwin.pyc _sysconfig_vars__darwin_darwin.json LICENSE.txt)
+  ( cd "$LIB" && /usr/bin/zip -q -r -9 -X "$PYTHON/lib/python314.zip" . -x 'lib-dynload/*' 'site-packages/*' \
+      '_sysconfigdata__darwin_darwin.pyc' '_sysconfig_vars__darwin_darwin.json' 'LICENSE.txt' )
+  for item in "$LIB"/*(N); do
+    (( ${KEPT[(Ie)${item:t}]} )) || rm -rf "$item"
+  done
+  # Only system libraries and Apple frameworks are allowed.
+  for file in "$PYTHON"/bin/python3.14 "$PYTHON"/**/*.(so|dylib)(N.); do
+    if otool -L "$file" | tail -n +2 | grep -vE '^\s*(/usr/lib/|/System/Library/)'; then
+      echo "✗ $(basename "$file") depends on an outside library (see above)." >&2
+      exit 1
+    fi
+  done
+  "${PY[@]}" -B -c 'import ssl, sqlite3, ctypes, curl_cffi, Cryptodome.Cipher.AES, brotli, websockets, requests, gallery_dl' \
+    || { echo "✗ Python can't load its packages." >&2; exit 1; }
+  echo "✓ Python $PYTHON_VERSION with $(ls "$WHEELS" | wc -l | tr -d ' ') packages, $(du -sh "$PYTHON" | cut -f1 | tr -d ' ')"
+fi
+
 # ---------- yt-dlp ----------
-if [[ ! -x "$BIN/yt-dlp" ]] || refresh yt-dlp; then
+# Its official zip (yt-dlp's code with yt-dlp-ejs), run by the Python above. Kanif copies it to
+# Application Support, where it updates itself (-U).
+if [[ ! -f "$BIN/yt-dlp.zip" ]] || refresh yt-dlp; then
   TAG="${YTDLP_TAG:-$(curl -fsI https://github.com/yt-dlp/yt-dlp/releases/latest | awk -F/ 'tolower($1) ~ /^location:/ {print $NF}' | tr -d '\r\n')}"
   echo "→ yt-dlp $TAG"
   BASE="https://github.com/yt-dlp/yt-dlp/releases/download/$TAG"
-  curl -fL --progress-bar -o "$VENDOR/downloads/yt-dlp_macos" "$BASE/yt-dlp_macos"
+  curl -fL --progress-bar -o "$VENDOR/downloads/yt-dlp" "$BASE/yt-dlp"
   curl -fsL -o "$VENDOR/downloads/SHA2-256SUMS" "$BASE/SHA2-256SUMS"
-  check_sha256 "$VENDOR/downloads/yt-dlp_macos" "$(grep ' yt-dlp_macos$' "$VENDOR/downloads/SHA2-256SUMS" | cut -d' ' -f1)" yt-dlp
-  install -m 755 "$VENDOR/downloads/yt-dlp_macos" "$BIN/yt-dlp"
+  check_sha256 "$VENDOR/downloads/yt-dlp" "$(grep ' yt-dlp$' "$VENDOR/downloads/SHA2-256SUMS" | cut -d' ' -f1)" yt-dlp
+  install -m 644 "$VENDOR/downloads/yt-dlp" "$BIN/yt-dlp.zip"
   echo "$TAG" > "$BIN/yt-dlp.version"
   echo "✓ yt-dlp $TAG (checksum verified)"
-fi
-
-# ---------- gallery-dl ----------
-if [[ ! -x "$BIN/gallery-dl" ]] || refresh gallery-dl; then
-  echo "→ gallery-dl (build $GALLERYDL_TAG)"
-  curl -fL --progress-bar -o "$VENDOR/downloads/gallery-dl_macos" \
-    "https://github.com/gdl-org/builds/releases/download/$GALLERYDL_TAG/gallery-dl_macos"
-  check_sha256 "$VENDOR/downloads/gallery-dl_macos" "$GALLERYDL_SHA256" gallery-dl
-  install -m 755 "$VENDOR/downloads/gallery-dl_macos" "$BIN/gallery-dl"
-  # What it says of itself ("1.32.22:2026.12.05": version, then build date). No configuration file.
-  "$BIN/gallery-dl" --config-ignore --version > "$BIN/gallery-dl.version"
-  echo "✓ gallery-dl $(< "$BIN/gallery-dl.version") (checksum verified)"
 fi
 
 # ---------- ffmpeg (with LAME) ----------
@@ -73,9 +138,6 @@ fi
 LIBS="$VENDOR/Frameworks"
 ffmpeg_libraries=("$LIBS"/libavcodec.*.dylib(N))
 if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || (( ! ${#ffmpeg_libraries} )) || refresh ffmpeg; then
-  # Clean environment: nothing from Homebrew, Anaconda… can leak into the builds.
-  CLEAN=(env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME")
-
   # LAME first, as a static library only (no lame command, no MP3 decoder: ffmpeg has its own).
   LAME_PREFIX="$VENDOR/lame-$LAME_VERSION-install"
   if [[ ! -f "$LAME_PREFIX/lib/libmp3lame.a" ]] || refresh ffmpeg; then

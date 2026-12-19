@@ -187,19 +187,19 @@ enum GalleryDl {
     /// gallery-dl with the sign-in of the link's site, if Download Media has one: its cookies and
     /// the browser they came from (some sites tie a session to it). `signedIn` says whether it had one.
     private static func run<T>(_ link: String, _ arguments: [String],
-                               _ work: (_ executable: URL, _ arguments: [String], _ signedIn: Bool) async throws -> T) async throws -> T {
-        let executable = try BundledTools.galleryDl()
+                               _ work: (_ galleryDl: ToolCommand, _ arguments: [String], _ signedIn: Bool) async throws -> T) async throws -> T {
+        let galleryDl = try BundledTools.galleryDl()
         let cookies = await SignIns.cookiesFile(for: link)
         defer { if let cookies { try? FileManager.default.removeItem(at: cookies) } }
         let signIn = cookies.map { ["--cookies", $0.path, "--user-agent", SignIns.userAgent] } ?? []
-        return try await work(executable, BundledTools.galleryDlSafety + signIn + arguments + ["--", link], cookies != nil)
+        return try await work(galleryDl, BundledTools.galleryDlSafety + signIn + arguments + ["--", link], cookies != nil)
     }
 
     /// What a link holds: gallery-dl's description of every file, without downloading any. A link
     /// that leads to other pages (a profile to its posts) is followed one step.
     static func describe(_ link: String, following: Bool = true) async throws -> Found {
-        try await run(link, ["--dump-json"]) { executable, arguments, signedIn in
-            let result = await Shell.run(executable.path, arguments, environment: BundledTools.galleryDlEnvironment)
+        try await run(link, ["--dump-json"]) { galleryDl, arguments, signedIn in
+            let result = await galleryDl.run(arguments, environment: BundledTools.galleryDlEnvironment)
             try Task.checkCancellation()
             guard result.status == 0 || !result.output.isEmpty,
                   let messages = (try? JSONSerialization.jsonObject(with: Data(result.output.utf8))) as? [Any] else {
@@ -251,10 +251,10 @@ enum GalleryDl {
 
     /// Downloads the images into `folder`; `done` gets how many are there so far. Returns them.
     static func download(_ link: String, into folder: URL, done: @escaping @Sendable (Int) -> Void) async throws -> [URL] {
-        try await run(link, ["--directory", folder.path, "--filter", imagesOnly, "--no-part"]) { executable, arguments, signedIn in
+        try await run(link, ["--directory", folder.path, "--filter", imagesOnly, "--no-part"]) { galleryDl, arguments, signedIn in
             final class Seen: @unchecked Sendable { let lock = NSLock(); var files: [URL] = []; var error: String? }
             let seen = Seen()
-            let status = await Shell.run(executable.path, arguments, environment: BundledTools.galleryDlEnvironment) { line, isError in
+            let status = await galleryDl.run(arguments, environment: BundledTools.galleryDlEnvironment) { line, isError in
                 if isError {
                     if line.contains("[error]") || line.localizedCaseInsensitiveContains("error") { seen.lock.withLock { seen.error = line } }
                     return

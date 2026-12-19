@@ -75,7 +75,7 @@ cd Kanif
 ./build.sh                       # builds, signs, installs in /Applications and launches Kanif
 ```
 
-The first build downloads yt-dlp and gallery-dl (checksums verified) and compiles FFmpeg and LAME from their official sources, which takes a few minutes; later builds reuse them. Without the certificate, `build.sh` signs ad hoc and macOS asks for the permission again after each update. `INSTALL=0 ./build.sh` builds `build/Kanif.app` without installing it, and `./scripts/make-dmg.sh` packs it into `dist/Kanif-<version>.dmg`.
+The first build downloads Python, yt-dlp and gallery-dl with their packages (checksums verified) and compiles FFmpeg and LAME from their official sources, which takes a few minutes; later builds reuse them. Without the certificate, `build.sh` signs ad hoc and macOS asks for the permission again after each update. `INSTALL=0 ./build.sh` builds `build/Kanif.app` without installing it, and `./scripts/make-dmg.sh` packs it into `dist/Kanif-<version>.dmg`.
 
 ## Documentation
 
@@ -85,4 +85,4 @@ The first build downloads yt-dlp and gallery-dl (checksums verified) and compile
 
 ## License
 
-Kanif is under the [MIT License](LICENSE). The app also carries FFmpeg (LGPL) and yt-dlp (Unlicense): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Kanif is under the [MIT License](LICENSE). The app also carries FFmpeg (LGPL), Python (PSF) with its packages, yt-dlp (Unlicense) and gallery-dl (GPL-2.0): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
