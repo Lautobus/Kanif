@@ -182,14 +182,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.panel.staysOpen = keep
             if !keep { self.panel.makeKey() }
         }
-        CodeReader.shared.hasPermission = { [model] in Capture.hasPermission(model) }
+        QRCodeWindow.shared.hasPermission = { [model] in Capture.hasPermission(model) }
         model.setMenuBarTitle = { [weak self] title in
             self?.statusItem.button?.attributedTitle = title ?? NSAttributedString(string: "")
         }
 
         // Developer aids: `--open <tool id>` runs a tool at launch, `--show-panel` opens the panel
         // (to check it on screen), `--settings [capture|tools|dock]` the panel on Kanif's settings
-        // or the Tools in Dock window, `--qr create [text]` or `--qr read <picture>` a QR code window. With `--snapshot-window
+        // or the Tools in Dock window, `--qr create [text]` or `--qr read [picture]` the QR Code window (`--qr-format svg`). With `--snapshot-window
         // file.png`, they are drawn off screen into a PNG instead (see WindowSnapshot).
         let arguments = DeveloperAids.arguments
         if DeveloperAids.has("--show-panel") {
@@ -224,11 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if DeveloperAids.has("--qr") {
             let given = DeveloperAids.value(after: "--qr", offset: 2)
-            if DeveloperAids.value(after: "--qr") == "read", let given {
-                WindowSnapshot.takeOrShow(CodeReader.shared.demo(given))
-            } else {
-                WindowSnapshot.takeOrShow(CodeMaker.shared.demo(given))
-            }
+            let tab: QRTab = DeveloperAids.value(after: "--qr") == "read" ? .read : .create
+            WindowSnapshot.takeOrShow(QRCodeWindow.shared.demo(tab, given))
         }
         // `--demo-recording-hud`: the recording capsule with a running timer, without recording anything.
         if DeveloperAids.has("--demo-recording-hud") {

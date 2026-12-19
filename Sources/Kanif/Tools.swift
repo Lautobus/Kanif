@@ -124,7 +124,7 @@ enum ToolCatalog {
              help: "Makes the QR code of a link or a text, to copy or save as a picture.",
              run: { m in
                  m.closePanel()
-                 CodeMaker.shared.open(returningTo: m.previousApp)
+                 QRCodeWindow.shared.show(.create, returningTo: m.previousApp)
              }),
 
         // MARK: System

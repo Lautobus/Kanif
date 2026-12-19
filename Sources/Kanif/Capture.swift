@@ -157,7 +157,7 @@ enum Capture {
     static func readCode(_ m: ToolboxModel) async {
         guard hasPermission(m) else { return }
         m.closePanel()
-        await CodeReader.shared.scan(returningTo: m.previousApp)
+        await QRCodeWindow.shared.readScreen(returningTo: m.previousApp)
     }
 
     /// What Extract Text and Read QR Code read: the area chosen on the frozen screen, or an image

@@ -14,7 +14,8 @@ enum KanifUI {
         /// Convert Media and Download Media: one window, one width.
         static let media: CGFloat = 416
         static let color: CGFloat = 480
-        static let code: CGFloat = 370
+        /// QR Code: the Media tools' width, a window of tabs like theirs.
+        static let code: CGFloat = media
     }
 
     // MARK: Measures (DESIGN.md, "Measures")
