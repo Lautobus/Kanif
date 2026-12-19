@@ -131,6 +131,13 @@ final class ScrollStitcher {
         guard frame.width == width, frame.height == frameHeight, !isFull else { return .lost }
         let prints = Prints(frame, scale: scale, previous: previous)
         var located = Self.locate(prints, against: anchorPrints, sureOnly: expected != nil, known: lastFound)
+        // Rows held back: what the last picture showed below the rows kept was still changing (fading in,
+        // loading), and may not look like it any more. The picture is then placed against the rows kept,
+        // which no longer change.
+        if located == nil, held > 0, let tail, tail > (lastFound?.top ?? 0) + 8 * scale {
+            located = Self.locate(prints, against: Prints(keptAsPicture(down: tail), scale: scale), sureOnly: true, known: lastFound)
+            if located != nil { Self.trace?("placed against the rows kept") }
+        }
         if located == nil, let expected, expected >= minimumMove, let last = lastFound {
             located = Found(shift: expected, top: last.top, bottom: last.bottom, left: last.left, right: last.right, pinned: last.pinned)
             Self.trace?("placed where the scroll bar says: \(expected)")
@@ -144,7 +151,8 @@ final class ScrollStitcher {
         if d == 0 {
             // At rest: the rows held back that have stopped changing since the picture before are kept.
             if held > 0, tail != nil, let take = heldTake {
-                _ = keepSettled(frame, prints, d: 0, take: take, compareEnd: frameHeight - min(max(found.bottom, found.pinned), frameHeight * 3 / 5))
+                _ = keepSettled(frame, prints, d: 0, take: take, compareEnd: frameHeight - min(max(found.bottom, found.pinned), frameHeight * 3 / 5),
+                                latest: 0)
                 anchor = frame
                 anchorPrints = prints
             }
@@ -155,6 +163,7 @@ final class ScrollStitcher {
 
         lastFound = found
         lastShift = d
+        likeness = found.likeness
         let h = frameHeight, row = width * 4
         // The rows kept end above the footer and pinned boxes of this pair (at most 60 % of the picture).
         let limit = h - min(max(found.bottom, found.pinned), h * 3 / 5)
@@ -176,10 +185,13 @@ final class ScrollStitcher {
         }
         lostInARow = 0
         if held > 0 {
-            // Rows held back: kept once they've reached `take` and stopped changing.
+            // Rows held back: kept once they've reached `take` and stopped changing; at the latest when
+            // they reach the top quarter of what scrolls, settled or not (a row lost off the top would
+            // leave a gap, and every picture after it could no longer be joined).
             tail! -= d
             heldTake = take
-            let kept = keepSettled(frame, prints, d: d, take: take, compareEnd: limit)
+            let latest = min(take, found.top + (limit - found.top) / 4)
+            let kept = keepSettled(frame, prints, d: d, take: take, compareEnd: limit, latest: latest)
             anchor = frame
             anchorPrints = prints
             travelled += d
@@ -205,6 +217,22 @@ final class ScrollStitcher {
         return .added(slice.count / row - redo)
     }
 
+    /// The last picture as far as the rows kept go: its rows above `down` are the last rows kept; below, a
+    /// plain grey that says nothing (what was there was still changing).
+    private func keptAsPicture(down: Int) -> ScrollFrame {
+        let row = width * 4
+        var pixels = anchor.pixels
+        let rows = min(down, body.count / row)
+        pixels.replaceSubrange(((down - rows) * row)..<(down * row), with: body[(body.count - rows * row)..<body.count])
+        for i in stride(from: down * row, to: pixels.count, by: 4) {
+            pixels[i] = 128; pixels[i + 1] = 128; pixels[i + 2] = 128; pixels[i + 3] = 255
+        }
+        return ScrollFrame(width: width, height: frameHeight, pixels: pixels)
+    }
+
+    /// What `Found.likeness` said at the last move.
+    private(set) var likeness = 1.0
+
     /// Where rows held back are kept (see `add`), and since when some wait because they still change.
     private var heldTake: Int?
     private var waitingSince: Date?
@@ -213,9 +241,10 @@ final class ScrollStitcher {
     var heldBack: Int { heldTake.map { max(0, $0 - (tail ?? $0)) } ?? 0 }
 
     /// Rows held back, from `tail` down to `take`: those that look the same as in the picture before (where
-    /// they were `d` rows lower) are kept; from the first one that changed (5 % of it), they wait (fading in, sliding
-    /// in, loading), a second at most: then they're kept as they are (a video never stops).
-    private func keepSettled(_ frame: ScrollFrame, _ prints: Prints, d: Int, take: Int, compareEnd: Int) -> Int {
+    /// they were `d` rows lower) are kept; from the first one that changed (5 % of it), they wait (fading in,
+    /// sliding in, loading), a second at most, and never above `latest`: then they're kept as they are (a
+    /// video never stops).
+    private func keepSettled(_ frame: ScrollFrame, _ prints: Prints, d: Int, take: Int, compareEnd: Int, latest: Int) -> Int {
         guard let t = tail, take > t else {
             waitingSince = nil
             return 0
@@ -235,6 +264,7 @@ final class ScrollStitcher {
                 }
             }
         }
+        end = max(end, min(take, latest))
         if end < take {
             if waitingSince == nil { waitingSince = Date() }
         } else {
@@ -409,6 +439,9 @@ final class ScrollStitcher {
         /// The columns (samples) that moved their own way, not with the content (a minimap), at this move or
         /// an earlier one: they don't vote any more.
         var apart: [Int] = []
+        /// The share of what overlaps that looked alike (1 when not checked): low, the page changes as it
+        /// moves (fading in, loading), and a film should slow down for it.
+        var likeness = 1.0
     }
 
     /// Whether the content moved between `before` and `now`, two pictures of the same part: judged on the
@@ -587,11 +620,16 @@ final class ScrollStitcher {
         // the moves with enough votes are each checked, and the one whose overlap looks alike by far
         // wins. None: it didn't move, if more cells stayed in place than agreed on a move.
         var d = best.key
+        var share = 1.0
         let rival = moves.filter { abs($0.key - best.key) > 2 }.map(\.value).max() ?? 0
         if rival * 3 <= best.value {
             let l = likeness(d)
+            share = l.checked > 0 ? Double(l.alike) / Double(l.checked) : 1
             trace?("alike \(l.alike)/\(l.checked)")
-            guard passes(l) else { return nil }
+            // Votes this many (four times the least), without a rival worth a sixth of them, are no
+            // coincidence: the move is sure even if much of what overlaps changed meanwhile (a page that
+            // fades in as it scrolls, filmed while it moves: nothing is at rest between two pictures).
+            guard passes(l) || best.value >= 4 * credibleRows && rival * 6 <= best.value else { return nil }
         } else {
             var candidates: [(shift: Int, ratio: Double)] = []
             var tried: [Int] = []
@@ -603,6 +641,7 @@ final class ScrollStitcher {
                 if tried.count == 4 { break }
             }
             candidates.sort { $0.ratio > $1.ratio }
+            share = candidates.first?.ratio ?? 1
             trace?("unsure, alike: \(candidates.map { "\($0.shift): \(Int($0.ratio * 100)) %" })")
             guard let first = candidates.first, candidates.count == 1 || first.ratio >= candidates[1].ratio + 0.15 else {
                 return inPlace >= credibleRows && inPlace > best.value && !sureOnly ? Found(shift: 0, top: top, bottom: bottom) : nil
@@ -610,7 +649,9 @@ final class ScrollStitcher {
             d = first.shift
         }
 
-        let head = headRows(d)
+        // A bar at the top doesn't grow while the page scrolls: past what the last move found, rows that
+        // don't look like the page moved are the page changing as it moves (fading in), not a bar.
+        let head = max(top, min(headRows(d), known.map { $0.top + 4 * a.scale } ?? h))
 
         // Boxes pinned over the page (a cookie banner, a chat button, often narrower than a band): with
         // narrow cells (16 samples), those with detail, once in each picture, at the same place in both.
@@ -718,15 +759,17 @@ final class ScrollStitcher {
         trace?("head \(head), pinned \(pinnedRows) rows from \(pinnedRow.map { top + $0 } ?? -1), box from \(h - pinned), panels \(leftPixels)/\(rightPixels) px")
         // Kept for the whole capture: a minimap stays where it is, even at a move where it happens to say
         // nothing (the same lines in it before and after).
-        let apart = (0..<n).filter { k in
-            if apartBefore.contains(k) { return true }
-            guard !fixed[k] else { return false }
+        // A part that moves its own way is narrow (a minimap): when more than a quarter of the columns seem
+        // to, it's the page itself that changed as it moved (fading in, loading), and none is set apart.
+        let newlyApart = (0..<n).filter { k in
+            guard !apartBefore.contains(k), !fixed[k] else { return false }
             let c = changes(k)
             return c.changed >= 16 && c.followed * 2 < c.changed
         }
+        let apart = apartBefore.union(newlyApart.count * 4 <= n ? newlyApart : []).sorted()
         trace?("apart \(apart.count) columns")
         return Found(shift: d, top: head, bottom: bottom, left: leftPixels, right: rightPixels, leftOwn: leftOwn,
-                     rightOwn: rightOwn, pinned: pinned, apart: apart)
+                     rightOwn: rightOwn, pinned: pinned, apart: apart, likeness: share)
     }
 }
 

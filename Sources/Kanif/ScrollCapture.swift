@@ -295,15 +295,6 @@ final class ScrollCapture: ObservableObject {
         let lastMoved = max(state.lastMoved ?? .distantPast, steer.started)
         switch steer.mode {
         case .cruise:
-            // Rows still settling where they're kept (fading in, loading): slower, down to a stop, while they
-            // settle; meanwhile, nothing is judged the end.
-            let settling = Double(state.heldBack) / Double(max(1, state.scrollingRows ?? 1))
-            if settling > 0.1 {
-                engine.again()
-                poster.speed = cruise * CGFloat(max(0, 1 - (settling - 0.1) / 0.25))
-                steer.looks = []
-                return
-            }
             // You have the mouse (the wheel waits for it): nothing to judge meanwhile.
             if poster.yours != nil {
                 waiting = "Waiting while you use the mouse"
@@ -349,7 +340,13 @@ final class ScrollCapture: ObservableObject {
                 steer.mode = .hold(now)
                 return
             }
-            poster.speed = cruise * (now < steer.slowUntil ? 0.5 : 1)
+            // Slower while the page changes as it moves, never to a stop (a page that stops sends no new
+            // picture, and what waits would never be looked at again): down to 30 % while rows wait to
+            // settle, down to 15 % as what overlaps looks less alike (full speed from 85 %, 15 % at 55 %).
+            let rowsWaiting = Double(state.heldBack) / Double(max(1, state.scrollingRows ?? 1))
+            let forRows = rowsWaiting > 0.1 ? max(0.3, 1 - (rowsWaiting - 0.1) * 3) : 1
+            let forLikeness = min(1, max(0.15, (state.likeness - 0.55) / 0.30))
+            poster.speed = cruise * (now < steer.slowUntil ? 0.5 : 1) * CGFloat(min(forRows, forLikeness))
         case .hold(let since):
             if state.lostRun == 0 {
                 steer.mode = .cruise
@@ -669,6 +666,9 @@ final class ScrollEngine: @unchecked Sendable {
         var travelled = 0
         /// Rows that reached where they're kept but still change (pixels): Kanif slows down for them.
         var heldBack = 0
+        /// The share of what overlapped that looked alike at the last move: low, the page changes as it
+        /// moves (fading in, loading), and Kanif slows down for it.
+        var likeness = 1.0
     }
 
     /// Share of what scrolls on screen that rows travel up before they're kept.
@@ -730,21 +730,8 @@ final class ScrollEngine: @unchecked Sendable {
         }
     }
 
-    /// The last picture joined: joined again while rows wait to settle (a window that stops changing sends
-    /// no new picture).
-    private var lastFrame: ScrollFrame?
-
-    /// Joins the last picture again (see `lastFrame`).
-    func again() {
-        queue.async {
-            guard let frame = self.lastFrame, !self.lock.withLock({ self.done }) else { return }
-            self.join(frame)
-        }
-    }
-
     private func join(_ frame: ScrollFrame) {
         guard frame.width == assembly.width, frame.height == assembly.frameHeight else { return }
-        lastFrame = frame
         let began = Date()
         let steps = assembly.add(frame, held: Self.held)
         let took = Date().timeIntervalSince(began)
@@ -768,6 +755,7 @@ final class ScrollEngine: @unchecked Sendable {
             _state.pace = _state.pace * 0.8 + took * 0.2
             _state.travelled = assembly.main.travelled
             _state.heldBack = assembly.main.heldBack
+            _state.likeness = assembly.main.likeness
             _state.height = assembly.height
             _state.full = assembly.isFull
             _state.scrollingRows = assembly.main.scrollingRows
