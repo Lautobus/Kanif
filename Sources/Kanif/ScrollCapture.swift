@@ -260,6 +260,17 @@ final class ScrollCapture: ObservableObject {
         var started = Date()
         /// Until when it goes at half speed, after getting lost.
         var slowUntil = Date.distantPast
+        /// The wheel: what was sent and how far the content had moved, at each look (the last second); how
+        /// far it moves for what's sent while it scrolls freely (over 0.2 s); looks in a row where it moved
+        /// far less.
+        var looks: [(at: Date, sent: CGFloat, travelled: Int)] = []
+        var follows: [CGFloat] = []
+        var resisting = 0
+        /// How far the content moves for what's sent, scrolling freely (the median of what was seen).
+        var ratio: CGFloat? {
+            guard follows.count >= 4 else { return nil }
+            return follows.sorted()[follows.count / 2]
+        }
     }
 
     private func steerStep() {
@@ -287,6 +298,31 @@ final class ScrollCapture: ObservableObject {
                 return
             }
             waiting = nil
+            // The end, with the wheel: the content no longer follows what's sent (a tenth of a second where it
+            // moved less than a third of the usual). At the end of a page, an app stretches it a little for
+            // each push, like a trackpad does: waiting for it to stop moving would push into the void.
+            if poster.way == .wheel {
+                let sent = poster.sentForward
+                steer.looks.append((now, sent, state.travelled))
+                steer.looks.removeAll { now.timeIntervalSince($0.at) > 1 }
+                // Over the last 0.2 s: pictures are joined a moment after they're sent, sometimes a few at once.
+                let before = steer.looks.last { now.timeIntervalSince($0.at) >= 0.2 }
+                let sentNow = before.map { sent - $0.sent } ?? 0
+                let movedNow = before.map { CGFloat(state.travelled - $0.travelled) / scale } ?? 0
+                if sentNow > 40, movedNow >= 0, state.lostRun == 0 {
+                    let follows = movedNow / sentNow
+                    if let usual = steer.ratio, follows < usual / 3 {
+                        steer.resisting += 1
+                        if steer.resisting >= 2 {
+                            end("the content no longer follows: \(follows) for \(usual)")
+                            return
+                        }
+                    } else {
+                        steer.resisting = 0
+                        if sinceStart > 0.4 { steer.follows.append(follows) }
+                    }
+                }
+            }
             // The end: the bar at its end and the content still; or nothing moved for 0.5 s (0.9 s at the
             // start: it may have been at its end already).
             let still = now.timeIntervalSince(lastMoved)
@@ -329,7 +365,11 @@ final class ScrollCapture: ObservableObject {
 
     /// Kanif stops scrolling, lets the window come to rest, and joins its last picture at rest (its
     /// bottom rows, held back while scrolling, come from it).
+    /// How far the content moved for what the wheel sent, scrolling freely: the way back is measured with it.
+    private var wheelRatio: CGFloat?
+
     private func end(_ why: String = "") {
+        wheelRatio = steer.ratio
         #if SCROLL_LAB
         labLog?("end: \(why) · \(engine.map { "\($0.state)" } ?? "-") · sent \(poster?.sentForward ?? 0) atEnd \(poster?.atEnd ?? false)")
         #endif
@@ -413,16 +453,21 @@ final class ScrollCapture: ObservableObject {
             return
         }
         let s = Int(scale.rounded())
-        let sent = poster.sentForward
-        let ratio = sent > 0 ? min(2, max(0.3, CGFloat(travelled) / scale / sent)) : 1
-        await poster.glide(by: -CGFloat(travelled) / scale / ratio, speed: rect.height * 6)
+        // How far the content moves for what's sent, measured while it scrolled freely (not while it was
+        // pushed against the end, where it barely moves).
+        let ratio = min(2, max(0.5, wheelRatio ?? 1))
+        // Up by a little less than the way down, so as not to pass the start (an app stretches a page past
+        // its top too); then by what's left, as the pictures show it.
+        await poster.glide(by: -CGFloat(travelled) / scale / ratio * 0.97, speed: rect.height * 6)
         let startPrints = ScrollStitcher.Prints(start, scale: s)
         for _ in 0..<3 {
-            try? await Task.sleep(for: .milliseconds(120))
+            try? await Task.sleep(for: .milliseconds(150))
             guard let now = await grab() else { break }
             guard let found = ScrollStitcher.locate(ScrollStitcher.Prints(now, scale: s), against: startPrints, sureOnly: true) else { break }
             if abs(found.shift) <= 2 * s { break }
-            await poster.glide(by: CGFloat(found.shift) / scale / ratio, speed: rect.height * 3)
+            // `shift` > 0: the content is still higher than at the start, it goes up by that much (and down
+            // when it's lower).
+            await poster.glide(by: -CGFloat(found.shift) / scale / ratio, speed: rect.height * 3)
         }
     }
 
@@ -602,6 +647,8 @@ final class ScrollEngine: @unchecked Sendable {
         /// How long joining a picture takes, on average (seconds): the scrolling never goes faster than
         /// what can be followed.
         var pace: Double = 0.02
+        /// How far the content has moved since the start, in pixels.
+        var travelled = 0
     }
 
     /// Share of what scrolls on screen that rows travel up before they're kept.
@@ -686,6 +733,7 @@ final class ScrollEngine: @unchecked Sendable {
                 _state.lost += 1
             }
             _state.pace = _state.pace * 0.8 + took * 0.2
+            _state.travelled = assembly.main.travelled
             _state.height = assembly.height
             _state.full = assembly.isFull
             _state.scrollingRows = assembly.main.scrollingRows
