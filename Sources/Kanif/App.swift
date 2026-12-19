@@ -6,13 +6,6 @@ import SwiftUI
 enum Entry {
     @MainActor static func main() {
         DeveloperAids.lockDownIfInstalled()
-        #if SCROLL_LAB
-        if let job = ProcessInfo.processInfo.environment["KANIF_SCROLL_LAB"] {
-            ScrollLab.run(job)
-            return
-        }
-        #endif
-
         // Developer aids, used by build.sh and to check the icons.
         if let path = DeveloperAids.value(after: "--snapshot") {
             IconSheet.render(to: path)
@@ -32,6 +25,12 @@ enum Entry {
         }
         if let path = DeveloperAids.value(after: "--snapshot-hud") {
             RecordingHUDView.render(to: path)
+            return
+        }
+        // `--check-scroll`: Ruban's own checks of the scrolling capture's engine (pages drawn here, joined, compared
+        // byte for byte), run in Kanif's build.
+        if DeveloperAids.has("--check-scroll") {
+            do { try Verification.check() } catch { print(error); exit(1) }
             return
         }
         if let path = DeveloperAids.value(after: "--snapshot-scroll-hud") {

@@ -21,7 +21,7 @@ One click on the knife in the menu bar opens the list. Kanif is a toolbox to mak
 | Capture Area | Drag across an area, or click one corner then the other (the loupe helps you aim), and adjust it with the handles. |
 | Capture Window | Click a window. Recorded, it has to stay in place. |
 | Capture Screen | The whole screen under the pointer. |
-| Scrolling Capture | Click a window where it scrolls: Kanif scrolls it to the end, makes one tall picture and puts it back where it was. Every 5 screens it asks whether to go on. Return stops there, Esc cancels. |
+| Scrolling Capture | Click a window where it scrolls: Kanif scrolls it in one continuous move to the end, filming it, makes one tall picture and puts it back where it was. Keep the pointer still meanwhile. Return stops there, Esc cancels. |
 
 **Pick**
 
