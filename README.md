@@ -28,8 +28,7 @@ One click on the knife in the menu bar opens the list. Kanif is a toolbox to mak
 | Tool | What it does |
 |---|---|
 | Pick Color | Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker shows it in every format, with its shades and harmonies. Build a palette around it (by hand, generated, or from an image), and check what it reads for as text on any background, with the nearest color that does. |
-| Extract Text | Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline). |
-| Read QR Code | Select the area around a code: a small window says what it holds. A link shows its whole address and opens only if you click Open. |
+| Extract Text | Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline). Or Open Image… at the bottom of the screen, to read an image file instead. |
 
 **Media**: two windows built the same way: three tabs that say what you get (Video, Sound, Image), what each tab makes at the top, then the list, where each row can be made again in another way, even once it's done. The value at the end of their row in the panel opens them on a tab. While one works, its row and Kanif's icon in the Dock say how far along it is.
 
@@ -37,7 +36,7 @@ One click on the knife in the menu bar opens the list. Kanif is a toolbox to mak
 |---|---|
 | Download Media… | From a link (copied, pasted or dropped): a video (MP4, or the best the site has; every subtitle in the file, the quality, the sound and the subtitle shown chosen per video, even after the download), its sound alone (MP3, M4A or WAV), or the images of a post or a board (Instagram, Pinterest, X, Reddit, Flickr…). |
 | Convert Media… | Videos to MP4 (H.264 or HEVC), MOV ProRes or GIF, or their sound alone; sounds to MP3, M4A or WAV; images (HEIC from the iPhone, PNG…) to JPEG, PNG or HEIC. Keeps or reduces the size. Files come by Add Files…, a drop, or ⌘V. |
-| Create QR Code | Makes the code of a link or a text, to copy or save as a PNG. |
+| QR Code… | Reads a code on the screen (select the area around it) or in an image (Open Image…): what it says is copied, and a link shows its whole address and opens only if you click Open. Or makes the code of a link or a text, to copy or save as a PNG or an SVG (sharp at any size). The value at the end of its row says what a click does: Read or Create. |
 
 **System**
 
