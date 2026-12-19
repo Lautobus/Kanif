@@ -2,6 +2,7 @@ import AppKit
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UniformTypeIdentifiers
+import os
 import Vision
 
 // QR codes, two tools: Create QR Code makes one from a link or a text (Core Image), in its window;
@@ -9,17 +10,34 @@ import Vision
 // the code holds. Everything happens on the Mac. A link found in a code is shown in full and opens
 // only when its button is clicked.
 
+/// What Create QR Code gives: a picture, or a drawing sharp at any size.
+enum QRFormat: String, CaseIterable {
+    case png, svg
+
+    var title: String { rawValue.uppercased() }
+    var type: UTType { self == .png ? .png : .svg }
+}
+
 enum QRCode {
-    /// The code's picture: black on white, whole pixels, with the white border scanners need.
-    /// nil when the text is empty or too long for a QR code.
-    static func image(of text: String, side: Int = 990) -> CGImage? {
+    /// The code's modules, one pixel each, with the one module of white Core Image leaves around
+    /// them; nil when the text is empty or too long for a QR code.
+    private static func modules(of text: String) -> CGImage? {
         guard !text.isEmpty else { return nil }
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
         filter.correctionLevel = "M"
-        guard let code = filter.outputImage, let modules = CIContext().createCGImage(code, from: code.extent) else { return nil }
-        // Core Image leaves one module of white around the code; the standard asks for four.
-        let count = modules.width + 6
+        guard let code = filter.outputImage else { return nil }
+        return CIContext().createCGImage(code, from: code.extent)
+    }
+
+    /// The modules and the margin scanners need: four modules, Core Image's one and three more.
+    private static func side(of modules: CGImage) -> Int { modules.width + 6 }
+
+    /// The code's picture: black on white, whole pixels, with the white border scanners need.
+    /// nil when the text is empty or too long for a QR code.
+    static func image(of text: String, side: Int = 990) -> CGImage? {
+        guard let modules = modules(of: text) else { return nil }
+        let count = self.side(of: modules)
         // The same number of pixels for every module: the picture is as large as that allows.
         let pixels = max(side / count, 2)
         let full = pixels * count
@@ -33,6 +51,31 @@ enum QRCode {
         return context.makeImage()
     }
 
+    /// The code as an SVG drawing, sharp at any size: a white square, the code's modules as one black
+    /// path, four modules of margin, 10 px a module by default. nil when the text is empty or too long.
+    static func svg(of text: String) -> String? {
+        guard let modules = modules(of: text) else { return nil }
+        let width = modules.width, height = modules.height, count = side(of: modules)
+        // Gray, one byte a module, the top row first.
+        var gray = [UInt8](repeating: 255, count: width * height)
+        guard let context = CGContext(data: &gray, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        context.draw(modules, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // One rectangle per run of dark modules on a row, placed past the margin.
+        var path = ""
+        for y in 0..<height {
+            var x = 0
+            while x < width {
+                guard gray[y * width + x] < 128 else { x += 1; continue }
+                let start = x
+                while x < width, gray[y * width + x] < 128 { x += 1 }
+                path += "M\(start + 3) \(y + 3)h\(x - start)v1h-\(x - start)z"
+            }
+        }
+        return ##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 \##(count) \##(count)" width="\##(count * 10)" height="\##(count * 10)" shape-rendering="crispEdges">"##
+            + ##"<rect width="\##(count)" height="\##(count)" fill="#FFFFFF"/><path fill="#000000" d="\##(path)"/></svg>"##
+    }
+
     /// The first reading after Kanif starts takes a second or two: macOS gets its recognition ready.
     /// Asked while the area is being chosen, it is ready by the time there is something to read.
     static func getReady() {
@@ -42,21 +85,27 @@ enum QRCode {
         Task { _ = await read(blank) }
     }
 
-    /// What the QR codes of a picture say, the largest first.
-    static func read(_ image: CGImage) async -> [String] {
+    /// What the QR code of a picture says: the largest one when there are several (one selects the
+    /// other alone to read it). nil when there is none, or when Vision fails (then written in the log).
+    static func read(_ image: CGImage) async -> String? {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNDetectBarcodesRequest()
                 request.symbologies = [.qr, .microQR]
-                try? VNImageRequestHandler(cgImage: image).perform([request])
-                let found = (request.results ?? [])
-                    .sorted { $0.boundingBox.width * $0.boundingBox.height > $1.boundingBox.width * $1.boundingBox.height }
-                    .compactMap(\.payloadStringValue)
-                var seen = Set<String>()
-                continuation.resume(returning: found.filter { !$0.isEmpty && seen.insert($0).inserted })
+                do {
+                    try VNImageRequestHandler(cgImage: image).perform([request])
+                } catch {
+                    log.error("Vision couldn't read a picture: \(error.localizedDescription, privacy: .public)")
+                }
+                let largest = (request.results ?? [])
+                    .filter { $0.payloadStringValue?.isEmpty == false }
+                    .max { $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height }
+                continuation.resume(returning: largest?.payloadStringValue)
             }
         }
     }
+
+    private static let log = Logger(subsystem: "com.lautobus.kanif", category: "qr")
 
     /// The web address a code holds: http or https only, with a site. Anything else (a phone
     /// number, a Wi-Fi network, a file…) is shown as text, without a button to open it.
@@ -205,8 +254,8 @@ final class CodeReader: CodeWindow {
 
     /// Whether the picture holds a code: then it takes the place of the one on show.
     private func read(_ image: CGImage) async -> Bool {
-        let texts = await QRCode.read(image)
-        guard !texts.isEmpty else { return false }
+        guard let text = await QRCode.read(image) else { return false }
+        let texts = [text]
         index = 0
         found = Found(texts: texts, picture: NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height)))
         return true
