@@ -34,10 +34,21 @@ enum MediaEncoding {
     /// files it names, so they are refused.
     private static let listFormats: Set<String> = ["concat", "hls", "applehttp", "dash", "image2", "ffmetadata", "tee"]
 
-    /// Makes `result` from `source` into `output` (which must not exist yet). `report` gets how far
-    /// it is (0…1), when that is known. Cancelled, it stops and removes what it started.
+    /// Makes `result` from `source` into `output`, a name reserved for it (Files.reserve): written
+    /// over once made. `report` gets how far it is (0…1), when that is known. Failed or cancelled,
+    /// it stops and removes what it started, the reserved name included.
     static func make(_ result: MediaResult, from source: URL, to output: URL,
                      report: @escaping @Sendable (Double?) -> Void) async throws {
+        do {
+            try await making(result, from: source, to: output, report: report)
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            throw error
+        }
+    }
+
+    private static func making(_ result: MediaResult, from source: URL, to output: URL,
+                               report: @escaping @Sendable (Double?) -> Void) async throws {
         switch result {
         case .image(let format, let side):
             try await image(source, to: output, format: format, maxSide: side)
@@ -92,13 +103,19 @@ enum MediaEncoding {
         guard Set(probe.format.split(separator: ",").map(String.init)).isDisjoint(with: listFormats) else {
             throw MediaFailure("This file is a list of other files, not a media file.")
         }
+        // ffmpeg writes beside the reserved name (".<name>.kanif.<ext>", the extension telling it
+        // the format), which the finished file then replaces at once: the name never holds half a
+        // file, and ffmpeg (-n) never writes over anything.
+        let writing = output.deletingLastPathComponent()
+            .appendingPathComponent(".\(output.deletingPathExtension().lastPathComponent).kanif.\(output.pathExtension)")
+        defer { try? FileManager.default.removeItem(at: writing) }
         // ffmpeg reads the file with the format ffprobe found, nothing else: a file swapped in the
         // meantime for a list of other files is refused. The metadata stays, but not the place
         // where it was filmed.
         let all = ["-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-n",
                    "-format_whitelist", probe.format, "-i", source.path, "-map_metadata", "0", "-sn", "-dn",
                    "-metadata", "location=", "-metadata", "location-eng=", "-metadata", "com.apple.quicktime.location.ISO6709="]
-            + (try arguments(probe)) + [output.path]
+            + (try arguments(probe)) + [writing.path]
         final class Last: @unchecked Sendable { let lock = NSLock(); var error: String? }
         let last = Last()
         let duration = probe.duration
@@ -112,7 +129,6 @@ enum MediaEncoding {
             }
         }.status
         if Task.isCancelled || status != 0 {
-            try? FileManager.default.removeItem(at: output)
             try Task.checkCancellation()
             let error = last.lock.withLock { last.error }
             if all.contains("libmp3lame"), error?.contains("Encoder not found") == true || error?.contains("libmp3lame") == true {
@@ -120,6 +136,7 @@ enum MediaEncoding {
             }
             throw MediaFailure(error.map { "Conversion failed: \($0)" } ?? "Conversion failed.")
         }
+        guard rename(writing.path, output.path) == 0 else { throw MediaFailure("The converted file couldn't be put in place.") }
     }
 
     // MARK: Images

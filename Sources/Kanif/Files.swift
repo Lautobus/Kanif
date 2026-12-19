@@ -57,16 +57,22 @@ enum ImageFormat: String, CaseIterable, Codable, Identifiable {
 }
 
 enum Files {
-    /// A free name in `folder`: "Name.ext", else "Name 2.ext", "Name 3.ext"… Anything already
-    /// there counts as taken, a symbolic link included, even one pointing nowhere: writing through
-    /// it would create a file somewhere else.
-    static func freeName(_ name: String, _ fileExtension: String, in folder: URL) -> URL {
-        var candidate = folder.appendingPathComponent("\(name).\(fileExtension)")
-        var number = 2
-        while (try? FileManager.default.attributesOfItem(atPath: candidate.path)) != nil {
-            candidate = folder.appendingPathComponent("\(name) \(number).\(fileExtension)")
+    /// A new file's name in `folder`, taken at once: "Name.ext", else "Name 2.ext", "Name 3.ext"…,
+    /// created empty in the same step (O_CREAT | O_EXCL), so two works at the same moment never get
+    /// the same one. Anything already there counts as taken, a symbolic link included, even one
+    /// pointing nowhere: writing through it would create a file somewhere else. The caller writes
+    /// over it, or removes it if it fails: it is its own.
+    static func reserve(_ name: String, _ fileExtension: String, in folder: URL) throws -> URL {
+        var number = 1
+        while true {
+            let candidate = folder.appendingPathComponent(number == 1 ? "\(name).\(fileExtension)" : "\(name) \(number).\(fileExtension)")
+            let descriptor = open(candidate.path, O_CREAT | O_EXCL | O_WRONLY, 0o644)
+            if descriptor >= 0 {
+                close(descriptor)
+                return candidate
+            }
+            guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             number += 1
         }
-        return candidate
     }
 }

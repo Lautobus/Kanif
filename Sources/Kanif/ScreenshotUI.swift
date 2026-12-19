@@ -126,11 +126,14 @@ enum ScreenshotUI {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        let url = Files.freeName("Kanif Screenshot \(formatter.string(from: date))", format.fileExtension, in: folder)
+        var reserved: URL?
         do {
-            try data.write(to: url, options: .withoutOverwriting)
+            let url = try Files.reserve("Kanif Screenshot \(formatter.string(from: date))", format.fileExtension, in: folder)
+            reserved = url
+            try data.write(to: url)
             ToastHUD.shared.show("Saved to \(FileManager.default.displayName(atPath: folder.path))")
         } catch {
+            if let reserved { try? FileManager.default.removeItem(at: reserved) }
             ToastHUD.shared.failed("The screenshot couldn't be saved: \(error.localizedDescription)")
         }
     }

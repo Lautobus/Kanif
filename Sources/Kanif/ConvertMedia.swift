@@ -110,8 +110,12 @@ final class ConvertMedia: MediaToolBase, MediaToolModel {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = "Pasted Image " + Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute().second())
             .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: ".")
-        let file = Files.freeName(name, "png", in: folder)
-        return (try? png.write(to: file)) == nil ? nil : file
+        guard let file = try? Files.reserve(name, "png", in: folder) else { return nil }
+        guard (try? png.write(to: file)) != nil else {
+            try? FileManager.default.removeItem(at: file)
+            return nil
+        }
+        return file
     }
 
     // MARK: The window's words
@@ -166,8 +170,8 @@ final class ConvertJob: MediaJob {
     override func work() async throws -> URL {
         guard let input = source.current else { throw MediaFailure("The original is no longer there.") }
         detail = "Converting"
-        let output = Files.freeName(input.deletingPathExtension().lastPathComponent + " (converted)", result.fileExtension,
-                                            in: folder ?? input.deletingLastPathComponent())
+        let output = try Files.reserve(input.deletingPathExtension().lastPathComponent + " (converted)", result.fileExtension,
+                                       in: folder ?? input.deletingLastPathComponent())
         try await MediaEncoding.make(result, from: input, to: output, report: reportProgress)
         picture = .file(output)
         return output
