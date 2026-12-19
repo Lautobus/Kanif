@@ -49,6 +49,8 @@ fi
 mkdir -p "$STAGE/Contents/Frameworks"
 ditto .build/release/Sparkle.framework "$STAGE/Contents/Frameworks/Sparkle.framework"
 cp .build/artifacts/sparkle/Sparkle/LICENSE "$STAGE/Contents/Resources/Sparkle-LICENSE.txt" # MIT: the notice travels with it
+# ffmpeg's libraries (libavcodec…), shared by ffmpeg and ffprobe, which load them from here.
+cp vendor/Frameworks/*.dylib "$STAGE/Contents/Frameworks/"
 
 # Names an app's icon after its content (AppIcon-<hash>.icns): a changed icon is a new file for
 # macOS and the Dock, which otherwise can keep showing an old picture from their caches.
@@ -60,7 +62,7 @@ name_icon_by_content() {
 }
 name_icon_by_content "$STAGE"
 
-TO_SIGN=()
+TO_SIGN=("$STAGE"/Contents/Frameworks/*.dylib)
 for helper in $HELPERS; do TO_SIGN+=("$STAGE/Contents/MacOS/$helper"); done
 
 echo "→ Signature"

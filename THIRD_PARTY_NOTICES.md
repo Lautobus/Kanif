@@ -6,7 +6,7 @@ Kanif's own code is under the MIT License (see [LICENSE](LICENSE)). The app buil
 
 - **License:** GNU Lesser General Public License, version 2.1 or later (LGPL-2.1-or-later).
 - **Source:** https://ffmpeg.org/download.html. `scripts/fetch-tools.sh` downloads the official release tarball (version in `FFMPEG_VERSION`) from ffmpeg.org and compiles it unmodified.
-- **Build:** static, with Apple's frameworks only (VideoToolbox, AudioToolbox, zlib, bzip2) and LAME for MP3 (below). It is configured without `--enable-gpl` and without `--enable-nonfree`, so the result stays under the LGPL. The exact `configure` line is in `scripts/fetch-tools.sh`.
+- **Build:** as shared libraries (`libavcodec`, `libavformat`, `libavfilter`, `libavdevice`, `libavutil`, `libswscale`, `libswresample`) in the app's `Contents/Frameworks`, used by the `ffmpeg` and `ffprobe` programs, with Apple's frameworks only (VideoToolbox, AudioToolbox, zlib, bzip2) and LAME for MP3 (below). It is configured without `--enable-gpl` and without `--enable-nonfree`, so the result stays under the LGPL. The exact `configure` line is in `scripts/fetch-tools.sh`.
 
 FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
 

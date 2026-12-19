@@ -3,9 +3,10 @@
 #   - yt-dlp: official standalone macOS build from github.com/yt-dlp, SHA-256 checked;
 #   - gallery-dl: official standalone macOS build from github.com/gdl-org/builds, SHA-256 pinned;
 #   - ffmpeg + ffprobe: compiled here from the official source (ffmpeg.org), using only Apple's
-#     frameworks (VideoToolbox, AudioToolbox) and system libraries, with LAME (MP3) compiled in.
-# Results go to vendor/bin (reused by build.sh). FORCE=1 refreshes every tool, FORCE="ffmpeg"
-# (or "yt-dlp", "gallery-dl", several separated by spaces) only the ones named.
+#     frameworks (VideoToolbox, AudioToolbox) and system libraries, with LAME (MP3) compiled in;
+#     both programs share one set of libraries (vendor/Frameworks).
+# Results go to vendor/bin and vendor/Frameworks (reused by build.sh). FORCE=1 refreshes every
+# tool, FORCE="ffmpeg" (or "yt-dlp", "gallery-dl", several separated by spaces) only the ones named.
 #   YTDLP_TAG=2026.11.20 FFMPEG_VERSION=9.0.3 ./scripts/fetch-tools.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -66,7 +67,12 @@ if [[ ! -x "$BIN/gallery-dl" ]] || refresh gallery-dl; then
 fi
 
 # ---------- ffmpeg (with LAME) ----------
-if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || refresh ffmpeg; then
+# ffmpeg and ffprobe share one set of libraries (libavcodec…), in vendor/Frameworks: beside
+# vendor/bin, as Contents/Frameworks is beside Contents/MacOS in the app, where build.sh copies them.
+# Built as static programs, each carried its own copy of every codec (21 MB).
+LIBS="$VENDOR/Frameworks"
+ffmpeg_libraries=("$LIBS"/libavcodec.*.dylib(N))
+if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || (( ! ${#ffmpeg_libraries} )) || refresh ffmpeg; then
   # Clean environment: nothing from Homebrew, Anaconda… can leak into the builds.
   CLEAN=(env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME")
 
@@ -114,9 +120,14 @@ if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || refresh ffmpeg; then
   LAME_FROM_SRC="../../lame-$LAME_VERSION-install"
   (
     cd "$SRC"
-    # LGPL only: no --enable-gpl, no --enable-nonfree. LAME (libmp3lame) is LGPL too.
+    # A source folder built before (static, or another version of the options) starts clean.
+    [[ -f Makefile ]] && "${CLEAN[@]}" make distclean > /dev/null 2>&1 || true
+    # LGPL only: no --enable-gpl, no --enable-nonfree. LAME (libmp3lame) is LGPL too, and goes
+    # inside libavcodec. Each library is named by where it will be: Contents/Frameworks, next to
+    # Contents/MacOS where ffmpeg and ffprobe are.
     "${CLEAN[@]}" ./configure --prefix="$PREFIX" --cc=clang \
-        --enable-static --disable-shared \
+        --enable-shared --disable-static \
+        --install-name-dir='@executable_path/../Frameworks' \
         --disable-autodetect \
         --enable-videotoolbox --enable-audiotoolbox \
         --enable-zlib --enable-bzlib \
@@ -130,11 +141,21 @@ if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || refresh ffmpeg; then
   )
   install -m 755 "$PREFIX/bin/ffmpeg" "$BIN/ffmpeg"
   install -m 755 "$PREFIX/bin/ffprobe" "$BIN/ffprobe"
+  # Each library once, under the name ffmpeg asks for (libavcodec.62.dylib), not its links.
+  rm -rf "$LIBS"
+  install -d "$LIBS"
+  for library in "$PREFIX"/lib/*.dylib; do
+    [[ -L "$library" ]] && continue
+    install -m 644 "$library" "$LIBS/$(basename "$(otool -D "$library" | tail -n 1)")"
+  done
   echo "$FFMPEG_VERSION" > "$BIN/ffmpeg.version"
-  # Only system libraries and Apple frameworks are allowed (LAME is inside ffmpeg, not beside it).
-  if otool -L "$BIN/ffmpeg" | tail -n +2 | grep -vE '^\s*(/usr/lib/|/System/Library/)'; then
-    echo "✗ ffmpeg depends on an outside library (see above)." >&2
-    exit 1
-  fi
-  echo "✓ ffmpeg $FFMPEG_VERSION with LAME $LAME_VERSION (Apple frameworks only)"
+  # Only system libraries, Apple frameworks and ffmpeg's own libraries beside the app's programs
+  # are allowed (LAME is inside libavcodec, not beside it).
+  for file in "$BIN/ffmpeg" "$BIN/ffprobe" "$LIBS"/*.dylib; do
+    if otool -L "$file" | tail -n +2 | grep -vE '^\s*(/usr/lib/|/System/Library/|@executable_path/\.\./Frameworks/lib(av|sw)[a-z]+\.[0-9]+\.dylib )'; then
+      echo "✗ $(basename "$file") depends on an outside library (see above)." >&2
+      exit 1
+    fi
+  done
+  echo "✓ ffmpeg $FFMPEG_VERSION with LAME $LAME_VERSION, $(ls "$LIBS" | wc -l | tr -d ' ') shared libraries (Apple frameworks only)"
 fi
