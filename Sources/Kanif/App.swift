@@ -134,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        BundledTools.removeOldYtDlpCopies() // before any download: copies of yt-dlp no longer run
+        BundledTools.removeFormerYtDlpCopies() // yt-dlp runs from the app now
         SignIns.removeLeftovers() // cookies files a crash left behind
         NSApp.mainMenu = MainMenu.make()
         KanifTheme.follow()

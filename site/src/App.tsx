@@ -97,7 +97,7 @@ function PrivacySection() {
     ["Two permissions", "Screen Recording, to capture and to freeze the screen under the loupe. Accessibility, for Scrolling Capture only: to scroll a window by itself."],
     ["Your browser, only when asked", "For a site that wants an account, Kanif copies that site’s cookies from your browser when you ask, never your passwords. With Chrome, macOS asks once to let Kanif use its cookie key."],
     ["Everything inside the app", "yt-dlp, gallery-dl and FFmpeg ship inside Kanif, FFmpeg built from source with Apple’s frameworks and LAME only. No Homebrew, nothing installed elsewhere."],
-    ["Online only when asked", "Kanif connects to download the videos, sounds and images you ask for and to update yt-dlp. Nothing else leaves the Mac."],
+    ["Online only when asked", "Kanif connects to download the videos, sounds and images you ask for. Nothing else leaves the Mac."],
     ["Location removed", "Converted photos lose their GPS position and place names, converted videos their filming location."],
     ["Notarized", "Signed with a Developer ID and scanned by Apple before each release: macOS opens Kanif without a warning."],
     ["Open source", "Read every line, build it yourself, sign it with your own certificate."],

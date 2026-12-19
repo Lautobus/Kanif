@@ -705,8 +705,6 @@ struct DownloadSettings: View {
     @AppStorage(Key.playlist) private var playlist = false
     @State private var ytDlpVersion = "…"
     @State private var galleryDlVersion = "…"
-    @State private var updating = false
-    @State private var updateMessage: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -751,22 +749,7 @@ struct DownloadSettings: View {
         RowDivider()
         SignInsSettings()
         RowDivider()
-        SettingRow("yt-dlp \(ytDlpVersion)", detail: updateMessage) {
-            HStack(spacing: KanifUI.Space.s) {
-                if updating { ProgressView().controlSize(.small) }
-                Button("Check for Updates") {
-                    updating = true
-                    updateMessage = nil
-                    Task {
-                        updateMessage = await BundledTools.updateYtDlp()
-                        ytDlpVersion = await BundledTools.ytDlpVersion()
-                        updating = false
-                    }
-                }
-                .buttonStyle(KanifButtonStyle(prominent: false))
-                .disabled(updating)
-            }
-        }
+        SettingRow("yt-dlp \(ytDlpVersion)", detail: "For videos and sounds. Comes with each version of Kanif.") { EmptyView() }
         SettingRow("gallery-dl \(galleryDlVersion)", detail: "For images. Comes with each version of Kanif.") { EmptyView() }
     }
 }

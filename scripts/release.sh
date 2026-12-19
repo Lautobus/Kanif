@@ -6,7 +6,8 @@
 # Then, on main:  ./scripts/release.sh
 #
 # It prepares, then publishes:
-#   prepare  builds and notarizes the .dmg (make-dmg.sh), signs it for Sparkle with the private key
+#   prepare  takes the latest yt-dlp (it runs from inside the app: a new Kanif is how it changes),
+#            builds and notarizes the .dmg (make-dmg.sh), signs it for Sparkle with the private key
 #            from the keychain, writes the .dmg's size, signature and checksum at the top of the
 #            notes, and writes the GitHub text (build/github-notes.md) and site/public/appcast.xml.
 #            Nothing leaves the Mac.
@@ -74,6 +75,9 @@ else
 fi
 
 if [[ "$MODE" != "publish" ]]; then
+  # yt-dlp runs from inside the signed app and changes only with Kanif: every version takes the
+  # latest, and its notes say which (the "ytdlp" fact, read by .github/workflows/yt-dlp.yml).
+  FORCE=yt-dlp ./scripts/fetch-tools.sh
   ./scripts/make-dmg.sh
   source_archives
   for archive in $SOURCES; do
@@ -100,7 +104,8 @@ if [[ "$MODE" != "publish" ]]; then
     "minimumSystemVersion=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")" \
     "size=$(stat -f %z "$DMG")" \
     "signature=$SIGNATURE" \
-    "sha256=$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
+    "sha256=$(shasum -a 256 "$DMG" | cut -d' ' -f1)" \
+    "ytdlp=$(tr -d '[:space:]' < vendor/bin/yt-dlp.version)"
 else
   # Publish exactly what --prepare made: the .dmg must still be the one the notes describe.
   echo "→ Checking what --prepare made"
@@ -131,6 +136,7 @@ if [[ "$MODE" == "prepare" ]]; then
     build/github-notes.md "the text of the GitHub release" \
     "${SOURCES[1]}, ${SOURCES[2]:t}" "the source attached beside the .dmg (LGPL)" \
     "$APPCAST" "what every installed Kanif will read"
+  echo "  yt-dlp inside: $(fact ytdlp) (the latest)"
   echo "  Then: ./scripts/release.sh --publish"
   exit 0
 fi
