@@ -177,7 +177,7 @@ private struct PalettePage: View {
                 }
                 .buttonStyle(KanifButtonStyle(prominent: false))
                 .help("Pick a color on the screen for the checked block (↩)")
-                Button("Image…") { model.openImage() }
+                Button("Open Image…") { model.openImage() }
                     .buttonStyle(KanifButtonStyle(prominent: false))
                     .help("Take the main colors of an image (or drop one on the window)")
                 Spacer()

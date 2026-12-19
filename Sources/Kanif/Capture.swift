@@ -137,13 +137,15 @@ enum Capture {
         guard hasPermission(m) else { return }
         m.closePanel()
         try? await Task.sleep(for: KanifUI.clearOfScreen)
-        let shot = await ZoneSelector.shared.select(.copyText)
+        let picked = await pictureToRead(.copyText)
         m.reactivatePreviousApp()
-        guard let shot else { return }
-        var text: String?
-        if let image = await picture(of: shot) { text = await recognizeText(image) }
-        guard let text, !text.isEmpty else {
-            ToastHUD.shared.failed("No text found in this area")
+        guard let (picked, place) = picked else { return }
+        guard case .image(let image) = picked else {
+            ToastHUD.shared.failed("Kanif can't read this \(place)")
+            return
+        }
+        guard let text = await recognizeText(image), !text.isEmpty else {
+            ToastHUD.shared.failed("No text found in this \(place)")
             return
         }
         Clipboard.copy(text)
@@ -156,6 +158,20 @@ enum Capture {
         guard hasPermission(m) else { return }
         m.closePanel()
         await CodeReader.shared.scan(returningTo: m.previousApp)
+    }
+
+    /// What Extract Text and Read QR Code read: the area chosen on the frozen screen, or an image
+    /// opened from its plate (Open Image…, ⌘O), with the word for it in messages (« area », « image »).
+    /// nil: cancelled, there or in the Finder.
+    static func pictureToRead(_ action: ZoneAction) async -> (picked: ImageFile.Picked, place: String)? {
+        switch await ZoneSelector.shared.selectToRead(action) {
+        case .area(let shot):
+            return ((await picture(of: shot)).map(ImageFile.Picked.image) ?? .unreadable, "area")
+        case .openImage:
+            return await ImageFile.choose(for: nil).map { ($0, "image") }
+        case nil:
+            return nil
+        }
     }
 
     /// The area chosen, as a picture to read: the frozen screen's or, if it couldn't be frozen, the

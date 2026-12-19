@@ -12,6 +12,13 @@ struct ZoneShot {
     let scale: CGFloat
 }
 
+/// What a selection to read gives back (Extract Text, Read QR Code): the area chosen, or Open
+/// Image… from the plate at the bottom of the screen.
+enum ZoneChoice {
+    case area(ZoneShot)
+    case openImage
+}
+
 /// What a click on the chosen area (or window) does: its verb in the hints, its pictogram on it.
 enum ZoneAction {
     case capture, copy, record, copyText, readCode, scroll
@@ -115,6 +122,10 @@ final class ZoneSelector {
     private(set) var windowZone: NSRect?
     /// What a click on the area or the window does.
     private(set) var action: ZoneAction = .capture
+    /// Selecting to read: the plate at the bottom of each screen offers Open Image… (and ⌘O).
+    private(set) var offersImage = false
+    /// Open Image… was chosen instead of an area.
+    private(set) var imageChosen = false
     /// Window mode: the windows on screen, front to back, and the one under the pointer.
     private(set) var screenWindows: [ScreenWindow] = []
     var hoveredWindow: ScreenWindow? {
@@ -141,6 +152,22 @@ final class ZoneSelector {
             zoneContinuation = continuation
             present(shots)
         }
+    }
+
+    /// An area to read, or Open Image… from the plate at the bottom of the screen (⌘O); nil if cancelled.
+    func selectToRead(_ action: ZoneAction) async -> ZoneChoice? {
+        guard !isActive else { return nil }
+        offersImage = true
+        imageChosen = false
+        defer { offersImage = false }
+        if let shot = await select(action) { return .area(shot) }
+        return imageChosen ? .openImage : nil
+    }
+
+    /// Open Image… on the plate, or ⌘O: the frozen screen goes, the tool opens an image instead.
+    func chooseImage() {
+        imageChosen = true
+        cancel()
     }
 
     /// The window the user clicks: its frame in global points, top-left origin (for
@@ -397,9 +424,10 @@ final class ZoneSelector {
     // MARK: Developer aid
 
     /// Sets the state a snapshot needs (see SelectionSnapshot), without opening anything.
-    func prepareSnapshot(mode: Mode, action: ZoneAction, pointer: NSPoint, windows: [ScreenWindow] = []) {
+    func prepareSnapshot(mode: Mode, action: ZoneAction, pointer: NSPoint, windows: [ScreenWindow] = [], offersImage: Bool = false) {
         self.mode = mode
         self.action = action
+        self.offersImage = offersImage
         pointerOverride = pointer
         screenWindows = windows
     }
@@ -493,6 +521,9 @@ final class SelectionOverlay: NSView {
     /// The bar, once something is chosen and the action is to ask.
     private var bar: CaptureBarHost?
     private var asks: Bool { selector?.action == .ask }
+    /// Selecting to read: Open Image… at the bottom of the screen, from the start.
+    private var imageBar: BarHost<ImageBar>?
+    private var offersImage: Bool { selector?.offersImage == true && selector?.mode == .zone }
 
     init(frame: NSRect, screenFrame: NSRect, image: CGImage?, scale: CGFloat, selector: ZoneSelector) {
         self.screenFrame = screenFrame
@@ -552,8 +583,9 @@ final class SelectionOverlay: NSView {
         }
     }
 
-    /// Puts the bar beside what is chosen, or takes it away.
+    /// Puts the bar beside what is chosen, or takes it away; the plate of Open Image… while selecting to read.
     func updateBar() {
+        updateImageBar()
         guard let subject = barSubject else {
             bar?.removeFromSuperview()
             bar = nil
@@ -571,9 +603,23 @@ final class SelectionOverlay: NSView {
         self.bar = bar
     }
 
+    /// Centred at the bottom of each screen, over the Dock, as the bar of a whole screen.
+    private func updateImageBar() {
+        guard offersImage else {
+            imageBar?.removeFromSuperview()
+            imageBar = nil
+            return
+        }
+        let plate = imageBar ?? BarHost(ImageBar(open: { [weak self] in self?.selector?.chooseImage() },
+                                                 cancel: { [weak self] in self?.selector?.cancel() }), size: ImageBar.size)
+        plate.setFrameOrigin(NSPoint(x: (bounds.midX - ImageBar.size.width / 2).rounded(), y: 96))
+        if plate.superview == nil { addSubview(plate) }
+        imageBar = plate
+    }
+
     private var pointerOnBar: Bool {
-        guard let bar, let p = exactPointer else { return false }
-        return bar.frame.insetBy(dx: -4, dy: -4).contains(p)
+        guard let p = exactPointer else { return false }
+        return [bar?.frame, imageBar?.frame].contains { $0?.insetBy(dx: -4, dy: -4).contains(p) == true }
     }
 
     // MARK: Geometry
@@ -773,6 +819,10 @@ final class SelectionOverlay: NSView {
             case "s": selector?.take(.save, from: self); return
             default: break
             }
+        }
+        if offersImage, event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "o" {
+            selector?.chooseImage()
+            return
         }
         switch event.keyCode {
         case 53: // Esc
@@ -1027,17 +1077,22 @@ final class SelectionOverlay: NSView {
             drawCrosshair(at: p, in: ctx)
             drawLoupe(at: p, in: ctx)
         }
-        let verb = selector?.action.verb ?? "capture"
-        let hint = picking
-            ? "Click to copy the color · arrows: move by one point · ↩: same as a click · Esc: cancel"
-            : area != nil && asks
-            ? "Drag the handles to adjust, or inside to move · ⌘C: copy · ⌘S: save · Esc: cancel"
-            : area != nil
-            ? "Click inside to \(verb) · drag the handles to adjust, or inside to move · ↩: \(verb) · Esc: cancel"
-            : following
-            ? "Click the second corner, or drag · arrows: move by one point · Esc: cancel"
-            : "Drag across the area, or click its first corner · arrows: move by one point · ↩: same as a click · Esc: cancel"
         drawPill(hint, center: NSPoint(x: bounds.midX, y: bounds.maxY - 48))
+    }
+
+    /// What the pill at the top of the screen says: what a click does here, and the keys.
+    var hint: String {
+        let verb = selector?.action.verb ?? "capture"
+        let what = selector?.mode == .pick
+            ? "Click to copy the color · arrows: move by one point · ↩: same as a click"
+            : area != nil && asks
+            ? "Drag the handles to adjust, or inside to move · ⌘C: copy · ⌘S: save"
+            : area != nil
+            ? "Click inside to \(verb) · drag the handles to adjust, or inside to move · ↩: \(verb)"
+            : following
+            ? "Click the second corner, or drag · arrows: move by one point"
+            : "Drag across the area, or click its first corner · arrows: move by one point · ↩: same as a click"
+        return what + (offersImage ? " · ⌘O: open an image" : "") + " · Esc: cancel"
     }
 
     /// Everything dimmed but the window under the pointer, outlined like an area, with its app and size.
@@ -1260,11 +1315,15 @@ final class SelectionOverlay: NSView {
 
     /// The bar, drawn over the rest (it is a view of its own on screen).
     func paintBar(in ctx: CGContext) {
-        guard let bar else { return }
-        let renderer = ImageRenderer(content: bar.bar)
+        if let bar { paint(bar.bar, in: bar.frame, ctx) }
+        if let imageBar { paint(imageBar.bar, in: imageBar.frame, ctx) }
+    }
+
+    private func paint(_ view: some View, in frame: NSRect, _ ctx: CGContext) {
+        let renderer = ImageRenderer(content: view)
         renderer.scale = scale
         guard let image = renderer.cgImage else { return }
-        ctx.draw(image, in: bar.frame)
+        ctx.draw(image, in: frame)
     }
 
     /// Puts the overlay in a given state for a snapshot.
@@ -1281,7 +1340,8 @@ final class SelectionOverlay: NSView {
 
 /// Developer aid: `Kanif --snapshot-selection <folder> [--background file.png]` draws the selector's
 /// states off screen into PNGs (no window, no screen capture): before the first corner, while
-/// drawing, the area to adjust, the pointer over it, over a handle, and window mode.
+/// drawing, the area to adjust, the pointer over it, over a handle, window mode, the bar, and the
+/// plate of Open Image… while selecting to read.
 @MainActor
 enum SelectionSnapshot {
     static func render(to folder: String, background path: String?) {
@@ -1303,11 +1363,14 @@ enum SelectionSnapshot {
             ("8-ask-area-low", .zone, NSPoint(x: 1010, y: 640), { $0.setSnapshotState(area: area.offsetBy(dx: 0, dy: -230)) }),
             ("9-ask-window", .window, NSPoint(x: 640, y: 420), { $0.setSnapshotState(hot: true) }),
             ("10-ask-screen", .screen, NSPoint(x: 640, y: 420), { _ in }),
+            ("11-read-aim", .zone, NSPoint(x: 360, y: 569), { _ in }),
+            ("12-read-area", .zone, NSPoint(x: 700, y: 330), { $0.setSnapshotState(area: area, hot: true) }),
         ]
         for (name, mode, pointer, setup) in states {
             let selector = ZoneSelector()
-            let asking = name.contains("ask")
-            selector.prepareSnapshot(mode: mode, action: asking ? .ask : .capture, pointer: pointer, windows: mode == .window ? [window] : [])
+            let asking = name.contains("ask"), reading = name.contains("read")
+            selector.prepareSnapshot(mode: mode, action: asking ? .ask : reading ? .readCode : .capture, pointer: pointer,
+                                     windows: mode == .window ? [window] : [], offersImage: reading)
             if asking, mode == .window { selector.chooseWindow() }
             let overlay = SelectionOverlay(frame: screen, screenFrame: screen, image: background, scale: scale, selector: selector)
             setup(overlay)

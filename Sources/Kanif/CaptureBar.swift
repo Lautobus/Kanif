@@ -35,35 +35,7 @@ struct CaptureBar: View {
         .plate()
     }
 
-    private var divider: some View {
-        KanifUI.inkColor.opacity(0.25).frame(width: 0.75, height: 20)
-    }
-
-    private struct BarButton<Symbol: View>: View {
-        let title: String?
-        let help: String
-        let action: () -> Void
-        @ViewBuilder let symbol: Symbol
-        @State private var hovering = false
-
-        var body: some View {
-            Button(action: action) {
-                HStack(spacing: KanifUI.Space.s) {
-                    symbol
-                    if let title { Text(title).font(.system(size: KanifUI.Size.body)) }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.inkColor.opacity(hovering ? 0.10 : 0)))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, KanifUI.Space.xxs)
-            .padding(.vertical, KanifUI.Space.xs)
-            .onHover { hovering = $0 }
-            .help(help)
-            .accessibilityLabel(title ?? "Cancel")
-        }
-    }
+    private var divider: some View { BarDivider() }
 
     /// Where the bar goes for a chosen rectangle: centred under it; above it when there is no room
     /// below; else at the bottom, inside it (the picture comes from the frozen screen, so the bar
@@ -82,15 +54,72 @@ struct CaptureBar: View {
     }
 }
 
-/// The bar as a view of the overlay: a plate that holds the SwiftUI bar. The bar gets its clicks;
+/// The plate at the bottom of the frozen screen while selecting to read (Extract Text, Read QR
+/// Code): Open Image… instead of an area, and a cross. The capture bar's plate and buttons.
+struct ImageBar: View {
+    static let size = CGSize(width: 196, height: KanifUI.Plate.height)
+
+    let open: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            BarButton(title: "Open Image…", help: "Read an image file instead (⌘O)", action: open) {
+                Image(systemName: "photo").font(.system(size: KanifUI.Glyph.regular, weight: .light))
+            }
+            .frame(width: 148)
+            BarDivider()
+            BarButton(title: nil, help: "Cancel (Esc)", action: cancel) {
+                Image(systemName: "xmark").font(.system(size: KanifUI.Glyph.small, weight: .regular))
+            }
+        }
+        .padding(.horizontal, KanifUI.Space.xxs)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .plate()
+    }
+}
+
+/// Between two buttons of a bar on the frozen screen.
+struct BarDivider: View {
+    var body: some View { KanifUI.inkColor.opacity(0.25).frame(width: 0.75, height: 20) }
+}
+
+/// A button of a bar on the frozen screen: its pictogram, its name, a soft tile under the pointer.
+struct BarButton<Symbol: View>: View {
+    let title: String?
+    let help: String
+    let action: () -> Void
+    @ViewBuilder let symbol: Symbol
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: KanifUI.Space.s) {
+                symbol
+                if let title { Text(title).font(.system(size: KanifUI.Size.body)) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.inkColor.opacity(hovering ? 0.10 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, KanifUI.Space.xxs)
+        .padding(.vertical, KanifUI.Space.xs)
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(title ?? "Cancel")
+    }
+}
+
+/// A bar as a view of the overlay: a plate that holds the SwiftUI bar. The bar gets its clicks;
 /// one that lands beside its buttons goes up to the plate and stops there, or it would reach the
 /// overlay and start another area.
-final class CaptureBarHost: NSView {
-    let bar: CaptureBar
+final class BarHost<Bar: View>: NSView {
+    let bar: Bar
 
-    init(choose: @escaping (CaptureResult) -> Void, cancel: @escaping () -> Void) {
-        bar = CaptureBar(choose: choose, cancel: cancel)
-        super.init(frame: NSRect(origin: .zero, size: CaptureBar.size))
+    init(_ bar: Bar, size: CGSize) {
+        self.bar = bar
+        super.init(frame: NSRect(origin: .zero, size: size))
         let content = Content(rootView: bar)
         content.sizingOptions = []
         content.frame = bounds
@@ -112,7 +141,16 @@ final class CaptureBarHost: NSView {
     override func mouseUp(with event: NSEvent) {}
 
     /// Its first click counts, on a screen that isn't in front too.
-    private final class Content: NSHostingView<CaptureBar> {
+    private final class Content: NSHostingView<Bar> {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+}
+
+/// The capture bar on the frozen screen.
+typealias CaptureBarHost = BarHost<CaptureBar>
+
+extension BarHost where Bar == CaptureBar {
+    convenience init(choose: @escaping (CaptureResult) -> Void, cancel: @escaping () -> Void) {
+        self.init(CaptureBar(choose: choose, cancel: cancel), size: CaptureBar.size)
     }
 }

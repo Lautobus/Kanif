@@ -310,14 +310,13 @@ extension ColorWindow {
 
     /// Image…: a picture's main colors make the palette.
     func openImage() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Take Its Colors"
         guard let window else { return }
-        panel.beginSheetModal(for: window) { [weak self] answer in
-            guard answer == .OK, let url = panel.url, let image = NSImage(contentsOf: url) else { return }
-            MainActor.assumeIsolated { _ = self?.take(image) }
+        Task {
+            switch await ImageFile.choose(for: window, prompt: "Take Its Colors") {
+            case .image(let image): _ = take(NSImage(cgImage: image, size: .zero))
+            case .unreadable: ToastHUD.shared.failed("macOS can't read this image")
+            case nil: break
+            }
         }
     }
 
