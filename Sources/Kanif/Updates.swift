@@ -82,16 +82,21 @@ extension Updates: SPUUpdaterDelegate {
         MainActor.assumeIsolated { setAvailable(nil) }
     }
 
-    /// Install and Relaunch with a download or a conversion running: it stops, if so wished; else
-    /// the update waits (it installs the next time Kanif quits).
+    /// Install and Relaunch with a download or a conversion running: it stops, if so wished, and
+    /// Kanif relaunches once it has cleaned up (10 s at most), as for a quit; else the update waits
+    /// (it installs the next time Kanif quits).
     nonisolated func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
                              untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
-        MainActor.assumeIsolated {
+        nonisolated(unsafe) let install = installHandler
+        return MainActor.assumeIsolated {
             guard MediaQueue.anyRunning else { return false }
             guard MediaToolBase.confirmStop(what: "Install the update now?", consequence: "A download or a conversion is running. Relaunching Kanif stops it.",
                                             button: "Stop and Relaunch") else { return true }
-            MediaQueue.stopAll()
-            return false
+            Task { @MainActor in
+                await MediaQueue.stopAll(within: .seconds(10))
+                install()
+            }
+            return true
         }
     }
 

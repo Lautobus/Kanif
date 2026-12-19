@@ -88,12 +88,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             KanifWindows.shared.closeAll()
             return .terminateCancel
         }
-        // Quit Kanif with a download or a conversion running: it stops with Kanif, if so wished.
+        // Quit Kanif with a download or a conversion running: it stops with Kanif, if so wished, and
+        // Kanif quits once it has cleaned up (10 s at most).
         if reason == nil, MediaQueue.anyRunning {
             guard MediaToolBase.confirmStop(what: "Quit Kanif?", consequence: "A download or a conversion is running. Quitting stops it.",
                                             button: "Stop and Quit") else { return .terminateCancel }
-            MediaQueue.stopAll()
+            Task { @MainActor in
+                await MediaQueue.stopAll(within: .seconds(10))
+                let reply = self.quitAfterRecording(reason)
+                if reply != .terminateLater { NSApp.reply(toApplicationShouldTerminate: reply == .terminateNow) }
+            }
+            return .terminateLater
         }
+        return quitAfterRecording(reason)
+    }
+
+    /// The end of a quit: a recording in progress is stopped and saved first, if so wished.
+    private func quitAfterRecording(_ reason: NSAppleEventDescriptor?) -> NSApplication.TerminateReply {
         guard reason == nil, model.isRecording else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit Kanif?"
@@ -124,6 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         BundledTools.removeOldYtDlpCopies() // before any download: copies of yt-dlp no longer run
+        SignIns.removeLeftovers() // cookies files a crash left behind
         NSApp.mainMenu = MainMenu.make()
         KanifTheme.follow()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

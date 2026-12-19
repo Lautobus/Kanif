@@ -504,7 +504,31 @@ final class MediaQueue: ObservableObject {
     static var tell: (MediaTool, ToolWork) -> Void = { _, _ in }
     /// Whether any Media tool is at work, and stopping them all: before Kanif quits.
     static var anyRunning: Bool { all.contains(where: \.hasRunningJobs) }
-    static func stopAll() { all.forEach { $0.cancelAll() } }
+
+    /// Stops every Media tool's work, then waits for it to end, `limit` at most: a cancelled work
+    /// still stops its tool and removes its pieces (and a sign-in's cookies file), which a quit
+    /// right away would leave behind.
+    static func stopAll(within limit: Duration) async {
+        all.forEach { $0.cancelAll() }
+        let tasks = all.flatMap { $0.jobs.compactMap(\.task) }
+        final class Once { var done = false }
+        let once = Once()
+        await withCheckedContinuation { (ended: CheckedContinuation<Void, Never>) in
+            let end = { @MainActor in
+                guard !once.done else { return }
+                once.done = true
+                ended.resume()
+            }
+            Task { @MainActor in
+                for task in tasks { await task.value }
+                end()
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: limit)
+                end()
+            }
+        }
+    }
 
     init(tool: MediaTool, parallel: Int) {
         self.tool = tool

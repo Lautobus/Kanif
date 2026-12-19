@@ -55,6 +55,16 @@ enum SignIns {
         return file
     }
 
+    /// The cookies files of a Kanif stopped abruptly (a crash, a forced quit: a normal quit waits for
+    /// downloads to remove theirs), left in the temporary folder: removed at launch.
+    static func removeLeftovers() {
+        let folder = FileManager.default.temporaryDirectory
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        where name.hasPrefix("kanif-signin-") && name.hasSuffix(".txt") {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+
     /// The sites' cache (pages, pictures, scripts: 17 MB after a few sign-ins) goes when the sign-in
     /// window closes. The sessions stay: cookies, and what the sites keep to know them again.
     static func dropCaches() async {
