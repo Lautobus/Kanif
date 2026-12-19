@@ -258,5 +258,6 @@ if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || (( ! ${#ffmpeg_libraries} 
   mv -f "$STAGING/bin/ffmpeg" "$STAGING/bin/ffprobe" "$BIN/"
   rm -rf "$STAGING"
   echo "$FFMPEG_VERSION" > "$BIN/ffmpeg.version"
+  echo "$LAME_VERSION" > "$BIN/lame.version" # release.sh attaches both sources to every version
   echo "✓ ffmpeg $FFMPEG_VERSION with LAME $LAME_VERSION, $(ls "$LIBS" | wc -l | tr -d ' ') shared libraries (Apple frameworks only)"
 fi

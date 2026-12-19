@@ -9,7 +9,7 @@ Kanif updates itself (Sparkle). A published version reaches every installed copy
 - Publish only when the user has asked for it in this conversation, for this version. Committing, pushing to `main` and publishing are separate decisions.
 - Follow DEVELOPMENT.md, "Updates and releases". In short: the number in `VERSION` and what's new in `releases/<version>.md`, written for the people who use Kanif. Then, from `main` (the main checkout, not a worktree):
   1. `./scripts/release.sh --prepare`. It builds, notarizes, signs the update and prepares the notes, `build/github-notes.md` and `site/public/appcast.xml`. Nothing leaves the Mac. Notarization can take 40 minutes, so run it in the background.
-  2. Show the user what will go out: what's new, the version, the .dmg's size, and that the appcast's signature is the one in the notes.
+  2. Show the user what will go out: what's new, the version, the .dmg's size, that the appcast's signature is the one in the notes, and the FFmpeg and LAME source tarballs attached beside the .dmg.
   3. Once the user agrees: `./scripts/release.sh --publish`. It publishes exactly what was prepared, GitHub first, then kanif.tools.
   4. Check that the release is on GitHub and that https://kanif.tools/appcast.xml offers the version.
 - Never run plain `./scripts/release.sh` from a session: its "Publish? [y/N]" question needs a real terminal.

@@ -10,8 +10,8 @@
 #            from the keychain, writes the .dmg's size, signature and checksum at the top of the
 #            notes, and writes the GitHub text (build/github-notes.md) and site/public/appcast.xml.
 #            Nothing leaves the Mac.
-#   publish  the version and the .dmg on GitHub, and only once the .dmg is online, the appcast pushed
-#            to the site. The site rebuilds and, within a day, every Kanif shows "Update to <version>".
+#   publish  the version, the .dmg and the source of FFmpeg and LAME on GitHub, and only once the
+#            .dmg is online, the appcast pushed to the site. The site rebuilds and, within a day, every Kanif shows "Update to <version>".
 # Between the two it asks "Publish?" in the terminal. The steps also run apart, for a Claude session
 # (it can't answer that question) or to look at everything before deciding:
 #
@@ -31,6 +31,16 @@ SPARKLE_BIN=".build/artifacts/sparkle/Sparkle/bin"
 DRY_RUN="${DRY_RUN:-0}"
 releases() { /usr/bin/python3 -I scripts/releases.py "$@"; }
 fail() { print -u2 "✗ $*"; exit 1; }
+# FFmpeg and LAME (LGPL), as compiled into the app: their source travels with every version, attached
+# to its GitHub release next to the .dmg (where Kanif is downloaded from), as the LGPL asks.
+# The prepare step copies the official archives fetch-tools.sh compiled into dist/.
+source_archives() {
+  local ffmpeg="$(tr -d '[:space:]' < vendor/bin/ffmpeg.version 2>/dev/null)"
+  local lame="$(tr -d '[:space:]' < vendor/bin/lame.version 2>/dev/null)"
+  [[ -n "$ffmpeg" && -n "$lame" ]] || fail "vendor/bin/ffmpeg.version or lame.version is missing: FORCE=ffmpeg ./scripts/fetch-tools.sh"
+  SOURCES=("dist/ffmpeg-$ffmpeg.tar.xz" "dist/lame-$lame.tar.gz")
+  SOURCES_SAID="FFmpeg $ffmpeg and LAME $lame"
+}
 # One fact written at the top of the notes by the prepare step (signature, size…), or nothing.
 fact() { sed -n "2,/^---\$/s/^$1: //p" "$NOTES"; }
 
@@ -65,6 +75,10 @@ fi
 
 if [[ "$MODE" != "publish" ]]; then
   ./scripts/make-dmg.sh
+  source_archives
+  for archive in $SOURCES; do
+    cp "vendor/downloads/${archive:t}" "$archive" 2>/dev/null || fail "vendor/downloads/${archive:t} is missing: FORCE=ffmpeg ./scripts/fetch-tools.sh"
+  done
 
   if [[ "$DRY_RUN" != "1" ]]; then
     # Read codesign's answer whole first: piped straight into grep -q, codesign is cut off as soon
@@ -98,8 +112,13 @@ else
     || fail "$DMG has changed since it was prepared: run ./scripts/release.sh --prepare again."
   "$SPARKLE_BIN/sign_update" --verify "${KEY_ARGS[@]}" "$DMG" "$(fact signature)" >/dev/null 2>&1 \
     || fail "The update signature in $NOTES doesn't match $DMG: run ./scripts/release.sh --prepare again."
+  source_archives
+  for archive in $SOURCES; do
+    [[ -f "$archive" ]] || fail "$archive is missing: run ./scripts/release.sh --prepare again."
+  done
 fi
 releases github "$NOTES" > build/github-notes.md
+printf '\n%s\n' "The source code of $SOURCES_SAID, as compiled into Kanif (LGPL), is attached below." >> build/github-notes.md
 releases appcast releases "$APPCAST"
 
 if [[ "$DRY_RUN" == "1" ]]; then
@@ -110,13 +129,15 @@ if [[ "$MODE" == "prepare" ]]; then
   echo "✓ Kanif $VERSION is ready, nothing published yet. To look at before publishing:"
   printf '    %-25s %s\n' "$NOTES" "what's new, and the .dmg's facts at the top" \
     build/github-notes.md "the text of the GitHub release" \
+    "${SOURCES[1]}, ${SOURCES[2]:t}" "the source attached beside the .dmg (LGPL)" \
     "$APPCAST" "what every installed Kanif will read"
   echo "  Then: ./scripts/release.sh --publish"
   exit 0
 fi
 
 echo
-echo "  GitHub: version v$VERSION with $DMG ($(fact size) bytes), text in build/github-notes.md"
+names=(${SOURCES:t})
+echo "  GitHub: version v$VERSION with $DMG ($(fact size) bytes) and ${names[*]}, text in build/github-notes.md"
 echo "  Then kanif.tools/appcast.xml: every Kanif will offer $VERSION within a day."
 if [[ "$MODE" == "all" ]]; then
   read -q "?Publish Kanif $VERSION? [y/N] " || { echo; fail "Nothing published."; }
@@ -127,7 +148,7 @@ echo "→ GitHub"
 git add VERSION "$NOTES"
 git diff --cached --quiet || git commit -q -m "Kanif $VERSION"
 git push -q origin main
-gh release create "v$VERSION" "$DMG" --repo Lautobus/Kanif --target "$(git rev-parse HEAD)" \
+gh release create "v$VERSION" "$DMG" "${SOURCES[@]}" --repo Lautobus/Kanif --target "$(git rev-parse HEAD)" \
   --title "Kanif $VERSION" --notes-file build/github-notes.md
 
 # The .dmg is online: only now do the installed copies hear of it.

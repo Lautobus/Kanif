@@ -5,7 +5,7 @@ Kanif's own code is under the MIT License (see [LICENSE](LICENSE)). The app buil
 ## FFmpeg (ffmpeg, ffprobe)
 
 - **License:** GNU Lesser General Public License, version 2.1 or later (LGPL-2.1-or-later).
-- **Source:** https://ffmpeg.org/download.html. `scripts/fetch-tools.sh` downloads the official release tarball (version in `FFMPEG_VERSION`) from ffmpeg.org and compiles it unmodified.
+- **Source:** https://ffmpeg.org/download.html. `scripts/fetch-tools.sh` downloads the official release tarball (version in `FFMPEG_VERSION`) from ffmpeg.org and compiles it unmodified. That tarball is attached to every Kanif release on GitHub, next to the .dmg (`scripts/release.sh`).
 - **Build:** as shared libraries (`libavcodec`, `libavformat`, `libavfilter`, `libavdevice`, `libavutil`, `libswscale`, `libswresample`) in the app's `Contents/Frameworks`, used by the `ffmpeg` and `ffprobe` programs, with Apple's frameworks only (VideoToolbox, AudioToolbox, zlib, bzip2) and LAME for MP3 (below). It is configured without `--enable-gpl` and without `--enable-nonfree`, so the result stays under the LGPL. The exact `configure` line is in `scripts/fetch-tools.sh`.
 
 FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
@@ -13,7 +13,7 @@ FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
 ## LAME (MP3 encoder, inside ffmpeg)
 
 - **License:** GNU Library General Public License, version 2 or later (LGPL-2.0-or-later). Copyright the LAME Project and its authors (Mark Taylor, Takehiro Tominaga, Robert Hegemann, Gabriel Bouvigne, Alexander Leidinger…).
-- **Source:** https://lame.sourceforge.io. `scripts/fetch-tools.sh` downloads the official release tarball from SourceForge (version in `LAME_VERSION`, 3.100), checks it against a SHA-256 written in the script, and compiles it unmodified.
+- **Source:** https://lame.sourceforge.io. `scripts/fetch-tools.sh` downloads the official release tarball from SourceForge (version in `LAME_VERSION`, 3.100), checks it against a SHA-256 written in the script, and compiles it unmodified. That tarball is attached to every Kanif release on GitHub, next to the .dmg.
 - **Build:** the library only (`libmp3lame.a`): no `lame` command, no MP3 decoder. ffmpeg links it in with `--enable-libmp3lame`, which keeps ffmpeg under the LGPL. Everything needed to rebuild ffmpeg with another LAME is public: the two official sources and `scripts/fetch-tools.sh`.
 
 Kanif uses LAME to encode MP3 (https://lame.sourceforge.io).

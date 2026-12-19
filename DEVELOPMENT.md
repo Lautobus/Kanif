@@ -67,7 +67,7 @@ Every update is signed with a private EdDSA key. Each Kanif carries the public h
 It works in two steps, with a question between them:
 
 - **Prepare.** It builds and notarizes the .dmg (`make-dmg.sh`), signs it with the update key, and writes the .dmg's size, signature and checksum at the top of the notes. Then it writes the GitHub text (`build/github-notes.md`) and the list of versions (`site/public/appcast.xml`). Nothing leaves the Mac. Notarization takes from a few minutes to about 40.
-- **Publish**, after "Publish Kanif x.y.z? [y/N]". It publishes the version and the .dmg on GitHub. Only once the .dmg is online does it push the list of versions. The site rebuilds (GitHub › Actions › Site) and, within a day, every Kanif shows the button.
+- **Publish**, after "Publish Kanif x.y.z? [y/N]". It publishes the version and the .dmg on GitHub, with the source tarballs of FFmpeg and LAME as compiled into it (the LGPL asks for them where the program is downloaded; the prepare step copies them into `dist/`). Only once the .dmg is online does it push the list of versions. The site rebuilds (GitHub › Actions › Site) and, within a day, every Kanif shows the button.
 
 The two steps also run apart: `./scripts/release.sh --prepare`, look at the notes, the GitHub text and the appcast, then `./scripts/release.sh --publish`. `--publish` publishes exactly what was prepared, without asking. It refuses if the .dmg changed in between. This is the way for a Claude session, which can't answer the question in the terminal (CLAUDE.md). `DRY_RUN=1` prepares without the checks for publishing. `scripts/releases.py` turns the notes into the appcast and the GitHub text.
 
