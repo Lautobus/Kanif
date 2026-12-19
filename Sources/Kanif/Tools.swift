@@ -54,6 +54,21 @@ struct ToolValue {
                   })
     }
 
+    /// What a click on QR Code… does, which is also the tab of its window: Read reads a code on the
+    /// screen at once, Create opens the window on Create. Choosing one does it at once.
+    static let qrTab = ToolValue(label: "QR Code, a click", text: { _, _ in QRCodeWindow.shared.tab.title },
+                                 help: { _ in
+                                     QRCodeWindow.shared.tab == .read ? "A click reads a code on the screen. Click to create one."
+                                         : "A click opens Create. Click to read a code."
+                                 }, lines: { m, row in
+                                     QRTab.allCases.map { tab in
+                                         .choice(tab.title, chosen: QRCodeWindow.shared.tab == tab) {
+                                             QRCodeWindow.shared.tab = tab
+                                             m.run(row)
+                                         }
+                                     }
+                                 })
+
     /// The tab a Media tool opens on: the one on show in its window. Choosing one opens the tool
     /// on it at once.
     static func mediaTab(of tool: MediaTool) -> ToolValue {
@@ -99,9 +114,6 @@ enum ToolCatalog {
         Tool(id: "text-zone", name: "Extract Text", shortName: "Extract Text", symbol: .system("text.viewfinder"), group: .pick,
              help: "Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline).",
              run: { m in await Capture.textFromZone(m) }),
-        Tool(id: "qr-read", name: "Read QR Code", shortName: "Read QR Code", symbol: .system("viewfinder"), group: .pick,
-             help: "Select the area around a QR code, adjust it, then click inside: Kanif says what the code holds, to copy or open. Nothing opens by itself.",
-             run: { m in await Capture.readCode(m) }),
 
         // MARK: Media
         Tool(id: MediaTool.download.rawValue, name: "Download Media…", shortName: "Download Media", symbol: .system("square.and.arrow.down"),
@@ -120,11 +132,17 @@ enum ToolCatalog {
                  m.closePanel()
                  MediaTool.convert.model.show(returningTo: m.previousApp)
              }),
-        Tool(id: "qr-create", name: "Create QR Code", shortName: "Create QR Code", symbol: .system("qrcode"), group: .media,
-             help: "Makes the QR code of a link or a text, to copy or save as a picture.",
+        Tool(id: "qr-code", name: "QR Code…", shortName: "QR Code", symbol: .system("qrcode"), group: .media,
+             help: "Reads a QR code on the screen or in an image (what it says is copied; nothing opens by itself), or makes one from a link or a text, as a picture or a drawing. The value says what a click does.",
+             value: .qrTab,
              run: { m in
-                 m.closePanel()
-                 QRCodeWindow.shared.show(.create, returningTo: m.previousApp)
+                 switch QRCodeWindow.shared.tab {
+                 case .read:
+                     await Capture.readCode(m)
+                 case .create:
+                     m.closePanel()
+                     QRCodeWindow.shared.show(.create, returningTo: m.previousApp)
+                 }
              }),
 
         // MARK: System
