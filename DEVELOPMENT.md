@@ -10,6 +10,14 @@ A macOS menu bar app in Swift and SwiftUI, built with Swift Package Manager (no 
 
 Compiles, signs, installs in `/Applications/Kanif.app` and relaunches the app. The version number is in the `VERSION` file.
 
+## Tests
+
+```bash
+swift test
+```
+
+Runs Kanif's logic on files made for each test, in a folder of its own in the temporary folder, removed after it (`Tests/KanifTests/Scratch.swift`). A test never shows anything, asks for no permission, never reads the real lists, the browsers or the clipboard, never downloads and never goes through the Trash (what would go there is handed to the test instead). What they hold today: what a change of format may touch in a gallery (only the images Kanif put there), a cancelled conversion (ends cancelled, leaves nothing), what a stopped download removes (only its own pieces), and pasted images (Kanif's copies, gone with their row). A bug in that logic gets its test first, failing, then the fix.
+
 ## Install on another Mac
 
 ```bash

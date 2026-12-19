@@ -14,6 +14,7 @@ final class ConvertMedia: MediaToolBase, MediaToolModel {
 
     private init() {
         super.init(tool: .convert, parallel: 1) { ConvertJob(entry: $0, history: $1) }
+        Self.removeUnusedPasted(in: pastedFolder, keeping: queue.jobs.compactMap { ($0 as? ConvertJob)?.source.url })
     }
 
     override func windowContent() -> AnyView { AnyView(MediaWindow(model: self)) }
@@ -43,8 +44,8 @@ final class ConvertMedia: MediaToolBase, MediaToolModel {
         let files = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         if !files.isEmpty {
             take(files, in: tab)
-        } else if tab == .image, let image = NSImage(pasteboard: pasteboard), let file = Self.keep(pasted: image) {
-            take([file], in: .image, folder: tool.folder.chosen ?? MediaFolder.downloads)
+        } else if tab == .image, let image = NSImage(pasteboard: pasteboard), let file = keep(pasted: image) {
+            take([file], in: .image, folder: tool.folder.chosen ?? MediaFolder.downloads, pasted: true)
         } else {
             NSSound.beep()
         }
@@ -73,14 +74,14 @@ final class ConvertMedia: MediaToolBase, MediaToolModel {
     }
 
     /// Each file becomes a job of the tab, with the tab's result; one the tab can't take is
-    /// refused on its own row, which says where it goes.
-    func take(_ files: [URL], in tab: MediaKind, folder: URL? = nil) {
+    /// refused on its own row, which says where it goes. `pasted`: Kanif's copies of pasted images.
+    func take(_ files: [URL], in tab: MediaKind, folder: URL? = nil, pasted: Bool = false) {
         let folder = folder ?? tool.folder.url
         let jobs = files.filter(\.isFileURL).map { file -> MediaJob in
             if let refusal = Self.refusal(of: MediaKind.of(file), in: tab) {
                 return ConvertJob(refusing: file, tab: tab, message: refusal)
             }
-            return ConvertJob(source: file, tab: tab, result: result(for: tab), folder: folder)
+            return ConvertJob(source: file, tab: tab, result: result(for: tab), folder: folder, ownsSource: pasted)
         }
         queue.add(jobs)
     }
@@ -101,12 +102,16 @@ final class ConvertMedia: MediaToolBase, MediaToolModel {
         }
     }
 
+    /// Where pasted images become files, beside the list (`--history-folder` included): Kanif's
+    /// own copies, each kept while a row uses it (ConvertJob.forget).
+    private var pastedFolder: URL { history.folder.appendingPathComponent("Pasted", isDirectory: true) }
+
     /// A pasted image, as a PNG in Kanif's folder, to convert like a file.
-    private static func keep(pasted image: NSImage) -> URL? {
+    private func keep(pasted image: NSImage) -> URL? {
         guard let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
             return nil
         }
-        let folder = MediaTool.convert.supportFolder.appendingPathComponent("Pasted", isDirectory: true)
+        let folder = pastedFolder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = "Pasted Image " + Date().formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).hour().minute().second())
             .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: ".")
@@ -116,6 +121,16 @@ final class ConvertMedia: MediaToolBase, MediaToolModel {
             return nil
         }
         return file
+    }
+
+    /// The pasted copies no row uses any more: left by a crash, or by a version of Kanif that kept
+    /// them for good. Once at launch, the list read.
+    static func removeUnusedPasted(in folder: URL, keeping used: [URL]) {
+        let kept = Set(used.map { $0.standardizedFileURL.path })
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            let file = folder.appendingPathComponent(name)
+            if !kept.contains(file.standardizedFileURL.path) { try? FileManager.default.removeItem(at: file) }
+        }
     }
 
     // MARK: The window's words
@@ -151,21 +166,30 @@ final class ConvertJob: MediaJob {
     let source: SavedFile
     /// Where its result goes; nil: next to the original.
     let folder: URL?
-    init(source: URL, tab: MediaKind, result: MediaResult, folder: URL?) {
+    /// Its source is Kanif's own copy (an image pasted): it goes with the row.
+    let ownsSource: Bool
+    init(source: URL, tab: MediaKind, result: MediaResult, folder: URL?, ownsSource: Bool = false) {
         self.source = SavedFile(source)
         self.folder = folder
+        self.ownsSource = ownsSource
         super.init(tab: tab, title: source.lastPathComponent, picture: .file(source), result: result)
     }
 
     init(refusing file: URL, tab: MediaKind, message: String) {
         source = SavedFile(file)
         folder = nil
+        ownsSource = false
         super.init(tab: tab, title: file.lastPathComponent, picture: .file(file), result: .sound(.mp3))
         refuse(message)
     }
 
     override var original: URL? { source.current ?? source.url }
     override var canChange: Bool { !refused && source.current != nil }
+
+    /// Leaving the list, a pasted image's copy goes: nothing else uses it. A file of the Mac stays.
+    override func forget() {
+        if ownsSource { try? FileManager.default.removeItem(at: source.current ?? source.url) }
+    }
 
     override func work() async throws -> URL {
         guard let input = source.current else { throw MediaFailure("The original is no longer there.") }
@@ -187,12 +211,13 @@ final class ConvertJob: MediaJob {
         var result: MediaResult
         var output: SavedFile?
         var failure: String?
+        var ownsSource: Bool?
     }
 
     /// A job at work when the tool quits comes back canceled, to retry.
     override var entry: Data? {
         guard !refused else { return nil }
-        var entry = Entry(id: id, tab: tab, source: source, folder: folder, result: result)
+        var entry = Entry(id: id, tab: tab, source: source, folder: folder, result: result, ownsSource: ownsSource)
         switch state {
         case .done(let file), .updating(let file): entry.output = SavedFile(file)
         case .failed(let message): entry.failure = message
@@ -211,12 +236,15 @@ final class ConvertJob: MediaJob {
         } else {
             state = entry.failure.map(MediaState.failed) ?? .cancelled
         }
-        self.init(id: entry.id, source: entry.source, tab: entry.tab, result: entry.result, folder: entry.folder, state: state)
+        self.init(id: entry.id, source: entry.source, tab: entry.tab, result: entry.result, folder: entry.folder,
+                  ownsSource: entry.ownsSource ?? false, state: state)
     }
 
-    private init(id: UUID, source: SavedFile, tab: MediaKind, result: MediaResult, folder: URL?, state: MediaState) {
+    private init(id: UUID, source: SavedFile, tab: MediaKind, result: MediaResult, folder: URL?, ownsSource: Bool,
+                 state: MediaState) {
         self.source = source
         self.folder = folder
+        self.ownsSource = ownsSource
         let picture: MediaPicture = if case .done(let file) = state { .file(file) } else { .file(source.current ?? source.url) }
         super.init(id: id, tab: tab, title: (source.current ?? source.url).lastPathComponent, picture: picture, state: state, result: result)
     }

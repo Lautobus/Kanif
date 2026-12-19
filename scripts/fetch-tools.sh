@@ -15,6 +15,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FFMPEG_VERSION="${FFMPEG_VERSION:-9.0.3}"
+# FFmpeg's source tarball from ffmpeg.org: its SHA-256 pinned here. 9.0.3's was checked on 2026-12-19
+# against a fresh download from ffmpeg.org (no package manager carried 9.0.3: Homebrew, MacPorts and
+# FreeBSD went from 9.0.2 to 9.1). For another FFMPEG_VERSION, its own FFMPEG_SHA256, cross-checked
+# with Homebrew's formula or the release's signature (ffmpeg.org/download.html).
+FFMPEG_SHA256="${FFMPEG_SHA256:-ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da}"
 # LAME, the MP3 encoder: official release tarball from SourceForge (lame.sourceforge.io). Its SHA-256
 # is pinned here, cross-checked with SourceForge's own MD5, Debian's archive and Homebrew's formula.
 # Another LAME_VERSION needs its own LAME_SHA256.
@@ -163,7 +168,11 @@ fi
 # Built as static programs, each carried its own copy of every codec (21 MB).
 LIBS="$VENDOR/Frameworks"
 ffmpeg_libraries=("$LIBS"/libavcodec.*.dylib(N))
-if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || (( ! ${#ffmpeg_libraries} )) || refresh ffmpeg; then
+# Made again when the versions asked for aren't the ones it was made from (ffmpeg.version and
+# lame.version, written once it is made).
+if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || (( ! ${#ffmpeg_libraries} )) \
+    || [[ "$(cat "$BIN/ffmpeg.version" 2>/dev/null)" != "$FFMPEG_VERSION" || "$(cat "$BIN/lame.version" 2>/dev/null)" != "$LAME_VERSION" ]] \
+    || refresh ffmpeg; then
   # LAME first, as a static library only (no lame command, no MP3 decoder: ffmpeg has its own).
   LAME_PREFIX="$VENDOR/lame-$LAME_VERSION-install"
   if [[ ! -f "$LAME_PREFIX/lib/libmp3lame.a" ]] || refresh ffmpeg; then
@@ -199,6 +208,7 @@ if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || (( ! ${#ffmpeg_libraries} 
   if [[ ! -d "$SRC" ]]; then
     curl -fL --progress-bar -o "$VENDOR/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" \
       "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
+    check_sha256 "$VENDOR/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256" FFmpeg
     mkdir -p "$VENDOR/src"
     tar -xf "$VENDOR/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$VENDOR/src"
   fi

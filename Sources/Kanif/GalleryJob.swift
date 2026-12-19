@@ -11,6 +11,10 @@ final class GalleryJob: MediaJob, SignInHelped {
     /// What the link holds, once looked at: its images (their addresses) and the videos left out.
     private var images: [URL] = []
     private var videosLeft = 0
+    /// The images Kanif put in its folder (their names): the only ones a change of format converts
+    /// or discards. nil before the download, and on a finished row kept before Kanif listed them:
+    /// that one's format no longer changes.
+    private var made: [String]?
     @Published var signInHelps = false
     var browserTried = false
 
@@ -22,6 +26,7 @@ final class GalleryJob: MediaJob, SignInHelped {
 
     override var link: String? { address }
     override var needsPreparing: Bool { images.isEmpty }
+    override var canChange: Bool { super.canChange && (file == nil || made != nil) }
 
     override var doneText: String {
         let found = counted(images.count, "image")
@@ -63,13 +68,40 @@ final class GalleryJob: MediaJob, SignInHelped {
     /// Into "Title" in the download folder (numbered if taken), then as JPEG if asked.
     override func work() async throws -> URL {
         signInHelps = false
-        detail = "Downloading"
         let preferences = DownloadPreferences.current()
         try FileManager.default.createDirectory(at: preferences.folder, withIntermediateDirectories: true)
         let folder = Self.freeFolder(DownloadJob.fileName(title), in: preferences.folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let files = try await download(into: folder)
+        guard !files.isEmpty else {
+            try? FileManager.default.removeItem(at: folder)
+            throw MediaFailure("No images could be downloaded.")
+        }
+        made = files.map(\.lastPathComponent)
+        if case .images(let format?) = result { try await convert(in: folder, to: format) }
+        if let first = Self.pictures(in: folder).first { picture = .file(first) }
+        return folder
+    }
+
+    /// After a change on its row, in the same folder: to JPEG, the images Kanif put there are
+    /// converted; back to the original format, they are downloaded again and Kanif's JPEGs go. An
+    /// image added by hand stays as it is, whatever the change.
+    override func remake() async throws -> URL {
+        guard let folder = file else { return try await work() }
+        if case .images(let format?) = result {
+            try await convert(in: folder, to: format)
+        } else {
+            let files = try await download(into: folder)
+            made = Self.backToOriginals(files.map(\.lastPathComponent), replacing: made ?? [], in: folder)
+        }
+        return folder
+    }
+
+    /// gallery-dl into `folder`, how far it is on the row.
+    private func download(into folder: URL) async throws -> [URL] {
+        detail = "Downloading"
         let total = images.count
-        let files = try await GalleryDl.download(address, into: folder) { [weak self] done in
+        return try await GalleryDl.download(address, into: folder) { [weak self] done in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self?.progress = total > 0 ? min(Double(done) / Double(total), 1) : nil
@@ -77,38 +109,55 @@ final class GalleryJob: MediaJob, SignInHelped {
                 }
             }
         }
-        guard !files.isEmpty else {
-            try? FileManager.default.removeItem(at: folder)
-            throw MediaFailure("No images could be downloaded.")
-        }
-        if case .images(let format?) = result { try await convert(files, to: format) }
-        if let first = Self.pictures(in: folder).first { picture = .file(first) }
-        return folder
     }
 
-    /// After a change on its row: to JPEG, the images already there are converted; back to the
-    /// original format, they are downloaded again.
-    override func remake() async throws -> URL {
-        if case .images(let format?) = result, let folder = file {
-            detail = "Converting"
-            try await convert(Self.pictures(in: folder), to: format)
-            return folder
+    /// Kanif's images converted to `format`, its list following each one.
+    private func convert(in folder: URL, to format: ImageFormat) async throws {
+        var names = made ?? []
+        defer { made = names }
+        try await Self.convert(&names, in: folder, to: format) { [weak self] index, count in
+            self?.detail = "Converting \(index + 1) of \(count)"
+            self?.progress = Double(index) / Double(max(count, 1))
         }
-        return try await work()
     }
 
-    /// Each image not yet in `format`, converted in place (the original goes).
-    private func convert(_ files: [URL], to format: ImageFormat) async throws {
-        let others = files.filter { $0.pathExtension.lowercased() != format.fileExtension && !(format == .jpeg && $0.pathExtension.lowercased() == "jpeg") }
-        for (index, file) in others.enumerated() {
+    /// Each image of `made` (Kanif's, in `folder`) not yet in `format`, converted in its place: the
+    /// original goes once its copy is made. Only those: an image added by hand is never touched.
+    /// `made` follows each one, so it stays right when a later one fails or the work is cancelled;
+    /// an image thrown away meanwhile leaves it.
+    static func convert(_ made: inout [String], in folder: URL, to format: ImageFormat,
+                        step: (_ index: Int, _ count: Int) -> Void = { _, _ in }) async throws {
+        let others = made.filter { name in
+            let ext = (name as NSString).pathExtension.lowercased()
+            return ext != format.fileExtension && !(format == .jpeg && ext == "jpeg")
+        }
+        for (index, name) in others.enumerated() {
             try Task.checkCancellation()
-            detail = "Converting \(index + 1) of \(others.count)"
-            progress = Double(index) / Double(max(others.count, 1))
-            let output = try Files.reserve(file.deletingPathExtension().lastPathComponent, format.fileExtension,
-                                           in: file.deletingLastPathComponent())
+            step(index, others.count)
+            let file = folder.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: file.path) else {
+                made.removeAll { $0 == name }
+                continue
+            }
+            let output = try Files.reserve(file.deletingPathExtension().lastPathComponent, format.fileExtension, in: folder)
             try await MediaEncoding.make(.images(format), from: file, to: output) { _ in }
             try? FileManager.default.removeItem(at: file)
+            if let place = made.firstIndex(of: name) { made[place] = output.lastPathComponent }
         }
+    }
+
+    /// Back to the originals, downloaded again into `folder`: each of Kanif's JPEGs whose original
+    /// came back (same name, another extension) is discarded, to the Trash; one whose original
+    /// didn't come this time stays, and so does what was added by hand. The new list.
+    static func backToOriginals(_ downloaded: [String], replacing made: [String], in folder: URL,
+                                discard: (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> [String] {
+        let stem = { (name: String) in (name as NSString).deletingPathExtension }
+        let back = Set(downloaded.map(stem))
+        var kept: [String] = []
+        for name in made where !downloaded.contains(name) {
+            if back.contains(stem(name)) { discard(folder.appendingPathComponent(name)) } else { kept.append(name) }
+        }
+        return downloaded + kept
     }
 
     private static func pictures(in folder: URL) -> [URL] {
@@ -139,12 +188,13 @@ final class GalleryJob: MediaJob, SignInHelped {
         var folder: SavedFile
         var images: Int
         var videosLeft: Int
+        var made: [String]?
     }
 
     override var entry: Data? {
         guard let file else { return nil }
         return try? JSONEncoder().encode(Entry(id: id, title: title, link: address, result: result, folder: SavedFile(file),
-                                               images: images.count, videosLeft: videosLeft))
+                                               images: images.count, videosLeft: videosLeft, made: made))
     }
 
     /// A kept download of images; nil once its folder has gone.
@@ -156,6 +206,7 @@ final class GalleryJob: MediaJob, SignInHelped {
         // What it holds, counted again: some may have been thrown away since.
         images = Self.pictures(in: folder)
         videosLeft = entry.videosLeft
+        made = entry.made
         if let first = images.first { picture = .file(first) }
         state = .done(folder)
         detail = ""

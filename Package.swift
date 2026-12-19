@@ -19,6 +19,13 @@ let package = Package(
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
                               "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../../../../Frameworks"]),
             ]
-        )
+        ),
+        // `swift test`: Kanif's logic on files made for the test, in a temporary folder. Never the
+        // screen, a permission, a real list or a real download (DEVELOPMENT.md, "Tests").
+        .testTarget(
+            name: "KanifTests",
+            dependencies: ["Kanif"],
+            path: "Tests/KanifTests"
+        ),
     ]
 )

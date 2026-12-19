@@ -143,11 +143,13 @@ enum MediaEncoding {
 
     /// Decodes the image upright (EXIF orientation applied), shrinks it if asked, and writes it in
     /// the chosen format. Metadata is kept, except the location (the GPS position and the place
-    /// written out in words) and the orientation (now baked in).
+    /// written out in words) and the orientation (now baked in). The work runs apart (a cancel
+    /// doesn't reach it): cancelled meanwhile, its file is not the result (`make` removes it).
     static func image(_ source: URL, to output: URL, format: ImageFormat, maxSide: Int) async throws {
         try await Task.detached(priority: .userInitiated) {
             try convertImage(source, to: output, format: format, maxSide: maxSide)
         }.value
+        try Task.checkCancellation()
     }
 
     private static func convertImage(_ source: URL, to output: URL, format: ImageFormat, maxSide: Int) throws {

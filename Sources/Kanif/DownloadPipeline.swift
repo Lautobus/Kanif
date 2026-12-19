@@ -231,8 +231,8 @@ enum DownloadPipeline {
             var file: String?
             var height: Int?
             var error: String?
-            /// The files yt-dlp writes to, to remove what is left of them if it stops halfway.
-            var destinations: [String] = []
+            /// What it writes, to remove what is left of it if it stops halfway.
+            var leftovers = Leftovers()
         }
         let found = Found()
         let ran = await tools.ytDlp.run(tools.withSignIn(arguments)) { line, isError in
@@ -244,7 +244,7 @@ enum DownloadPipeline {
                 let percent = line.dropFirst(YtDlp.progress.count).prefix { $0 != "|" }.filter { "0123456789.".contains($0) }
                 report(.downloading(what, Double(percent).map { min(max($0 / 100, 0), 1) }))
             } else if line.hasPrefix(YtDlp.target) {
-                found.lock.withLock { found.destinations.append(String(line.dropFirst(YtDlp.target.count))) }
+                found.lock.withLock { found.leftovers.writing(String(line.dropFirst(YtDlp.target.count))) }
             } else if line.contains("[Merger]") || line.contains("[ExtractAudio]") || line.contains("[VideoRemuxer]") {
                 report(.finishing)
             } else if isError, line.hasPrefix("ERROR:") {
@@ -252,31 +252,12 @@ enum DownloadPipeline {
             }
         }
         let status = ran.status
-        let (file, height, error, destinations) = found.lock.withLock { (found.file, found.height, found.error, found.destinations) }
-        if Task.isCancelled || status != 0 || file == nil { removePartial(destinations) }
+        let (file, height, error, leftovers) = found.lock.withLock { (found.file, found.height, found.error, found.leftovers) }
+        if Task.isCancelled || status != 0 || file == nil { leftovers.remove() }
         try Task.checkCancellation()
         // yt-dlp's own error, else why it couldn't start.
         guard status == 0, let file else { throw DownloadFailure(message: explain(error ?? (ran.error.isEmpty ? nil : ran.error))) }
         return (URL(fileURLWithPath: file), height)
-    }
-
-    /// What a stopped download leaves next to the file it was making ("Title [id].mp4"): its pieces
-    /// ("….mp4.part", "….f137.mp4.part-Frag12.part", "….ytdl") and the streams not joined yet
-    /// ("….f137.mp4"). Never the file itself: one already there (downloaded before) stays.
-    private static func removePartial(_ targets: [String]) {
-        let manager = FileManager.default
-        for target in targets {
-            let url = URL(fileURLWithPath: target)
-            let name = url.lastPathComponent
-            let stem = url.deletingPathExtension().lastPathComponent + "."
-            let folder = url.deletingLastPathComponent()
-            let names = (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
-            for other in names where other != name && other.hasPrefix(stem) {
-                let rest = other.dropFirst(stem.count)
-                let piece = rest.contains(".part") || rest.hasSuffix(".ytdl") || (rest.hasPrefix("f") && rest.contains("."))
-                if piece { try? manager.removeItem(at: folder.appendingPathComponent(other)) }
-            }
-        }
     }
 
     /// Fetches subtitle tracks into the video's folder ("subtitles/s.<key>.vtt"). A track that
@@ -383,5 +364,41 @@ enum DownloadPipeline {
         if error.localizedCaseInsensitiveContains("private") { return privateMessage }
         let message = error.replacingOccurrences(of: #"^(ERROR:\s*)?\[[^\]]+\]\s*[^:]*:\s*"#, with: "", options: .regularExpression)
         return message.isEmpty ? "The download failed." : message
+    }
+}
+
+/// What a stopped download leaves next to the file it was making ("Title [id].mp4"): its pieces
+/// ("….mp4.part", "….f137.mp4.part-Frag12.part", "….ytdl") and the streams not joined yet
+/// ("….f137.mp4"). Only those this download made: what was in the folder before it wrote anything
+/// stays (an earlier download's subtitles, "….fr.srt"), and so does the file itself.
+struct Leftovers {
+    private var targets: [String] = []
+    /// Each folder's names when yt-dlp first said it would write there, before it wrote.
+    private var before: [String: Set<String>] = [:]
+
+    /// yt-dlp is about to write `target` (its `before_dl` line).
+    mutating func writing(_ target: String) {
+        targets.append(target)
+        let folder = URL(fileURLWithPath: target).deletingLastPathComponent().path
+        if before[folder] == nil {
+            before[folder] = Set((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
+        }
+    }
+
+    func remove() {
+        let manager = FileManager.default
+        for target in targets {
+            let url = URL(fileURLWithPath: target)
+            let name = url.lastPathComponent
+            let stem = url.deletingPathExtension().lastPathComponent + "."
+            let folder = url.deletingLastPathComponent()
+            let there = before[folder.path] ?? []
+            let names = (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
+            for other in names where other != name && other.hasPrefix(stem) && !there.contains(other) {
+                let rest = other.dropFirst(stem.count)
+                let piece = rest.contains(".part") || rest.hasSuffix(".ytdl") || (rest.hasPrefix("f") && rest.contains("."))
+                if piece { try? manager.removeItem(at: folder.appendingPathComponent(other)) }
+            }
+        }
     }
 }
