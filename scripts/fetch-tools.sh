@@ -25,6 +25,10 @@ LAME_SHA256="${LAME_SHA256:-ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1d
 PYTHON_VERSION="${PYTHON_VERSION:-3.14.11}"
 PYTHON_RELEASE="${PYTHON_RELEASE:-20261215}"
 PYTHON_SHA256="${PYTHON_SHA256:-31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c}"
+# gallery-dl is under the GPL: its source, the release tarball from PyPI (the version in
+# python-packages.txt), travels with the app. Another version needs its own GALLERYDL_SOURCE_SHA256
+# (PyPI shows it).
+GALLERYDL_SOURCE_SHA256="${GALLERYDL_SOURCE_SHA256:-4f5aa4ce08a192783bae93c97107faf93541a39b5780a979ea6a2e4793f4bc91}"
 
 VENDOR="$PWD/vendor"
 BIN="$VENDOR/bin"
@@ -56,7 +60,7 @@ check_sha256() {
 # made again, never reused as it is.
 PYTHON="$VENDOR/python"
 PYTHON_STAMP="$VENDOR/python.stamp"
-python_made_from="$PYTHON_SHA256 $(shasum -a 256 scripts/python-packages.txt | cut -d' ' -f1)"
+python_made_from="$PYTHON_SHA256 $(shasum -a 256 scripts/python-packages.txt | cut -d' ' -f1) $GALLERYDL_SOURCE_SHA256"
 if [[ ! -x "$PYTHON/bin/python3.14" || "$(cat "$PYTHON_STAMP" 2>/dev/null)" != "$python_made_from" ]] || refresh python; then
   echo "→ Python $PYTHON_VERSION ($PYTHON_RELEASE)"
   STAGING="$VENDOR/python-staging"
@@ -83,6 +87,14 @@ if [[ ! -x "$PYTHON/bin/python3.14" || "$(cat "$PYTHON_STAMP" 2>/dev/null)" != "
   mkdir -p "$LIB/site-packages"
   "${PY[@]}" -c 'import sys, zipfile; [zipfile.ZipFile(w).extractall(sys.argv[1]) for w in sys.argv[2:]]' \
       "$LIB/site-packages" "$WHEELS"/*.whl
+
+  # gallery-dl's source (GPL), checked, in python/sources.
+  GALLERYDL_VERSION="$(sed -n 's/^gallery-dl==\([^ ]*\) .*/\1/p' scripts/python-packages.txt)"
+  curl -fsSL -o "$VENDOR/downloads/gallery_dl-$GALLERYDL_VERSION.tar.gz" \
+    "https://files.pythonhosted.org/packages/source/g/gallery_dl/gallery_dl-$GALLERYDL_VERSION.tar.gz"
+  check_sha256 "$VENDOR/downloads/gallery_dl-$GALLERYDL_VERSION.tar.gz" "$GALLERYDL_SOURCE_SHA256" "gallery-dl's source"
+  install -d "$STAGING/sources"
+  install -m 644 "$VENDOR/downloads/gallery_dl-$GALLERYDL_VERSION.tar.gz" "$STAGING/sources/"
 
   # What neither tool uses.
   find "$STAGING/bin" -mindepth 1 ! -name python3.14 -exec rm -rf {} +

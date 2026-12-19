@@ -2,12 +2,15 @@
 binaries, which no package's own license file covers.
 
   python3 -I scripts/python-licenses.py <yt-dlp's THIRD_PARTY_LICENSES.txt> <gallery-dl's LICENSE> \
-      > Resources/python-licenses.txt
+      <CPython's Doc/license.rst> > Resources/python-licenses.txt
 
 yt-dlp's THIRD_PARTY_LICENSES.txt (in its repository, at the tag of the yt-dlp Kanif carries) lists
 the license of every library in its own standalone builds, which use the same CPython libraries and
 the same curl_cffi wheel as Kanif. Only the sections of what Kanif carries are kept (COMPONENTS);
-the script fails if one is missing. gallery-dl's own license comes from its wheel.
+the script fails if one is missing; their notes about yt-dlp's own builds are left out, and so is
+the part of the Python section about Windows builds. CPython's notices for the software it
+incorporates come from its Doc/license.rst, at the tag of the Python Kanif carries. gallery-dl's
+own license comes from its wheel.
 """
 import sys
 
@@ -36,12 +39,18 @@ def sections(text):
     for number, start in enumerate(starts):
         end = starts[number + 1] if number + 1 < len(starts) else len(lines)
         name = lines[start + 1].split(" | ")[0].strip()
-        found.setdefault(name, "\n".join(lines[start:end]).rstrip() + "\n")
+        body = lines[start:end]
+        # yt-dlp's notes about its own builds ("Note: Only included in …") are not Kanif's.
+        header_end = next((i for i in range(2, len(body)) if body[i] == RULE), 1)
+        body = [line for i, line in enumerate(body) if not (i < header_end and line.startswith("Note:"))]
+        if name == "Python" and "Microsoft Distributable Code" in body:
+            body = body[:body.index("Microsoft Distributable Code") - 1]  # Windows builds only
+        found.setdefault(name, "\n".join(body).rstrip() + "\n")
     return found
 
 
 def main():
-    yt_dlp_licenses, gallery_dl_license = sys.argv[1], sys.argv[2]
+    yt_dlp_licenses, gallery_dl_license, cpython_license = sys.argv[1], sys.argv[2], sys.argv[3]
     found = sections(open(yt_dlp_licenses, encoding="utf-8").read())
     missing = [name for name in COMPONENTS if name not in found]
     if missing:
@@ -56,6 +65,12 @@ def main():
         "",
     ]
     out += [found[name] for name in COMPONENTS]
+    cpython = open(cpython_license, encoding="utf-8").read()
+    start = cpython.find("Licenses and Acknowledgements for Incorporated Software")
+    if start < 0:
+        sys.exit("CPython's license.rst has no « Licenses and Acknowledgements for Incorporated Software ».")
+    out += [RULE, "CPython: software it incorporates | various (below)", "URL: https://docs.python.org/3/license.html",
+            RULE, cpython[start:].rstrip() + "\n"]
     out += [RULE, "gallery-dl | GPL-2.0-only", "URL: https://codeberg.org/mikf/gallery-dl", RULE,
             open(gallery_dl_license, encoding="utf-8").read().rstrip() + "\n"]
     sys.stdout.write("\n".join(out))
