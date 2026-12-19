@@ -51,7 +51,7 @@
 
 ---
 
-### Tâche 1 : ffmpeg et ffprobe sur des codecs partagés
+### Task 1: ffmpeg et ffprobe sur des codecs partagés
 
 **Fichiers :**
 - Modifier : `scripts/fetch-tools.sh` (section ffmpeg)
@@ -72,7 +72,7 @@
 - [ ] **Étape 6 :** convertir avec le build de dev une vidéo, un son et une image : `--tool convert-media --convert <file>`, plus `--change` pour MP4, ProRes, GIF, MP3, M4A, WAV, JPEG et HEIC. Les huit fichiers sont produits, et `ffprobe` les lit avec la durée attendue (±0,1 s).
 - [ ] **Étape 7 :** commit « ffmpeg and ffprobe share one set of libraries ».
 
-### Tâche 2 : prototype du Python partagé (étape de décision)
+### Task 2: prototype du Python partagé (étape de décision)
 
 **Fichiers :** rien dans le dépôt. Tout se passe dans le scratchpad, sous `proto-python/`.
 
@@ -113,7 +113,7 @@
   - si le démarrage, la signature ou `-U` échoue sans remède dans le prototype, on s'arrête là et on fait le rapport : les tâches 1 et 4 sortent seules ;
   - sinon, on passe à la tâche 3.
 
-### Tâche 3 : le Python partagé dans Kanif
+### Task 3: le Python partagé dans Kanif
 
 **Fichiers :**
 - Modifier : `scripts/fetch-tools.sh` (sections yt-dlp et gallery-dl remplacées par une section Python)
@@ -149,7 +149,7 @@
 - [ ] **Étape 6 :** mesurer le temps entre « Download » et la première ligne de progression, avant et après, sur la même vidéo.
 - [ ] **Étape 7 :** commit « One Python for yt-dlp and gallery-dl, nothing unpacked at launch ».
 
-### Tâche 4 : la fenêtre « Sign In Here… » ne garde plus le cache des sites
+### Task 4: la fenêtre « Sign In Here… » ne garde plus le cache des sites
 
 **Fichiers :**
 - Modifier : `Sources/Kanif/SignIns.swift`
@@ -161,7 +161,7 @@
 - [ ] **Étape 2 :** `dropCaches()`, appelée quand la fenêtre de connexion se ferme. Lancer `swift build -c release`.
 - [ ] **Étape 3 :** commit « Sign-in window: the sites' cache goes when it closes ».
 
-### Tâche 5 : contrôle d'ensemble
+### Task 5: contrôle d'ensemble
 
 - [ ] **Étape 1 :** `./scripts/make-dmg.sh` dans le worktree. Il compile, notarise et fabrique le .dmg, sans toucher aux notes de la 2.7.0 ni à l'appcast, et sans rien publier. Attendu : app et .dmg « Accepted ». Relever la taille du .dmg.
 - [ ] **Étape 2 :** relancer la comparaison d'images des 44 fenêtres (aides développeur). Rien ne doit changer à l'écran.
