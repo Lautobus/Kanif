@@ -55,6 +55,13 @@ enum SignIns {
         return file
     }
 
+    /// The sites' cache (pages, pictures, scripts: 17 MB after a few sign-ins) goes when the sign-in
+    /// window closes. The sessions stay: cookies, and what the sites keep to know them again.
+    static func dropCaches() async {
+        await store.removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache],
+                               modifiedSince: .distantPast)
+    }
+
     /// Forgets a site: its cookies and whatever else it kept in the window's storage.
     static func signOut(_ site: String) async {
         for cookie in await store.httpCookieStore.allCookies() where belongs(cookie, to: site) {
@@ -195,6 +202,7 @@ enum SignIns {
                 windows.removeAll { ObjectIdentifier($0) == key }
                 bringBack(asking)
                 done()
+                Task { await dropCaches() }
             }
         }
         windows.append(window)
