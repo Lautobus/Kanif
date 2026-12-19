@@ -141,9 +141,17 @@ final class ScrollStitcher {
         }
         let d = found.shift
         if d <= 0 || d < minimumMove { lostInARow = 0 }
-        if d == 0 { return .still }
+        if d == 0 {
+            // At rest: the rows held back that have stopped changing since the picture before are kept.
+            if held > 0, tail != nil, let take = heldTake {
+                _ = keepSettled(frame, prints, d: 0, take: take, compareEnd: frameHeight - min(max(found.bottom, found.pinned), frameHeight * 3 / 5))
+                anchor = frame
+                anchorPrints = prints
+            }
+            return .still
+        }
         if d < 0 { return .back(-d) }
-        if d < minimumMove { return .small(d) }
+        if d < minimumMove, held == 0 || tail == nil { return .small(d) }
 
         lastFound = found
         lastShift = d
@@ -151,10 +159,13 @@ final class ScrollStitcher {
         // The rows kept end above the footer and pinned boxes of this pair (at most 60 % of the picture).
         let limit = h - min(max(found.bottom, found.pinned), h * 3 / 5)
         scrollingRows = limit - found.top
+        let take = limit - Int(Double(limit - found.top) * min(0.6, max(0, held)))
         if tail == nil {
-            // First move: the picture so far is the anchor, down to that limit.
-            tail = limit
-            body = Array(anchor.pixels[0..<(limit * row)])
+            // First move: the picture so far is the anchor, down to that limit; rows held back, down to
+            // `take` only: what's below hasn't been seen settled yet (a box pinned at the bottom of the
+            // screen that this first move was too short to tell from the page, rows still fading in).
+            tail = held > 0 ? take : limit
+            body = Array(anchor.pixels[0..<(tail! * row)])
             panels = (found.left, found.right, found.leftOwn, found.rightOwn)
         }
         // The rows that came into view: from where the kept rows ended (now `d` rows higher) down to the
@@ -164,20 +175,16 @@ final class ScrollStitcher {
             return .lost
         }
         lostInARow = 0
-        let take = limit - Int(Double(limit - found.top) * min(0.6, max(0, held)))
         if held > 0 {
-            // Rows held back: kept once they've reached `take`. Until then, the rows kept already reach lower.
+            // Rows held back: kept once they've reached `take` and stopped changing.
             tail! -= d
+            heldTake = take
+            let kept = keepSettled(frame, prints, d: d, take: take, compareEnd: limit)
             anchor = frame
             anchorPrints = prints
             travelled += d
-            guard take > tail! else { return .added(0) }
-            let room = (maxHeight - height) * row
-            let slice = frame.pixels[(tail! * row)..<(take * row)].prefix(max(0, room))
-            body.append(contentsOf: slice)
-            tail! += slice.count / row
-            picturesKept += 1
-            return .added(slice.count / row)
+            if kept > 0 { picturesKept += 1 }
+            return .added(kept)
         }
         // The last rows kept (an eighth of a picture) are taken again from this picture, where they're
         // higher, away from what sits over the bottom of the screen: a pinned box's soft shadow, which
@@ -196,6 +203,50 @@ final class ScrollStitcher {
         body.append(contentsOf: slice)
         picturesKept += 1
         return .added(slice.count / row - redo)
+    }
+
+    /// Where rows held back are kept (see `add`), and since when some wait because they still change.
+    private var heldTake: Int?
+    private var waitingSince: Date?
+    /// Rows that reached where they're kept but still change (fading in, sliding in, loading): Kanif slows
+    /// down for them.
+    var heldBack: Int { heldTake.map { max(0, $0 - (tail ?? $0)) } ?? 0 }
+
+    /// Rows held back, from `tail` down to `take`: those that look the same as in the picture before (where
+    /// they were `d` rows lower) are kept; from the first one that changed (5 % of it), they wait (fading in, sliding
+    /// in, loading), a second at most: then they're kept as they are (a video never stops).
+    private func keepSettled(_ frame: ScrollFrame, _ prints: Prints, d: Int, take: Int, compareEnd: Int) -> Int {
+        guard let t = tail, take > t else {
+            waitingSince = nil
+            return 0
+        }
+        var end = take
+        let n = prints.samples
+        if waitingSince.map({ Date().timeIntervalSince($0) < 1 }) ?? true {
+            prints.luma.withUnsafeBufferPointer { now in
+                anchorPrints.luma.withUnsafeBufferPointer { before in
+                    for y in t..<take {
+                        let yb = y + d
+                        guard yb < compareEnd else { end = y; break }
+                        var changed = 0
+                        for k in 0..<n where !Samples.alike(Int(now[y * n + k]), Int(before[yb * n + k])) { changed += 1 }
+                        if changed * 20 > n { end = y; break } // more than 5 % of the row (a small fixed tab is less)
+                    }
+                }
+            }
+        }
+        if end < take {
+            if waitingSince == nil { waitingSince = Date() }
+        } else {
+            waitingSince = nil
+        }
+        guard end > t else { return 0 }
+        let row = width * 4
+        let room = (maxHeight - height) * row
+        let slice = frame.pixels[(t * row)..<(end * row)].prefix(max(0, room))
+        body.append(contentsOf: slice)
+        tail = t + slice.count / row
+        return slice.count / row
     }
 
     /// Whether a picture could be placed now, without placing it: there's a sure place for it, and joining it

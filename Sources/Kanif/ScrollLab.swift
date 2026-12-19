@@ -19,6 +19,8 @@ enum ScrollLab {
         let click: [Double]?
         let probe: String?
         let speed: Double?
+        let allowWheel: Bool?
+        let close: Bool?
         let way: String?
         let record: Bool?
     }
@@ -110,7 +112,27 @@ enum ScrollLab {
             await own(page: page, job: job)
             return
         }
-        guard let owner = job.owner, let title = job.title, let clickShare = job.click else { return }
+        guard let owner = job.owner, let title = job.title else { return }
+        if job.close == true {
+            // Closes the test window (by its close button, through Accessibility): only one whose title
+            // has the test page's name.
+            var closed = 0
+            for app in NSWorkspace.shared.runningApplications where app.localizedName == owner {
+                let ax = AXUIElementCreateApplication(app.processIdentifier)
+                var windows: CFTypeRef?
+                AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute as CFString, &windows)
+                for w in (windows as? [AXUIElement]) ?? [] where (ScrollBar.string(w, kAXTitleAttribute) ?? "").contains(title) {
+                    var button: CFTypeRef?
+                    if AXUIElementCopyAttributeValue(w, kAXCloseButtonAttribute as CFString, &button) == .success, let button {
+                        AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+                        closed += 1
+                    }
+                }
+            }
+            write("closed \(closed)", job.out, "report.json")
+            return
+        }
+        guard let clickShare = job.click else { return }
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         guard let info = list.first(where: { ($0[kCGWindowOwnerName as String] as? String) == owner
                                             && (($0[kCGWindowName as String] as? String) ?? "").contains(title)
@@ -137,6 +159,7 @@ enum ScrollLab {
                                 bar: ScrollBar?, note: String) async {
         let session = ScrollCapture.shared
         session.labBar = bar
+        session.labAllowWheel = job.allowWheel == true
         if let speed = job.speed { ScrollCapture.screensPerSecond = CGFloat(speed) }
         let logPath = (job.out as NSString).appendingPathComponent("log.txt")
         FileManager.default.createFile(atPath: logPath, contents: nil)
@@ -195,7 +218,7 @@ enum ScrollLab {
         {"seconds": \(String(format: "%.2f", seconds)), "scrolled": \(String(format: "%.2f", result.1.scrolled)), "width": \(result.0?.width ?? 0), "height": \(result.0?.height ?? 0), \
         "pictures": \(s?.pictures ?? 0), "joined": \(s?.joined ?? 0), "lost": \(s?.lost ?? 0), \
         "way": "\(result.1.way?.rawValue ?? "-")", "sent": \(Int(result.1.sent)), \
-        "zone": "\(zone.map { "\(Int($0.width))x\(Int($0.height))" } ?? "window")", "window": "\(Int(bounds.width))x\(Int(bounds.height))", "note": "\(note)"}
+        "zone": "\(zone.map { "\(Int($0.width))x\(Int($0.height))" } ?? "window")", "window": "\(Int(bounds.width))x\(Int(bounds.height))", "note": "\(note)", "back": \(session.labBack.map(String.init) ?? "null")}
         """
         write(report, job.out, "report.json")
     }
