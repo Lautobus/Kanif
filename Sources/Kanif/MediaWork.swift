@@ -382,7 +382,10 @@ class MediaJob: ObservableObject, Identifiable {
     /// What its file holds, once there is one: the result it goes back to if a change fails.
     var madeResult: MediaResult?
     weak var queue: MediaQueue?
+    /// Its work under way (MediaQueue.launch, the only one that sets it).
     var task: Task<Void, Never>?
+    /// Counts its works: only the latest one changes what its row says.
+    var generation = 0
     /// Stopped to start over (a change while it worked): it waits for its turn again.
     var restarting = false
 
@@ -481,14 +484,17 @@ struct MediaFailure: LocalizedError {
 // MARK: - The queue
 
 /// A Media tool's list and its queue: jobs listed in their tabs in the order they came, run in that
-/// order, `parallel` at a time; looked at first if they need it (all at once, Download's links);
-/// changed, cancelled, retried and removed the same way, whatever they are. The finished ones are
-/// kept between launches (MediaHistory), until Clear finished.
+/// order, `parallel` at a time; looked at first if they need it (Download's links), a few at a time
+/// (`preparingAtOnce`); changed, cancelled, retried and removed the same way, whatever they are.
+/// Every work of a job starts through `launch`. The finished ones are kept between launches
+/// (MediaHistory), until Clear finished.
 @MainActor
 final class MediaQueue: ObservableObject {
     @Published private(set) var jobs: [MediaJob] = []
     let tool: MediaTool
     let parallel: Int
+    /// How many links are looked at at once: fifty pasted together would start fifty yt-dlp.
+    static let preparingAtOnce = 3
     /// Writes the list kept between launches (set by the tool, which knows its jobs).
     var save: ([MediaJob]) -> Void = { _ in }
 
@@ -523,60 +529,71 @@ final class MediaQueue: ObservableObject {
         for job in new {
             job.queue = self
             jobs.append(job)
-            if job.needsPreparing, job.state == .waiting { prepare(job) }
         }
         pump()
         persist()
     }
 
     /// A job that turned out to be several (a playlist): they take its place, in order, and are
-    /// looked at one after the other, ahead of their turn, so their rows say what they are.
+    /// looked at in that order, ahead of their turn, so their rows say what they are.
     func replace(_ job: MediaJob, with new: [MediaJob]) {
         guard let index = jobs.firstIndex(where: { $0 === job }) else { return }
         new.forEach { $0.queue = self }
         jobs.replaceSubrange(index...index, with: new)
         pump()
-        Task {
-            for next in new where next.state == .waiting && next.needsPreparing {
-                prepare(next)
-                await next.task?.value
+    }
+
+    /// The one way a job's work starts (looked at, made, made again). It waits for the job's
+    /// previous work to end: cancelled, that one still stops its tool and removes its pieces, which
+    /// must not meet the new work's. And only the latest work changes the row (`current`): one that
+    /// ends late leaves it alone.
+    private func launch(_ job: MediaJob, _ work: @escaping @MainActor (_ current: @escaping @MainActor () -> Bool) async -> Void) {
+        let previous = job.task
+        job.generation += 1
+        let generation = job.generation
+        let current = { @MainActor in job.generation == generation }
+        job.task = Task {
+            await previous?.value
+            if !Task.isCancelled { await work(current) }
+            if current() { job.task = nil }
+        }
+    }
+
+    /// Starts what can start, oldest first: links to look at, `preparingAtOnce` at a time, then
+    /// the jobs ready to run, while fewer than `parallel` run.
+    func pump() {
+        while jobs.filter({ $0.state == .preparing }).count < Self.preparingAtOnce,
+              let next = jobs.first(where: { $0.state == .waiting && $0.needsPreparing }) {
+            next.state = .preparing
+            launch(next) { [weak self] current in
+                await next.prepare()
+                guard current() else { return }
+                if next.state == .preparing { next.state = .waiting }
+                self?.pump()
             }
         }
-    }
-
-    private func prepare(_ job: MediaJob) {
-        job.state = .preparing
-        job.task = Task {
-            await job.prepare()
-            if job.state == .preparing { job.state = .waiting }
-            job.task = nil
-            pump()
-        }
-    }
-
-    /// Starts the waiting jobs, oldest first, while fewer than `parallel` run.
-    func pump() {
         while jobs.filter({ $0.state == .running }).count < parallel,
-              let next = jobs.first(where: { $0.state == .waiting }) {
+              let next = jobs.first(where: { $0.state == .waiting && !$0.needsPreparing }) {
             next.state = .running
             next.progress = nil
             next.note = nil
-            next.task = Task { await run(next) }
+            launch(next) { [weak self] current in await self?.run(next, current: current) }
         }
         refresh()
     }
 
-    private func run(_ job: MediaJob) async {
+    private func run(_ job: MediaJob, current: @escaping @MainActor () -> Bool) async {
         let made = job.result
         do {
             let file = try await job.work()
+            guard current() else { return }
             job.state = .done(file)
             job.madeResult = made
         } catch {
+            guard current() else { return }
             finish(job, error)
         }
         job.progress = nil
-        job.task = nil
         persist()
         pump()
         // Changed while it worked, in a way that didn't stop it: made again now.
@@ -617,25 +634,26 @@ final class MediaQueue: ObservableObject {
         job.state = .updating(old)
         job.progress = nil
         job.note = nil
-        job.task = Task {
+        launch(job) { [weak self] current in
             do {
                 let file = try await job.remake()
+                guard current() else { return }
                 if file != old, FileManager.default.fileExists(atPath: file.path) {
                     try? FileManager.default.trashItem(at: old, resultingItemURL: nil)
                 }
                 job.state = .done(file)
                 job.madeResult = wanted
             } catch {
+                guard current() else { return }
                 // The file stays as it was, and so does what its row says it holds.
                 job.state = .done(old)
                 if job.result == wanted, let made = job.madeResult { job.result = made }
                 if !(error is CancellationError) { job.note = error.localizedDescription }
             }
             job.progress = nil
-            job.task = nil
-            persist()
-            refresh()
-            if case .done = job.state, job.result != wanted || job.needsRemake { remake(job) }
+            self?.persist()
+            self?.refresh()
+            if case .done = job.state, job.result != wanted || job.needsRemake { self?.remake(job) }
         }
         refresh()
     }
@@ -662,7 +680,6 @@ final class MediaQueue: ObservableObject {
         }
         job.note = nil
         job.state = .waiting
-        if job.needsPreparing { prepare(job) }
         pump()
     }
 
