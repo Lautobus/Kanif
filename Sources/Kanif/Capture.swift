@@ -160,7 +160,7 @@ enum Capture {
         await QRCodeWindow.shared.readScreen(returningTo: m.previousApp)
     }
 
-    /// What Extract Text and Read QR Code read: the area chosen on the frozen screen, or an image
+    /// What Extract Text and QR Code's Read read: the area chosen on the frozen screen, or an image
     /// opened from its plate (Open Image…, ⌘O), with the word for it in messages (« area », « image »).
     /// nil: cancelled, there or in the Finder.
     static func pictureToRead(_ action: ZoneAction) async -> (picked: ImageFile.Picked, place: String)? {

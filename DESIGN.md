@@ -105,14 +105,14 @@ Secondary text takes `KanifUI.secondaryColor`, not SwiftUI's `.secondary`, which
 - **Palette**: 2 to 8 vertical blocks sharing the width (`ReorderStrip`), each with its lock at the top and its code at the bottom (11 pt past six blocks), a check on the ones checked; ⊖ under the pointer, Delete or Remove takes one away, never below two; + adds a color that goes with the others. Under the blocks, their shades, half and half with them: two lighter, two darker, a click puts one in the block's place. Pick and Open Image… (or an image dropped on the window) above; an image open takes the shades' place, a mark where each color was found, a click in it takes the color under the pointer. Generate (space bar) redraws the blocks not locked. Saved Palettes are macOS's color lists (~/Library/Colors): the Colors panel of other apps shows them too. Footer: Copy as (CSS Variables, HEX List, RGB List), Save…, Copy. 12 pt between every zone of the page.
 - **Contrast**: one card painted in the background color, the text written on it in the color, the two colors as chips on it (Background opens white, black, the palette, the history). Under it, « Readable for » and the ratio, then one line per use, in words: Large titles (3:1), Body text (4.5:1), Small print (7:1). A use that reads says so; one that doesn't offers « Use #… », the nearest color in the text's own hue that does (Body text's button blue).
 
+Adding files: drop them, Add files…, or ⌘O.
+
 ## QR Code
 
 - **One row, QR Code…, its value Read or Create**: what a click does, and the tab its window shows (as the Media tools' value). Read reads the screen at once; Create opens the window on Create. Choosing in the value does it at once.
 - **Two tabs read the same way**, in the Media tools' width: what comes in at the top, the picture (186 pt, the same in both), what it says, what to do with it in the footer.
 - **Read**: Read on Screen… and Open Image… (as Pick and Open Image… in the palette). Empty, a drop zone whose click reads the screen; a picture dropped or pasted is read. One code per reading, the largest; what it says is copied at once (« Copied » on its button), as Pick Color and Extract Text copy what they find. « Link » for an http(s) address with a site, the site in large, the whole address, Copy Link and Open ↗; « Text » and Copy Text otherwise. Nothing opens by itself, and nothing is kept once the window closes.
 - **Create**: « Link or text » and its field at the top, room for two lines from the start (the window doesn't move while typing); the code, or the drop zone (a link dragged from a browser fills the field); in the footer the format, PNG · 990 px or SVG, beside Copy and Save…, which follow it (as Copy as in the palette).
-
-Adding files: drop them, Add files…, or ⌘O.
 
 ## Motion
 

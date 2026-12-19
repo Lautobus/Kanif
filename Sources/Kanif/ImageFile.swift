@@ -33,14 +33,39 @@ enum ImageFile {
         return load(url).map(Picked.image) ?? .unreadable
     }
 
-    /// An image file, upright and at most `largestSide`; nil when it isn't an image.
+    /// A drawing (an SVG) is drawn at least this large: sharp enough to read a code.
+    static let smallestDrawing = 1024
+
+    /// An image file, upright and at most `largestSide`; nil when it isn't an image. What ImageIO
+    /// doesn't decode, macOS's own drawing may (an SVG, Kanif's own QR codes included).
     static func load(_ url: URL) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: largestSide,
-        ] as CFDictionary)
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true,
+               kCGImageSourceCreateThumbnailWithTransform: true,
+               kCGImageSourceThumbnailMaxPixelSize: largestSide,
+           ] as CFDictionary) {
+            return image
+        }
+        return drawn(NSImage(contentsOf: url))
+    }
+
+    /// A drawing as pixels, on white: its longest side between `smallestDrawing` and `largestSide`.
+    private static func drawn(_ image: NSImage?) -> CGImage? {
+        guard let image, image.size.width > 0, image.size.height > 0 else { return nil }
+        let longest = max(image.size.width, image.size.height)
+        let scale = min(max(CGFloat(smallestDrawing) / longest, 1), CGFloat(largestSide) / longest)
+        let width = max(Int(image.size.width * scale), 1), height = max(Int(image.size.height * scale), 1)
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.setFillColor(.white)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.restoreGraphicsState()
+        return context.makeImage()
     }
 
     /// What ⌘V brings: a file copied in the Finder, else a picture; nil when there is neither.

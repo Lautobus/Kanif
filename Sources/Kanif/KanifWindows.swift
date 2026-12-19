@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// Kanif's own windows (Color Picker, the two of QR codes, Convert Media, Download Media). Kanif lives in the
+/// Kanif's own windows (Color Picker, QR Code, Convert Media, Download Media). Kanif lives in the
 /// menu bar; while one of them is open it is a regular app, in the Dock and in ⌘Tab with its
 /// menus, so the window stays at hand once the panel has closed. When the last one closes, Kanif
 /// goes back to the menu bar and the app used before comes back in front.
@@ -108,7 +108,7 @@ final class KanifWindows {
 // MARK: - One of Kanif's windows
 
 /// What every window of Kanif's own does the same way, whatever tool it is for (the Color Picker,
-/// the QR codes, the Media tools): built the first time, then kept; at its last place; the gear
+/// QR Code, the Media tools): built the first time, then kept; at its last place; the gear
 /// and its settings when it has some (`settingsTitle`); Kanif back to the menu bar as the last one
 /// closes; « Copied » for two seconds on what was just copied. Each tool only gives its content.
 @MainActor

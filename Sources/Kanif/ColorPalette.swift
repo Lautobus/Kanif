@@ -320,24 +320,14 @@ extension ColorWindow {
         }
     }
 
-    /// An image dropped on the window, a file or a picture.
+    /// An image dropped on the window, a file or a picture (`ImageFile`, as Open Image…).
     func receive(_ providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first else { return false }
-        if provider.canLoadObject(ofClass: NSURL.self) {
-            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
-                guard let url = object as? URL, let image = NSImage(contentsOf: url) else { return }
-                DispatchQueue.main.async { MainActor.assumeIsolated { _ = self.take(image) } }
+        ImageFile.receive(providers) { [weak self] picked in
+            switch picked {
+            case .image(let image): _ = self?.take(NSImage(cgImage: image, size: .zero))
+            case .unreadable: ToastHUD.shared.failed("macOS can't read this image")
             }
-            return true
         }
-        if provider.canLoadObject(ofClass: NSImage.self) {
-            _ = provider.loadObject(ofClass: NSImage.self) { object, _ in
-                guard let image = object as? NSImage else { return }
-                DispatchQueue.main.async { MainActor.assumeIsolated { _ = self.take(image) } }
-            }
-            return true
-        }
-        return false
     }
 
     /// Its five main colors, unlocked, the image above them with a mark where each was found.

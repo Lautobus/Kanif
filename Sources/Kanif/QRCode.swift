@@ -10,7 +10,7 @@ import Vision
 // Image), as a picture or a drawing. Everything happens on the Mac. A link found in a code is shown
 // in full and opens only when its button is clicked.
 
-/// What Create QR Code gives: a picture, or a drawing sharp at any size.
+/// What QR Code's Create gives: a picture, or a drawing sharp at any size.
 enum QRFormat: String, CaseIterable {
     case png, svg
 
@@ -33,21 +33,22 @@ enum QRCode {
     /// The modules and the margin scanners need: four modules, Core Image's one and three more.
     private static func side(of modules: CGImage) -> Int { modules.width + 6 }
 
-    /// The code's picture: black on white, whole pixels, with the white border scanners need.
-    /// nil when the text is empty or too long for a QR code.
+    /// The code's picture, `side` pixels square: black on white, whole pixels a module, centred in
+    /// at least the white border scanners need. nil when the text is empty or too long for a QR code.
     static func image(of text: String, side: Int = 990) -> CGImage? {
         guard let modules = modules(of: text) else { return nil }
         let count = self.side(of: modules)
-        // The same number of pixels for every module: the picture is as large as that allows.
+        // The same number of pixels for every module, as many as fit; what is left widens the margin.
         let pixels = max(side / count, 2)
-        let full = pixels * count
+        let full = max(pixels * count, side)
+        let inset = (full - modules.width * pixels) / 2
         guard let context = CGContext(data: nil, width: full, height: full, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         context.setFillColor(.white)
         context.fill(CGRect(x: 0, y: 0, width: full, height: full))
         context.interpolationQuality = .none
-        context.draw(modules, in: CGRect(x: 3 * pixels, y: 3 * pixels, width: modules.width * pixels, height: modules.height * pixels))
+        context.draw(modules, in: CGRect(x: inset, y: inset, width: modules.width * pixels, height: modules.height * pixels))
         return context.makeImage()
     }
 
@@ -309,7 +310,10 @@ final class QRCodeWindow: KanifWindowOwner {
                 Task { await self?.read(picked, place: "image") }
             }
         case .create:
-            guard let provider = providers.first else { return false }
+            // A file is not a link to share: its path would make the code.
+            guard let provider = providers.first, !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else {
+                return false
+            }
             if provider.canLoadObject(ofClass: NSURL.self) {
                 _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
                     guard let link = (object as? NSURL)?.absoluteString else { return }

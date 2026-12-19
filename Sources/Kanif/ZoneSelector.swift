@@ -12,7 +12,7 @@ struct ZoneShot {
     let scale: CGFloat
 }
 
-/// What a selection to read gives back (Extract Text, Read QR Code): the area chosen, or Open
+/// What a selection to read gives back (Extract Text, QR Code's Read): the area chosen, or Open
 /// Image… from the plate at the bottom of the screen.
 enum ZoneChoice {
     case area(ZoneShot)
@@ -603,9 +603,10 @@ final class SelectionOverlay: NSView {
         self.bar = bar
     }
 
-    /// Centred at the bottom of each screen, over the Dock, as the bar of a whole screen.
+    /// Centred at the bottom of each screen, over the Dock, as the bar of a whole screen, until an
+    /// area is started: then the area's clicks are the area's (⌘O still opens an image).
     private func updateImageBar() {
-        guard offersImage else {
+        guard offersImage, area == nil, anchor == nil else {
             imageBar?.removeFromSuperview()
             imageBar = nil
             return
@@ -742,6 +743,7 @@ final class SelectionOverlay: NSView {
             following = true
             pressDragged = false
             selector?.areaStarted(in: self)
+            updateImageBar()
         }
         selector?.refresh()
     }
