@@ -570,7 +570,8 @@ final class MediaQueue: ObservableObject {
     /// The one way a job's work starts (looked at, made, made again). It waits for the job's
     /// previous work to end: cancelled, that one still stops its tool and removes its pieces, which
     /// must not meet the new work's. And only the latest work changes the row (`current`): one that
-    /// ends late leaves it alone.
+    /// ends late leaves it alone. The work always runs, even cancelled while it waited: it then
+    /// ends at once, through the same ending as any other (a cancel, a restart).
     private func launch(_ job: MediaJob, _ work: @escaping @MainActor (_ current: @escaping @MainActor () -> Bool) async -> Void) {
         let previous = job.task
         job.generation += 1
@@ -578,7 +579,7 @@ final class MediaQueue: ObservableObject {
         let current = { @MainActor in job.generation == generation }
         job.task = Task {
             await previous?.value
-            if !Task.isCancelled { await work(current) }
+            await work(current)
             if current() { job.task = nil }
         }
     }
@@ -590,9 +591,16 @@ final class MediaQueue: ObservableObject {
               let next = jobs.first(where: { $0.state == .waiting && $0.needsPreparing }) {
             next.state = .preparing
             launch(next) { [weak self] current in
+                // Cancelled while it waited: the cancel has already said so on its row.
+                guard !Task.isCancelled else { return }
                 await next.prepare()
                 guard current() else { return }
-                if next.state == .preparing { next.state = .waiting }
+                if next.needsPreparing, next.state == .preparing || next.state == .waiting {
+                    // Looked at, and still nothing to make: never looked at again and again.
+                    next.failed("Nothing to download was found at this link.")
+                } else if next.state == .preparing {
+                    next.state = .waiting
+                }
                 self?.pump()
             }
         }
@@ -609,6 +617,7 @@ final class MediaQueue: ObservableObject {
     private func run(_ job: MediaJob, current: @escaping @MainActor () -> Bool) async {
         let made = job.result
         do {
+            try Task.checkCancellation()
             let file = try await job.work()
             guard current() else { return }
             job.state = .done(file)
@@ -660,6 +669,7 @@ final class MediaQueue: ObservableObject {
         job.note = nil
         launch(job) { [weak self] current in
             do {
+                try Task.checkCancellation()
                 let file = try await job.remake()
                 guard current() else { return }
                 if file != old, FileManager.default.fileExists(atPath: file.path) {
@@ -683,6 +693,7 @@ final class MediaQueue: ObservableObject {
     }
 
     func cancel(_ job: MediaJob) {
+        job.restarting = false // a change before the cancel doesn't bring it back
         switch job.state {
         case .updating(let file):
             job.task?.cancel()
