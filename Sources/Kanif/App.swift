@@ -123,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        BundledTools.removeOldYtDlpCopies() // before any download: copies of yt-dlp no longer run
         NSApp.mainMenu = MainMenu.make()
         KanifTheme.follow()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

@@ -1,4 +1,6 @@
 import AppKit
+import CryptoKit
+import Security
 
 /// A tool Kanif runs: an executable and the arguments that always come first (a Python tool: the
 /// Python, its flags and the tool). Run through Shell.run, the one runner.
@@ -60,10 +62,11 @@ enum BundledTools {
             .appendingPathComponent("Kanif", isDirectory: true)
     }
 
-    private static var ytDlpCopy: URL { supportDirectory.appendingPathComponent("yt-dlp.zip") }
-    /// Where versions before the shared Python kept yt-dlp, as a program of its own (36 MB).
-    private static var formerYtDlpCopy: URL { supportDirectory.appendingPathComponent("yt-dlp") }
-    private static var ytDlpCopyVersion: URL { supportDirectory.appendingPathComponent("yt-dlp.version") }
+    /// Kanif's copies of yt-dlp, each named by its SHA-256 ("<sha256>.zip"). A download keeps the
+    /// file it started with to the end: an update, or a newer yt-dlp in the app, comes as another
+    /// file beside it, never by rewriting one in use (Python reads a zip again as it imports).
+    private static var ytDlpFolder: URL { supportDirectory.appendingPathComponent("yt-dlp", isDirectory: true) }
+    private static let ytDlpLock = NSLock()
 
     private static func readVersion(_ url: URL?) -> String {
         guard let url, let text = try? String(contentsOf: url, encoding: .utf8) else { return "" }
@@ -74,49 +77,100 @@ enum BundledTools {
     /// nothing but Kanif decides what yt-dlp runs.
     static let ytDlpSafety = YtDlp.safety
 
-    /// Kanif's copy of yt-dlp, refreshed from the app when the app carries a newer one.
+    /// The copy of yt-dlp to run, checked first: it runs as Kanif, with Kanif's permissions (Screen
+    /// Recording), from a folder any program can write to. It must be the one Kanif accepted last
+    /// (YtDlpSeal: its SHA-256 and version), else the app's own is put back. The app's is taken too
+    /// when it is newer (versions are dates, 2026.11.20: text order is time order).
     private static func ytDlpZip() throws -> URL {
-        let fileManager = FileManager.default
-        let bundled = kanifBundleURL.appendingPathComponent("Contents/Resources/yt-dlp.zip")
-        guard fileManager.fileExists(atPath: bundled.path) else { throw Missing(name: "yt-dlp") }
-        let bundledVersion = readVersion(kanifBundleURL.appendingPathComponent("Contents/Resources/yt-dlp.version"))
-        let copyVersion = readVersion(ytDlpCopyVersion)
-        // Versions are dates (2026.11.20), so text order is time order.
-        if !fileManager.fileExists(atPath: ytDlpCopy.path) || copyVersion < bundledVersion {
-            try fileManager.createDirectory(at: supportDirectory, withIntermediateDirectories: true)
-            if fileManager.fileExists(atPath: ytDlpCopy.path) { try fileManager.removeItem(at: ytDlpCopy) }
-            // The file itself, never a link to it (a development build links to vendor/): -U
-            // rewrites the copy.
-            try fileManager.copyItem(at: bundled.resolvingSymlinksInPath(), to: ytDlpCopy)
-            try bundledVersion.write(to: ytDlpCopyVersion, atomically: true, encoding: .utf8)
+        try ytDlpLock.withLock {
+            let bundled = kanifBundleURL.appendingPathComponent("Contents/Resources/yt-dlp.zip").resolvingSymlinksInPath()
+            guard FileManager.default.fileExists(atPath: bundled.path) else { throw Missing(name: "yt-dlp") }
+            let bundledVersion = readVersion(kanifBundleURL.appendingPathComponent("Contents/Resources/yt-dlp.version"))
+            removeFormerCopies()
+            if let accepted = YtDlpSeal.read(), accepted.version >= bundledVersion {
+                let copy = ytDlpFolder.appendingPathComponent(accepted.sha256 + ".zip")
+                if (try? sha256(copy)) == accepted.sha256 { return copy }
+            }
+            let hash = try sha256(bundled)
+            let copy = try place(bundled, sha256: hash, moving: false)
+            YtDlpSeal.write(.init(sha256: hash, version: bundledVersion))
+            return copy
         }
-        try? fileManager.removeItem(at: formerYtDlpCopy)
-        return ytDlpCopy
     }
 
-    /// The yt-dlp to run: Kanif's copy, by Kanif's Python.
+    /// Puts `file` among the copies under its SHA-256, through a temporary name: a name Kanif runs
+    /// never points to a half-written file. `moving`: the file is Kanif's own (an update), else a copy.
+    private static func place(_ file: URL, sha256: String, moving: Bool) throws -> URL {
+        let fileManager = FileManager.default
+        let destination = ytDlpFolder.appendingPathComponent(sha256 + ".zip")
+        try fileManager.createDirectory(at: ytDlpFolder, withIntermediateDirectories: true)
+        let temporary = ytDlpFolder.appendingPathComponent(".\(UUID().uuidString).zip")
+        if moving { try fileManager.moveItem(at: file, to: temporary) } else { try fileManager.copyItem(at: file, to: temporary) }
+        guard rename(temporary.path, destination.path) == 0 else {
+            try? fileManager.removeItem(at: temporary)
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return destination
+    }
+
+    /// Versions of Kanif before the copies by SHA-256 kept yt-dlp as "yt-dlp" (a program of its
+    /// own, 36 MB) and its version as "yt-dlp.version": both go.
+    private static func removeFormerCopies() {
+        let former = supportDirectory.appendingPathComponent("yt-dlp")
+        var isFolder: ObjCBool = false
+        if FileManager.default.fileExists(atPath: former.path, isDirectory: &isFolder), !isFolder.boolValue {
+            try? FileManager.default.removeItem(at: former)
+        }
+        try? FileManager.default.removeItem(at: supportDirectory.appendingPathComponent("yt-dlp.version"))
+    }
+
+    /// At launch, before any download: the copies Kanif no longer runs go.
+    static func removeOldYtDlpCopies() {
+        ytDlpLock.withLock {
+            let kept = YtDlpSeal.read().map { $0.sha256 + ".zip" }
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: ytDlpFolder.path)) ?? []
+            for name in names where name != kept && name.hasSuffix(".zip") {
+                try? FileManager.default.removeItem(at: ytDlpFolder.appendingPathComponent(name))
+            }
+        }
+    }
+
+    static func sha256(_ file: URL) throws -> String {
+        SHA256.hash(data: try Data(contentsOf: file, options: .mappedIfSafe)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The yt-dlp to run: Kanif's checked copy, by Kanif's Python.
     static func ytDlp() throws -> ToolCommand { try python([ytDlpZip().path]) }
 
-    /// Version of the yt-dlp Kanif runs (from its own record, else by asking it).
+    /// Version of the yt-dlp Kanif runs.
     static func ytDlpVersion() async -> String {
-        guard let ytDlp = try? ytDlp() else { return "not found" }
-        let recorded = readVersion(ytDlpCopyVersion)
-        if !recorded.isEmpty { return recorded }
-        return await ytDlp.run(ytDlpSafety + ["--version"]).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (try? ytDlpZip()) != nil, let accepted = YtDlpSeal.read() else { return "not found" }
+        return accepted.version
     }
 
-    /// `yt-dlp -U`: it replaces its zip in Application Support. Returns a sentence for the user.
+    /// `yt-dlp -U`, on a copy of its own: downloads at work keep reading theirs. Once updated (yt-dlp
+    /// checks what it downloads against the release's SHA-256 list), it becomes the copy Kanif runs.
+    /// Returns a sentence for the user.
     static func updateYtDlp() async -> String {
         do {
-            let ytDlp = try ytDlp()
-            let update = await ytDlp.run(ytDlpSafety + ["-U"])
-            let version = await ytDlp.run(ytDlpSafety + ["--version"]).output
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !version.isEmpty { try? version.write(to: ytDlpCopyVersion, atomically: true, encoding: .utf8) }
+            let current = try ytDlpZip()
+            let python = try python([])
+            let trial = ytDlpFolder.appendingPathComponent(".update-\(UUID().uuidString).zip")
+            try FileManager.default.copyItem(at: current, to: trial)
+            defer { try? FileManager.default.removeItem(at: trial) }
+            let update = await python.run([trial.path] + ytDlpSafety + ["-U"])
             if update.status == -1, !update.error.isEmpty { return "The video downloader couldn't start: \(update.error)" }
-            return update.status == 0
-                ? "The video downloader is up to date (version \(version))."
-                : "The downloader update didn't go through. Check the connection, then try again."
+            let version = await python.run([trial.path] + ytDlpSafety + ["--version"]).output
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard update.status == 0, !version.isEmpty else {
+                return "The downloader update didn't go through. Check the connection, then try again."
+            }
+            try ytDlpLock.withLock {
+                let hash = try sha256(trial)
+                _ = try place(trial, sha256: hash, moving: true)
+                YtDlpSeal.write(.init(sha256: hash, version: version))
+            }
+            return "The video downloader is up to date (version \(version))."
         } catch {
             return error.localizedDescription
         }
@@ -153,3 +207,46 @@ enum BundledTools {
     }
 }
 
+/// The yt-dlp Kanif accepted last: its SHA-256 and version. Kept in Kanif's keychain, which no
+/// other program can change without macOS asking the user. A development build keeps it in a file
+/// of its support folder instead: the keychain would take each build for another app, and ask.
+enum YtDlpSeal {
+    struct Accepted: Equatable { let sha256: String; let version: String }
+
+    private static let service = "com.lautobus.kanif.yt-dlp"
+    private static let account = "accepted"
+    private static var file: URL { BundledTools.supportDirectory.appendingPathComponent("yt-dlp.accepted") }
+
+    static func read() -> Accepted? {
+        let text: String?
+        if DeveloperAids.enabled {
+            text = try? String(contentsOf: file, encoding: .utf8)
+        } else {
+            var result: CFTypeRef?
+            let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                        kSecAttrAccount as String: account, kSecReturnData as String: true]
+            text = SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
+                ? (result as? Data).flatMap { String(data: $0, encoding: .utf8) } : nil
+        }
+        let parts = (text ?? "").split(separator: " ").map(String.init)
+        guard parts.count == 2, parts[0].count == 64 else { return nil }
+        return Accepted(sha256: parts[0], version: parts[1])
+    }
+
+    static func write(_ accepted: Accepted) {
+        let data = Data("\(accepted.sha256) \(accepted.version)".utf8)
+        if DeveloperAids.enabled {
+            try? FileManager.default.createDirectory(at: BundledTools.supportDirectory, withIntermediateDirectories: true)
+            try? data.write(to: file, options: .atomic)
+            return
+        }
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecAttrAccount as String: account]
+        if SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
+            var item = query
+            item[kSecValueData as String] = data
+            item[kSecAttrLabel as String] = "Kanif: yt-dlp"
+            SecItemAdd(item as CFDictionary, nil)
+        }
+    }
+}
