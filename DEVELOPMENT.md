@@ -213,7 +213,7 @@ To check the selector (area, window, loupe, the bar) without opening it: `.build
 | `DownloadPipeline.swift` | The download steps: describe, download, change the file afterwards; the list kept between launches |
 | `SignIns.swift` | Download Media's sign-ins: its window, the default browser's session copied on request, the sessions kept per site |
 | `BrowserSessions.swift` | A site's cookies read from a browser's profiles (Chrome's family decrypted with its keychain key, Firefox in clear); Foundation only |
-| `Shell.swift` | The one way to run a command-line tool (`Shell.run`): what it prints, line by line if asked; stopped when its work is cancelled (Ctrl-C, or a key typed for screencapture's recording); why it couldn't start |
+| `Shell.swift` | The one way to run a command-line tool (`Shell.run`): what it prints, line by line if asked; stopped when its work is cancelled (Ctrl-C, then SIGTERM after 5 s and SIGKILL after 10 s for a tool that ignores it; or a key typed for screencapture's recording); why it couldn't start |
 | `KanifUI.swift` | The windows' base: colors, measures (every text size and space, see DESIGN.md), springs, modules (buttons, tabs, settings rows, job rows, drop zone…), switching pages and fitting the window's height (`PageSwap`, `WindowFit`), progress in the Dock |
 | `ToolUI.swift` | Thumbnails of the Media tools' rows (a file's, a site's) |
 | `DemoLists.swift` | Developer aid: sample lists (`--demo-list`) |

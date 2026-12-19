@@ -13,7 +13,8 @@ enum Shell {
 
     /// How a command stops when the task running it is cancelled.
     enum Stop: Sendable {
-        /// Ctrl-C.
+        /// Ctrl-C; then, if it is still running, SIGTERM 5 seconds later and SIGKILL 10 seconds
+        /// later: a tool that ignores Ctrl-C never keeps the work waiting for it (a retry, a quit).
         case interrupt
         /// A text typed on its input, for a tool that stops cleanly that way (screencapture's
         /// recording); Ctrl-C if it is still running 3 seconds later.
@@ -94,6 +95,13 @@ enum Shell {
             switch stop {
             case .interrupt:
                 process.interrupt()
+                let id = process.processIdentifier
+                DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+                    if process.isRunning { process.terminate() }
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 10) {
+                    if process.isRunning { kill(id, SIGKILL) }
+                }
             case .typing(let text):
                 try? input?.fileHandleForWriting.write(contentsOf: Data(text.utf8))
                 DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
