@@ -1,4 +1,5 @@
-// Ruban 0.6.1 (capture défilante, Lautobus), repris tel quel dans Kanif. Voir ScrollCapture.swift.
+// Ruban 0.6.1 (capture défilante, Lautobus), repris dans Kanif. Un seul changement : `budget`, la limite de taille
+// (voir plus bas). Voir ScrollCapture.swift.
 import Foundation
 import CoreGraphics
 import ImageIO
@@ -152,7 +153,11 @@ final class Ribbon {
     var height: Int { (tail?.h ?? 0) + maximum }
     var width: Int { tail?.w ?? 0 }
     var backtrack: Int { maximum-position }
-    var ceiling: Int { min(60_000, 240_000_000 / max(4,width*4)) }
+    var ceiling: Int { min(60_000, Self.budget / max(4,width*4)) }
+    /// Kanif : la mémoire que l'image assemblée peut prendre, un seizième de celle du Mac, 2 Go au plus (Ruban :
+    /// 240 Mo, soit environ 9 écrans pour une fenêtre Retina de 1 725 points de large). Au-delà de 60 000 pixels
+    /// de haut, le JPEG ne suit plus (65 535 au plus).
+    static let budget = Int(min(2_000_000_000, ProcessInfo.processInfo.physicalMemory / 16))
 
     enum Result { case first, steady, advance, returning, uncertain, full, resized }
 

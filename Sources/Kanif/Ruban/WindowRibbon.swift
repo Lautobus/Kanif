@@ -1,4 +1,5 @@
-// Ruban 0.6.1 (capture défilante, Lautobus), repris tel quel dans Kanif. Voir ScrollCapture.swift.
+// Ruban 0.6.1 (capture défilante, Lautobus), repris dans Kanif. Un seul changement : la limite de taille
+// (`Ribbon.budget`). Voir ScrollCapture.swift.
 import Foundation
 
 extension Raster {
@@ -266,7 +267,7 @@ final class WindowRibbon {
             }
             if t.limit { limit = true }
         }
-        if height > 240_000_000 / max(4,width*4) { limit = true }
+        if height > Ribbon.budget / max(4,width*4) { limit = true }
         return state
     }
 
