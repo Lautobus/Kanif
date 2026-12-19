@@ -21,6 +21,11 @@ enum ScrollLab {
         let speed: Double?
         let allowWheel: Bool?
         let close: Bool?
+        /// Everything, to play the capture again offline: every picture (compressed), when it was taken, what
+        /// Kanif scrolled at each moment, each decision.
+        let recordAll: Bool?
+        /// The test window stops drawing for half a second at this time (seconds from the start): a busy page.
+        let stallAt: Double?
         let way: String?
         let record: Bool?
     }
@@ -92,6 +97,9 @@ enum ScrollLab {
             write("no scroll bar found: nothing done\n" + roles.joined(separator: "\n"), job.out, "report.json")
             window.orderOut(nil)
             return
+        }
+        if let stall = job.stallAt {
+            DispatchQueue.main.asyncAfter(deadline: .now() + stall + 0.5) { usleep(500_000) }
         }
         let top = NSScreen.screens.first?.frame.maxY ?? 0
         let bounds = CGRect(x: window.frame.minX, y: top - window.frame.maxY, width: window.frame.width, height: window.frame.height)
@@ -175,7 +183,17 @@ enum ScrollLab {
         }
         let lock = NSLock()
         let w = writer
+        let recorder = job.recordAll == true ? Recorder(folder: (job.out as NSString).appendingPathComponent("recording")) : nil
+        if let recorder {
+            ScrollPoster.keepsAll = true
+            session.labStart = { first, crop, scale, engine in
+                recorder.start(first: first, crop: crop, scale: scale)
+                engine.onJoined = { takenAt, step in recorder.joined(takenAt, step) }
+            }
+            session.labSteer = { decision, state in recorder.steered(decision, state) }
+        }
         session.labSamples = { sample in
+            recorder?.picture(sample)
             guard let w, let buffer = sample.imageBuffer else { return }
             lock.lock()
             defer { lock.unlock() }
@@ -221,6 +239,96 @@ enum ScrollLab {
         "zone": "\(zone.map { "\(Int($0.width))x\(Int($0.height))" } ?? "window")", "window": "\(Int(bounds.width))x\(Int(bounds.height))", "note": "\(note)", "back": \(session.labBack.map(String.init) ?? "null")}
         """
         write(report, job.out, "report.json")
+        recorder?.finish(result.1)
+    }
+}
+
+/// Lab: writes down a capture, to play it again offline (see the replay tool in the lab folder).
+final class Recorder: @unchecked Sendable {
+    let folder: String
+    private let lock = NSLock()
+    private let work = DispatchQueue(label: "tools.kanif.lab.record", attributes: .concurrent)
+    private let room = DispatchSemaphore(value: 8)
+    private var index = 0, dropped = 0
+    private var pictures: [[String: Any]] = []
+    private var joins: [[String: Any]] = []
+    private var steers: [[String: Any]] = []
+    private var meta: [String: Any] = [:]
+    private let group = DispatchGroup()
+
+    init(folder: String) {
+        self.folder = folder
+        try? FileManager.default.removeItem(atPath: folder)
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    }
+
+    func start(first: ScrollFrame, crop: CGRect, scale: CGFloat) {
+        FileManager.default.createFile(atPath: folder + "/first.raw", contents: Data(first.pixels))
+        lock.withLock {
+            meta["first"] = ["width": first.width, "height": first.height]
+            meta["crop"] = [crop.minX, crop.minY, crop.width, crop.height]
+            meta["scale"] = scale
+            meta["startedAt"] = mach_absolute_time()
+        }
+    }
+
+    /// Every picture of the film: copied at once (the stream needs its buffers back), compressed aside.
+    func picture(_ sample: CMSampleBuffer) {
+        guard let buffer = sample.imageBuffer else { return }
+        let takenAt = CMClockConvertHostTimeToSystemUnits(sample.presentationTimeStamp)
+        let arrivedAt = mach_absolute_time()
+        guard room.wait(timeout: .now()) == .success else {
+            lock.withLock { dropped += 1 }
+            return
+        }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer), stride = CVPixelBufferGetBytesPerRow(buffer)
+        let data = Data(bytes: CVPixelBufferGetBaseAddress(buffer)!, count: stride * h)
+        CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
+        let i = lock.withLock { () -> Int in
+            index += 1
+            pictures.append(["i": index, "takenAt": takenAt, "arrivedAt": arrivedAt])
+            meta["buffer"] = ["width": w, "height": h, "stride": stride]
+            return index
+        }
+        group.enter()
+        work.async {
+            defer { self.room.signal(); self.group.leave() }
+            if let packed = try? (data as NSData).compressed(using: .lz4) {
+                packed.write(toFile: self.folder + String(format: "/%05d.lz4", i), atomically: false)
+            }
+        }
+    }
+
+    func joined(_ takenAt: UInt64, _ step: ScrollStitcher.Step) {
+        lock.withLock { joins.append(["takenAt": takenAt, "step": "\(step)"]) }
+    }
+
+    func steered(_ decision: ScrollSteering.Decision, _ state: ScrollEngine.State) {
+        lock.withLock {
+            steers.append(["at": mach_absolute_time(), "decision": "\(decision)", "travelled": state.travelled,
+                           "lostRun": state.lostRun, "heldBack": state.heldBack, "likeness": state.likeness, "pace": state.pace,
+                           "scrollingRows": state.scrollingRows ?? -1])
+        }
+    }
+
+    func finish(_ report: ScrollCapture.Report) {
+        group.wait()
+        lock.withLock {
+            meta["pictures"] = pictures
+            meta["dropped"] = dropped
+            meta["joined"] = joins
+            meta["steer"] = steers
+            meta["poster"] = report.poster.map { [$0.at, $0.path, $0.forward, $0.speed] as [Any] }
+            meta["part"] = report.part
+            meta["wanted"] = report.wanted
+            var timebase = mach_timebase_info_data_t()
+            mach_timebase_info(&timebase)
+            meta["timebase"] = [timebase.numer, timebase.denom]
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: meta, options: []) {
+            FileManager.default.createFile(atPath: folder + "/meta.json", contents: data)
+        }
     }
 }
 #endif

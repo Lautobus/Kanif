@@ -62,7 +62,7 @@ final class ScrollCapture: ObservableObject {
     private var scale: CGFloat = 2
     private var model: ToolboxModel?
     private var steering: Timer?
-    private var steer = Steer()
+    private var steer = ScrollSteering()
     private var frameWindow: NSWindow?
     private var capsule: NSPanel?
     private var previewPanel: NSPanel?
@@ -74,6 +74,9 @@ final class ScrollCapture: ObservableObject {
     var labSamples: ((CMSampleBuffer) -> Void)?
     var labBar: ScrollBar?
     var labLog: ((String) -> Void)?
+    var labSteer: ((ScrollSteering.Decision, ScrollEngine.State) -> Void)?
+    /// Lab: the first picture, the crop, and the engine once made (to follow each picture joined).
+    var labStart: ((ScrollFrame, CGRect, CGFloat, ScrollEngine) -> Void)?
     /// Lab: the wheel allowed (he said yes to a test that takes his pointer); where the content ended up
     /// against the first picture once back (rows; 0: exactly where it started).
     var labAllowWheel = false
@@ -171,6 +174,9 @@ final class ScrollCapture: ObservableObject {
             preview.append(PreviewSlice(id: preview.count, image: slice))
         }
         self.engine = engine
+        #if SCROLL_LAB
+        labStart?(first, crop, scale, engine)
+        #endif
         let feed = WindowFeed(crop: crop)
         let labTap: ((CMSampleBuffer) -> Void)? = {
             #if SCROLL_LAB
@@ -195,7 +201,7 @@ final class ScrollCapture: ObservableObject {
         #if SCROLL_LAB
         labBegan = Date()
         #endif
-        steer = Steer()
+        steer = ScrollSteering()
         #if SCROLL_LAB
         if labDelivered == nil { showWindows() }
         #else
@@ -247,36 +253,11 @@ final class ScrollCapture: ObservableObject {
         #endif
         if poster == nil {
             let poster = ScrollPoster(point: wheelPoint, bar: startBar?.bar)
-            engine?.scrolledSoFar = { [weak poster] in poster?.sentPath ?? 0 }
+            engine?.scrolledAt = { [weak poster] time in poster?.sentPath(at: time) ?? 0 }
             self.poster = poster
         }
-        steer = Steer()
-        steer.started = Date()
+        steer = ScrollSteering()
         poster?.start()
-    }
-
-    /// How Kanif drives the scrolling, from what the film shows (rules 3, 6 and 7):
-    /// - cruise: one steady speed, reached and left smoothly;
-    /// - a picture it can't place: it holds still; still lost 0.5 s later, it goes back up slowly until it
-    ///   finds its place again, then goes on at half speed for a moment;
-    /// - the end: nothing moved for 0.5 s while it scrolled.
-    private struct Steer {
-        enum Mode { case cruise, hold(Date), back(Date) }
-        var mode = Mode.cruise
-        var started = Date()
-        /// Until when it goes at half speed, after getting lost.
-        var slowUntil = Date.distantPast
-        /// The wheel: what was sent and how far the content had moved, at each look (the last second); how
-        /// far it moves for what's sent while it scrolls freely (over 0.2 s); looks in a row where it moved
-        /// far less.
-        var looks: [(at: Date, sent: CGFloat, travelled: Int)] = []
-        var follows: [CGFloat] = []
-        var resisting = 0
-        /// How far the content moves for what's sent, scrolling freely (the median of what was seen).
-        var ratio: CGFloat? {
-            guard follows.count >= 4 else { return nil }
-            return follows.sorted()[follows.count / 2]
-        }
     }
 
     private func steerStep() {
@@ -288,84 +269,24 @@ final class ScrollCapture: ObservableObject {
             return
         }
         guard phase == .scrolling, let poster else { return }
-        let now = Date()
-        // As fast as asked, but never more than a fifth of what scrolls on screen per picture joined: two
-        // pictures joined in a row always share most of what they show.
-        let scrollingPoints = CGFloat(state.scrollingRows ?? Int(rect.height * scale)) / scale
-        let cruise = min(rect.height * Self.screensPerSecond, scrollingPoints * 0.2 / CGFloat(max(0.004, state.pace)))
-        let sinceStart = now.timeIntervalSince(steer.started)
-        let lastMoved = max(state.lastMoved ?? .distantPast, steer.started)
-        switch steer.mode {
-        case .cruise:
-            // You have the mouse (the wheel waits for it): nothing to judge meanwhile.
-            if poster.yours != nil {
-                waiting = "Waiting while you use the mouse"
-                steer.started = now
-                return
-            }
+        let ahead = state.lastPlacedTakenAt.map { poster.sentPath - poster.sentPath(at: $0) }
+        let decision = steer.step(now: Date(), state: state, wanted: rect.height * Self.screensPerSecond, part: rect.height,
+                                  scale: scale, wheel: poster.way == .wheel, sentForward: poster.sentForward,
+                                  barAtEnd: poster.atEnd, mouseTaken: poster.yours != nil, ahead: ahead)
+        #if SCROLL_LAB
+        labSteer?(decision, state)
+        #endif
+        switch decision {
+        case .go(let speed):
             waiting = nil
-            // The end, with the wheel: the content no longer follows what's sent (a tenth of a second where it
-            // moved less than a third of the usual). At the end of a page, an app stretches it a little for
-            // each push, like a trackpad does: waiting for it to stop moving would push into the void.
-            if poster.way == .wheel {
-                let sent = poster.sentForward
-                steer.looks.append((now, sent, state.travelled))
-                steer.looks.removeAll { now.timeIntervalSince($0.at) > 1 }
-                // Over the last 0.2 s: pictures are joined a moment after they're sent, sometimes a few at once.
-                let before = steer.looks.last { now.timeIntervalSince($0.at) >= 0.2 }
-                let sentNow = before.map { sent - $0.sent } ?? 0
-                let movedNow = before.map { CGFloat(state.travelled - $0.travelled) / scale } ?? 0
-                if sentNow > 40, movedNow >= 0, state.lostRun == 0 {
-                    let follows = movedNow / sentNow
-                    if let usual = steer.ratio, follows < usual / 3 {
-                        steer.resisting += 1
-                        if steer.resisting >= 2 {
-                            end("the content no longer follows: \(follows) for \(usual)")
-                            return
-                        }
-                    } else {
-                        steer.resisting = 0
-                        if sinceStart > 0.4 { steer.follows.append(follows) }
-                    }
-                }
-            }
-            // The end: the bar at its end and the content still; or nothing moved for 0.5 s (0.9 s at the
-            // start: it may have been at its end already).
-            let still = now.timeIntervalSince(lastMoved)
-            if poster.atEnd && still > 0.25 || still > (state.lastMoved == nil || state.lastMoved! < steer.started ? 0.9 : 0.5) {
-                end("still \(still) atEnd \(poster.atEnd)")
-                return
-            }
-            // Lost for longer than a third of what scrolls on screen takes to pass: hold still.
-            if state.lostRun > 0, let placed = state.lastPlaced, now.timeIntervalSince(placed) > Double(scrollingPoints * 0.35 / cruise) {
-                poster.speed = 0
-                steer.mode = .hold(now)
-                return
-            }
-            // Slower while the page changes as it moves, never to a stop (a page that stops sends no new
-            // picture, and what waits would never be looked at again): down to 30 % while rows wait to
-            // settle, down to 15 % as what overlaps looks less alike (full speed from 85 %, 15 % at 55 %).
-            let rowsWaiting = Double(state.heldBack) / Double(max(1, state.scrollingRows ?? 1))
-            let forRows = rowsWaiting > 0.1 ? max(0.3, 1 - (rowsWaiting - 0.1) * 3) : 1
-            let forLikeness = min(1, max(0.15, (state.likeness - 0.55) / 0.30))
-            poster.speed = cruise * (now < steer.slowUntil ? 0.5 : 1) * CGFloat(min(forRows, forLikeness))
-        case .hold(let since):
-            if state.lostRun == 0 {
-                steer.mode = .cruise
-                steer.slowUntil = now.addingTimeInterval(1.5)
-            } else if now.timeIntervalSince(since) > 0.5 {
-                poster.speed = -cruise / 3
-                steer.mode = .back(now)
-            }
-        case .back(let since):
-            if state.lostRun == 0 {
-                poster.speed = 0
-                steer.mode = .cruise
-                steer.slowUntil = now.addingTimeInterval(1.5)
-            } else if now.timeIntervalSince(since) > 2.5 {
-                warning = "Kanif lost its place: here is what it had"
-                end("lost")
-            }
+            poster.speed = speed
+        case .mouse:
+            waiting = "Waiting while you use the mouse"
+        case .end(let why, let lost):
+            if lost { warning = "Kanif lost its place: here is what it had" }
+            end(why)
+        case .keep:
+            break
         }
     }
 
@@ -407,7 +328,8 @@ final class ScrollCapture: ObservableObject {
         #if SCROLL_LAB
         if let labDelivered {
             let report = Report(engine: engine?.state, way: poster?.way, sent: poster?.sentForward ?? 0,
-                                scrolled: Date().timeIntervalSince(labBegan))
+                                scrolled: Date().timeIntervalSince(labBegan), poster: poster?.everything ?? [],
+                                part: rect.height, wanted: rect.height * Self.screensPerSecond)
             await returnToStart(engine)
             poster = nil
             try? await Task.sleep(for: .milliseconds(400))
@@ -450,6 +372,9 @@ final class ScrollCapture: ObservableObject {
         let way: ScrollPoster.Way?
         let sent: CGFloat
         let scrolled: Double
+        let poster: [(at: UInt64, path: CGFloat, forward: CGFloat, speed: CGFloat)]
+        let part: CGFloat
+        let wanted: CGFloat
     }
     #endif
 
@@ -630,210 +555,7 @@ final class WindowFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
     }
 
     /// The part of a picture, as ScrollAssembly reads it.
-    static func frame(_ buffer: CVPixelBuffer, crop: CGRect) -> ScrollFrame? {
-        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return nil }
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
-        let bw = CVPixelBufferGetWidth(buffer), bh = CVPixelBufferGetHeight(buffer)
-        let stride = CVPixelBufferGetBytesPerRow(buffer)
-        let x0 = max(0, min(bw - 1, Int(crop.minX))), y0 = max(0, min(bh - 1, Int(crop.minY)))
-        let w = max(1, min(bw - x0, Int(crop.width))), h = max(1, min(bh - y0, Int(crop.height)))
-        var pixels = [UInt8](repeating: 0, count: w * h * 4)
-        pixels.withUnsafeMutableBytes { dst in
-            for y in 0..<h { memcpy(dst.baseAddress! + y * w * 4, base + (y0 + y) * stride + x0 * 4, w * 4) }
-        }
-        return ScrollFrame(width: w, height: h, pixels: pixels)
-    }
-}
-
-/// Joins the film as it comes, on its own queue: always the newest picture (those that came while it was
-/// busy are skipped: each one overlaps the last one kept by far). Rule 4, with one change for a film: the
-/// rows that come into view are kept once they've reached the middle of what scrolls, not as they appear at
-/// the bottom, so that what fades in or loads as it comes into view has had time to show.
-final class ScrollEngine: @unchecked Sendable {
-    struct State {
-        var height = 0, frameHeight = 1
-        var full = false
-        /// The last picture where the content had moved, and the last one placed (new rows or not).
-        var lastMoved: Date?, lastPlaced: Date?
-        /// Pictures in a row that couldn't be placed.
-        var lostRun = 0
-        var scrollingRows: Int?
-        var pictures = 0, joined = 0, lost = 0
-        /// How long joining a picture takes, on average (seconds): the scrolling never goes faster than
-        /// what can be followed.
-        var pace: Double = 0.02
-        /// How far the content has moved since the start, in pixels.
-        var travelled = 0
-        /// Rows that reached where they're kept but still change (pixels): Kanif slows down for them.
-        var heldBack = 0
-        /// The share of what overlapped that looked alike at the last move: low, the page changes as it
-        /// moves (fading in, loading), and Kanif slows down for it.
-        var likeness = 1.0
-    }
-
-    /// Share of what scrolls on screen that rows travel up before they're kept.
-    static let held = 0.5
-
-    private let assembly: ScrollAssembly
-    private let queue = DispatchQueue(label: "tools.kanif.scroll.join", qos: .userInitiated)
-    private let lock = NSLock()
-    private var pending: CMSampleBuffer?
-    private var draining = false
-    private var done = false
-    private var _state = State()
-    private let space: CGColorSpace?
-    private let previewWidth: Int
-    private var previewedRows = 0, previewPixels = 0
-    /// The stitcher the preview follows: the content's, which changes once if panels are found beside it.
-    private var previewSource: ObjectIdentifier?
-    /// How far Kanif has scrolled in all, both ways (points), when it scrolls: a picture can't have moved
-    /// farther than that since the last one placed.
-    var scrolledSoFar: (() -> CGFloat)?
-    private var scrolledAtLastPlaced: CGFloat = 0
-    private let scale: Int
-
-    /// The newest rows of the content, shrunk for the preview, on the main thread; `true`: start again
-    /// (the content was found to be narrower than the whole part).
-    var onPreview: (@MainActor (CGImage, Bool) -> Void)?
-    let crop: CGRect
-
-    init(first: ScrollFrame, scale: Int, space: CGColorSpace?, previewWidth: Int, crop: CGRect) {
-        assembly = ScrollAssembly(first: first, scale: scale)
-        self.scale = scale
-        self.space = space
-        self.previewWidth = previewWidth
-        self.crop = crop
-        _state.height = first.height
-        _state.frameHeight = first.height
-    }
-
-    var state: State { lock.withLock { _state } }
-    var travelled: Int { queue.sync { assembly.main.travelled } }
-
-    /// A picture of the film: kept as the newest, joined as soon as the queue is free.
-    func offer(_ sample: CMSampleBuffer) {
-        lock.lock()
-        guard !done else { lock.unlock(); return }
-        pending = sample
-        _state.pictures += 1
-        let start = !draining
-        draining = true
-        lock.unlock()
-        if start { queue.async { self.drain() } }
-    }
-
-    private func drain() {
-        while true {
-            lock.lock()
-            guard let sample = pending, !done else {
-                draining = false
-                lock.unlock()
-                return
-            }
-            pending = nil
-            lock.unlock()
-            guard let buffer = sample.imageBuffer, let frame = WindowFeed.frame(buffer, crop: crop) else { continue }
-            join(frame)
-        }
-    }
-
-    private func join(_ frame: ScrollFrame) {
-        guard frame.width == assembly.width, frame.height == assembly.frameHeight else { return }
-        let began = Date()
-        // The farthest the content can have moved since the last picture placed: what was scrolled since
-        // (half as much again, an app may scroll more than it's sent), plus 120 points (a picture shows the
-        // window a moment before it's joined).
-        let scrolled = scrolledSoFar?()
-        var within: ClosedRange<Int>?
-        if let scrolled {
-            let since: CGFloat = scrolled - scrolledAtLastPlaced
-            let points: CGFloat = since * 1.5 + 120
-            let reach = Int(points * CGFloat(scale))
-            within = -reach...reach
-        }
-        let steps = assembly.add(frame, held: Self.held, within: within)
-        if let scrolled, case .added = steps[assembly.mainIndex] { scrolledAtLastPlaced = scrolled }
-        let took = Date().timeIntervalSince(began)
-        let step = steps[assembly.mainIndex]
-        let now = Date()
-        lock.withLock {
-            switch step {
-            case .added, .small, .back:
-                _state.lastMoved = now
-                _state.lastPlaced = now
-                _state.lostRun = 0
-                _state.joined += 1
-            case .still:
-                _state.lastPlaced = now
-                _state.lostRun = 0
-            case .lost:
-                _state.lastMoved = now
-                _state.lostRun += 1
-                _state.lost += 1
-            }
-            _state.pace = _state.pace * 0.8 + took * 0.2
-            _state.travelled = assembly.main.travelled
-            _state.heldBack = assembly.main.heldBack
-            _state.likeness = assembly.main.likeness
-            _state.height = assembly.height
-            _state.full = assembly.isFull
-            _state.scrollingRows = assembly.main.scrollingRows
-        }
-        if case .added = step { updatePreview() }
-    }
-
-    /// The last picture, at rest: joined, then the tall picture.
-    func finish(on last: ScrollFrame?, space: CGColorSpace) async -> CGImage? {
-        lock.withLock { done = true; pending = nil }
-        return await withCheckedContinuation { continuation in
-            queue.async {
-                if let last, last.width == self.assembly.width, last.height == self.assembly.frameHeight {
-                    self.assembly.rest(on: last)
-                }
-                continuation.resume(returning: self.assembly.image(colorSpace: space))
-            }
-        }
-    }
-
-    private func updatePreview() {
-        let stitcher = assembly.main
-        var restart = false
-        if previewSource != ObjectIdentifier(stitcher) {
-            restart = previewSource != nil
-            previewSource = ObjectIdentifier(stitcher)
-            previewedRows = 0
-            previewPixels = 0
-        }
-        let kept = stitcher.keptRows
-        let target = Int((Double(kept) * Double(previewWidth) / Double(stitcher.width)).rounded())
-        let height = target - previewPixels
-        // A slice every 40 preview pixels or so: not one image per picture of the film.
-        guard height >= 40 || (height > 0 && previewPixels == 0), kept > previewedRows else { return }
-        guard let image = Self.scaled(stitcher.keptPixels(from: previewedRows), width: stitcher.width, rows: kept - previewedRows,
-                                      toWidth: previewWidth, height: height, space: space) else { return }
-        previewedRows = kept
-        previewPixels = target
-        let onPreview = self.onPreview
-        DispatchQueue.main.async { MainActor.assumeIsolated { onPreview?(image, restart) } }
-    }
-
-    static func scaled(_ pixels: ArraySlice<UInt8>, width: Int, rows: Int, toWidth pw: Int, height: Int?,
-                       space: CGColorSpace?) -> CGImage? {
-        let space = space ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-        guard rows > 0, let provider = CGDataProvider(data: Data(pixels) as CFData),
-              let source = CGImage(width: width, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                                   space: space, bitmapInfo: info, provider: provider, decode: nil,
-                                   shouldInterpolate: true, intent: .defaultIntent) else { return nil }
-        let ph = height ?? max(1, Int((Double(rows) * Double(pw) / Double(width)).rounded()))
-        guard let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                  bitmapInfo: info.rawValue) else { return nil }
-        ctx.interpolationQuality = .medium
-        ctx.draw(source, in: CGRect(x: 0, y: 0, width: pw, height: ph))
-        return ctx.makeImage()
-    }
+    static func frame(_ buffer: CVPixelBuffer, crop: CGRect) -> ScrollFrame? { ScrollFrame(buffer: buffer, crop: crop) }
 }
 
 /// Scrolls a part of a window steadily, at `speed` points a second (positive: down), easing to each new
@@ -870,7 +592,8 @@ final class ScrollPoster: @unchecked Sendable {
     private var rangeRead = DispatchTime(uptimeNanoseconds: 0)
     private var _atEnd = false
 
-    /// The bar belongs to Kanif itself (the lab's test window): AppKit wants it set on the main thread.
+    /// The bar belongs to Kanif itself (the lab's test window): AppKit wants it set on the main thread, and
+    /// it's set there synchronously, as for another app.
     private let barIsOurs: Bool
 
     init(point: CGPoint, bar: ScrollBar?) {
@@ -895,6 +618,19 @@ final class ScrollPoster: @unchecked Sendable {
     /// Points sent, both ways, in all.
     var sentPath: CGFloat { lock.withLock { _sentPath } }
     private var _sentPath: CGFloat = 0
+    /// What had been sent, both ways, at each moment of the last three seconds (host time).
+    private var history: [(at: UInt64, path: CGFloat)] = []
+    /// Lab: everything, from the start (host time, sent both ways, sent down, speed asked).
+    nonisolated(unsafe) static var keepsAll = false
+    private var all: [(at: UInt64, path: CGFloat, forward: CGFloat, speed: CGFloat)] = []
+    var everything: [(at: UInt64, path: CGFloat, forward: CGFloat, speed: CGFloat)] { lock.withLock { all } }
+
+    /// Points sent, both ways, by host time `at` (a picture's: how far Kanif had scrolled when it was taken).
+    func sentPath(at time: UInt64) -> CGFloat {
+        lock.withLock {
+            history.last { $0.at <= time }?.path ?? history.first?.path ?? 0
+        }
+    }
     /// The bar is at its end (nothing more below).
     var atEnd: Bool { lock.withLock { _atEnd } }
     /// You're using the mouse: since when (the wheel waits until it has rested a second).
@@ -970,6 +706,10 @@ final class ScrollPoster: @unchecked Sendable {
             _sentPath += abs(whole)
             if whole > 0 { _sentForward += whole }
         }
+        let clock = mach_absolute_time()
+        history.append((clock, _sentPath))
+        if history.count > 400 { history.removeFirst(history.count - 360) }
+        if Self.keepsAll { all.append((clock, _sentPath, _sentForward, _speed)) }
         var phase: CGScrollPhase?
         if way == .wheel {
             if whole != 0 { phase = inGesture ? .changed : .began; inGesture = true }
@@ -981,7 +721,8 @@ final class ScrollPoster: @unchecked Sendable {
         case .bar:
             if whole != 0, barEnd > 0, let bar {
                 let set = { _ = AXUIElementSetAttributeValue(bar.bar, kAXValueAttribute as CFString, NSNumber(value: Double(y / barEnd))) }
-                if barIsOurs { DispatchQueue.main.async(execute: set) } else { set() }
+                // Waits for the app, as Accessibility does with another app (a window busy drawing holds it).
+                if barIsOurs { DispatchQueue.main.sync(execute: set) } else { set() }
             }
         case .wheel:
             if let phase { post(whole, phase) }
