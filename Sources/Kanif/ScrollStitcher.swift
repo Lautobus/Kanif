@@ -124,7 +124,10 @@ final class ScrollStitcher {
     /// the scroll bar). The pictures then only have to confirm it, or show it went elsewhere: when they
     /// can't tell (little to compare: an animation, a plain picture, a pinned box over most of what
     /// overlaps), it's placed where the scroll bar says.
-    func add(_ frame: ScrollFrame, previous: ScrollFrame? = nil, expected: Int? = nil) -> Step {
+    /// `held`: a share of the rows that scroll on screen (0 to 0.6) that new rows travel up before they're
+    /// kept (a film: what fades in or loads as it comes into view has time to show). The rows held back come
+    /// from the last picture, which `rest(on:)` makes the one at rest.
+    func add(_ frame: ScrollFrame, previous: ScrollFrame? = nil, expected: Int? = nil, held: Double = 0) -> Step {
         guard frame.width == width, frame.height == frameHeight, !isFull else { return .lost }
         let prints = Prints(frame, scale: scale, previous: previous)
         var located = Self.locate(prints, against: anchorPrints, sureOnly: expected != nil, known: lastFound)
@@ -161,6 +164,21 @@ final class ScrollStitcher {
             return .lost
         }
         lostInARow = 0
+        let take = limit - Int(Double(limit - found.top) * min(0.6, max(0, held)))
+        if held > 0 {
+            // Rows held back: kept once they've reached `take`. Until then, the rows kept already reach lower.
+            tail! -= d
+            anchor = frame
+            anchorPrints = prints
+            travelled += d
+            guard take > tail! else { return .added(0) }
+            let room = (maxHeight - height) * row
+            let slice = frame.pixels[(tail! * row)..<(take * row)].prefix(max(0, room))
+            body.append(contentsOf: slice)
+            tail! += slice.count / row
+            picturesKept += 1
+            return .added(slice.count / row)
+        }
         // The last rows kept (an eighth of a picture) are taken again from this picture, where they're
         // higher, away from what sits over the bottom of the screen: a pinned box's soft shadow, which
         // can't be told from the page where it falls.
@@ -202,6 +220,20 @@ final class ScrollStitcher {
         anchorPrints = prints
         travelled += found.shift
         return true
+    }
+
+    /// The last picture, at rest: it becomes the one the rows below those kept come from (rows held back
+    /// while scrolling, the footer), wherever it sits against the last one (a few rows further, or back).
+    func rest(on frame: ScrollFrame) {
+        guard frame.width == width, frame.height == frameHeight, let tail else { return }
+        let prints = Prints(frame, scale: scale)
+        guard let found = Self.locate(prints, against: anchorPrints) else { return }
+        let next = tail - found.shift
+        guard next >= found.top, next <= frameHeight else { return }
+        self.tail = next
+        anchor = frame
+        anchorPrints = prints
+        travelled += found.shift
     }
 
     /// The tall picture: the rows kept, then the footer of the last picture.
@@ -711,18 +743,18 @@ final class ScrollAssembly {
 
     /// What each part did with this picture, in the order of `parts`.
     /// `expected`: how far each part was moved, by its left edge, when known (see ScrollStitcher.add).
-    func add(_ frame: ScrollFrame, previous: ScrollFrame? = nil, expected: [Int: Int] = [:]) -> [ScrollStitcher.Step] {
+    func add(_ frame: ScrollFrame, previous: ScrollFrame? = nil, expected: [Int: Int] = [:], held: Double = 0) -> [ScrollStitcher.Step] {
         if history != nil {
             if history!.count < 8 { history!.append((frame, previous, expected[parts[mainIndex].x])) } else { history = nil }
         }
         guard let first else {
             return parts.map { part in
-                parts.count == 1 ? part.stitcher.add(frame, previous: previous, expected: expected[part.x])
+                parts.count == 1 ? part.stitcher.add(frame, previous: previous, expected: expected[part.x], held: held)
                     : part.stitcher.add(Self.crop(frame, part.x, part.width), previous: previous.map { Self.crop($0, part.x, part.width) },
-                                        expected: expected[part.x])
+                                        expected: expected[part.x], held: held)
             }
         }
-        let step = parts[0].stitcher.add(frame, previous: previous, expected: expected[0])
+        let step = parts[0].stitcher.add(frame, previous: previous, expected: expected[0], held: held)
         guard case .added = step else { return [step] }
         self.first = nil
         let left = joined.left ? 0 : parts[0].stitcher.panels?.left ?? 0
@@ -738,7 +770,8 @@ final class ScrollAssembly {
         if right > 0 { cuts.append((width - right, right, false, panels?.rightOwn ?? false)) }
         parts = cuts.map { Part(x: $0.x, width: $0.width, stitcher: ScrollStitcher(first: Self.crop(first, $0.x, $0.width), scale: scale),
                                 isMain: $0.main, showsOwn: $0.own) }
-        return parts.map { $0.stitcher.add(Self.crop(frame, $0.x, $0.width)) }
+        history = nil // the panels aren't tried on their own while the content scrolls in one move
+        return parts.map { $0.stitcher.add(Self.crop(frame, $0.x, $0.width), held: held) }
     }
 
     /// Whether the content's part of a picture could be placed now (see ScrollStitcher.canPlace).
@@ -751,6 +784,11 @@ final class ScrollAssembly {
     /// See ScrollStitcher.settle: for each part that came back down.
     func settle(on frame: ScrollFrame) {
         for part in parts { part.stitcher.settle(on: parts.count == 1 ? frame : Self.crop(frame, part.x, part.width)) }
+    }
+
+    /// See ScrollStitcher.rest: the last picture, at rest, for each part.
+    func rest(on frame: ScrollFrame) {
+        for part in parts { part.stitcher.rest(on: parts.count == 1 ? frame : Self.crop(frame, part.x, part.width)) }
     }
 
     func image(colorSpace: CGColorSpace) -> CGImage? {

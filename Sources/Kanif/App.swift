@@ -6,6 +6,12 @@ import SwiftUI
 enum Entry {
     @MainActor static func main() {
         DeveloperAids.lockDownIfInstalled()
+        #if SCROLL_LAB
+        if let job = ProcessInfo.processInfo.environment["KANIF_SCROLL_LAB"] {
+            ScrollLab.run(job)
+            return
+        }
+        #endif
 
         // Developer aids, used by build.sh and to check the icons.
         if let path = DeveloperAids.value(after: "--snapshot") {

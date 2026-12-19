@@ -5,22 +5,22 @@ import SwiftUI
 
 /// Scrolling Capture, "like Capture Window": the window under the pointer lights up (or only the part of
 /// it that scrolls there, when its app says so through Accessibility); a click in it chooses it. Kanif then
-/// scrolls it step by step, takes pictures of it (ScreenCaptureKit: the window alone, so Kanif's capsule,
-/// frame and preview, and windows passing in front, are never in them), ScrollAssembly joins them, and the
-/// tall picture goes to macOS's thumbnail like any capture. The window goes back where it was.
-/// The rules it follows, and their limits: Kanif-atelier/capture-defilante/conception.md (rule numbers in
-/// the comments below refer to it).
-/// Without the Accessibility permission, you scroll yourself and the pictures follow.
+/// scrolls it in one steady move, from where it is to the end, while it films the window (ScreenCaptureKit:
+/// the window alone, so Kanif's capsule, frame and preview, and windows passing in front, are never in it).
+/// Each picture of the film is joined as it comes (ScrollAssembly), and the tall picture goes to macOS's
+/// thumbnail like any capture. The window goes back where it was.
+/// The rules it follows, and their limits: Kanif-atelier/capture-defilante/conception.md.
+/// Without the Accessibility permission, you scroll yourself and the film follows.
 @MainActor
 final class ScrollCapture: ObservableObject {
     static let shared = ScrollCapture()
 
-    enum Phase { case scrolling, paused, asking, manual }
+    enum Phase { case scrolling, manual }
 
     @Published private(set) var phase: Phase = .scrolling
     @Published private(set) var screens = 1
     @Published private(set) var warning: String?
-    /// Why Kanif is waiting, if it is (rule 2): you're using the mouse, or its window is covered.
+    /// Why Kanif is waiting, if it is: you're using the mouse it needs.
     @Published private(set) var waiting: String?
     @Published private(set) var preview: [PreviewSlice] = []
     @Published private(set) var previewFirst: CGImage?
@@ -30,25 +30,17 @@ final class ScrollCapture: ObservableObject {
         let image: CGImage
     }
 
-    static let screensPerAsk = 5
     static let previewWidth: CGFloat = 170
+    /// How fast Kanif scrolls: screens (of the part captured) per second.
+    static var screensPerSecond: CGFloat = 3
 
-    private var assembly: ScrollAssembly?
+    private var engine: ScrollEngine?
+    private var feed: WindowFeed?
+    private var poster: ScrollPoster?
     /// The first picture: where to come back to at the end.
     private var startFrame: ScrollFrame?
-    /// Panels beside the content (by their left edge in the picture): tried once by scrolling them, and
-    /// scrolled along with the content if they moved. Parts at their end aren't scrolled any more.
-    private var panelsTried = Set<Int>(), panelsScrolling = Set<Int>(), partsDone = Set<Int>()
-    /// The preview follows this stitcher (the content's): it changes once if panels are found.
-    private var previewSource: ObjectIdentifier?
-    /// How each part is scrolled (the content's under `.main`, a panel's under its left edge): directly
-    /// through its scroll bar when its app allows it, with the wheel otherwise. Found once per part.
-    private var drivers: [String: ScrollDriver] = [:]
-    /// Where each part directly scrolled was at the start: where it goes back to.
-    private var startPositions: [String: CGFloat] = [:]
-    /// Where Kanif last put each part directly scrolled: an app may report its new position a moment later.
-    private var setPositions: [String: CGFloat] = [:]
-    /// The app's process: its scroll areas are found through it.
+    /// The part's scroll bar, when its app lets Kanif set it, and where it was: the way back.
+    private var startBar: (bar: ScrollBar, y: CGFloat)?
     private var pid: pid_t = 0
     private var filter: SCContentFilter?
     private var config: SCStreamConfiguration?
@@ -57,26 +49,33 @@ final class ScrollCapture: ObservableObject {
     private var colorSpace: CGColorSpace?
     /// The part, in global points, top-left origin.
     private var rect: CGRect = .zero
-    /// Where the window was clicked: the wheel acts there (global points, top-left origin).
+    /// Where the window was clicked (global points, top-left origin).
     private var scrollPoint: CGPoint = .zero
+    /// Where the pointer is while Kanif scrolls with the wheel: where you clicked across, a quarter of the
+    /// way down the part (rows are kept further down, once the pointer's glow on them has gone).
+    private var wheelPoint: CGPoint { CGPoint(x: scrollPoint.x, y: rect.minY + rect.height / 4) }
+    /// Where your pointer was when the capture started: it goes back there.
+    private var yourPointer: CGPoint?
     /// The whole window (global points, top-left origin).
     private var windowFrame: CGRect = .zero
     private var windowID: CGWindowID = 0
     private var scale: CGFloat = 2
-    private var askAt = 0
-    private var timer: Timer?
-    private var busy = false
-    private var autoTask: Task<Void, Never>?
     private var model: ToolboxModel?
-    /// The app whose window is captured: it gets the focus back after the question.
-    private var targetApp: NSRunningApplication?
+    private var steering: Timer?
+    private var steer = Steer()
     private var frameWindow: NSWindow?
     private var capsule: NSPanel?
     private var previewPanel: NSPanel?
     private var keyMonitors: [Any] = []
-    private var previewedRows = 0
-    private var previewPixels = 0
     private(set) var isRunning = false
+    #if SCROLL_LAB
+    /// Lab: the tall picture goes here instead of macOS's thumbnail; every picture of the film too.
+    var labDelivered: ((CGImage?, ScrollCapture.Report) -> Void)?
+    var labSamples: ((CMSampleBuffer) -> Void)?
+    var labBar: ScrollBar?
+    var labLog: ((String) -> Void)?
+    private var labBegan = Date()
+    #endif
 
     static func run(_ m: ToolboxModel) async {
         guard Capture.hasPermission(m), !shared.isRunning else { return }
@@ -96,20 +95,19 @@ final class ScrollCapture: ObservableObject {
 
     /// The window chosen (its frame in global points, top-left origin), the part that lit up (global AppKit
     /// points; nil: the whole window), where it was clicked (global AppKit points).
-    private func start(windowID: CGWindowID, pid: pid_t, window: CGRect, zone appKitZone: NSRect?, click: NSPoint,
-                       model m: ToolboxModel) async {
+    func start(windowID: CGWindowID, pid: pid_t, window: CGRect, zone appKitZone: NSRect?, click: NSPoint,
+               model m: ToolboxModel?) async {
         let top = NSScreen.screens.first?.frame.maxY ?? 0
         let zone = appKitZone.map { CGRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) } ?? window
         let app = NSRunningApplication(processIdentifier: pid)
         app?.activate()
-        targetApp = app
         self.pid = pid
         try? await Task.sleep(for: KanifUI.appInFront) // the selector gone, the window's app in front
         await begin(windowID: windowID, window: window, zone: zone, click: CGPoint(x: click.x, y: top - click.y), model: m)
     }
 
-    private func begin(windowID: CGWindowID, window: CGRect, zone: CGRect, click: CGPoint, model m: ToolboxModel) async {
-        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+    private func begin(windowID: CGWindowID, window: CGRect, zone: CGRect, click: CGPoint, model m: ToolboxModel?) async {
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
               let scWindow = content.windows.first(where: { $0.windowID == windowID }) else {
             return
         }
@@ -120,7 +118,22 @@ final class ScrollCapture: ObservableObject {
         config.height = Int((filter.contentRect.height * s).rounded())
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.showsCursor = false
-        // The part inside the window's picture, in pixels.
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+        config.queueDepth = 6
+        // The part's scroll bar, when its app lets Kanif set it: the way to scroll it, and where it goes back.
+        startBar = nil
+        if AXIsProcessTrusted(), case .bar(let bar) = ScrollDriver.find(at: click, pid: pid), let y = bar.position?.y {
+            startBar = (bar, y)
+        }
+        #if SCROLL_LAB
+        if let labBar, let y = labBar.position?.y { startBar = (labBar, y) }
+        #endif
+        // The part inside the window's picture, in pixels; without its scroll bar along the right edge (the
+        // knob shows while it scrolls, and would be left in pieces down the picture).
+        var zone = zone
+        if let bar = startBar?.bar.frame, bar.minX > zone.midX, bar.minX < zone.maxX {
+            zone.size.width = bar.minX - zone.minX
+        }
         let local = CGRect(x: zone.minX - window.minX, y: zone.minY - window.minY, width: zone.width, height: zone.height)
             .intersection(CGRect(x: 0, y: 0, width: window.width, height: window.height))
         crop = CGRect(x: (local.minX * s).rounded(), y: (local.minY * s).rounded(),
@@ -134,39 +147,58 @@ final class ScrollCapture: ObservableObject {
         scale = s
         model = m
         colorSpace = nil
+        // Rule 2: the pointer off the window, once, before the first picture: what's under it would light up.
+        yourPointer = CGEvent(source: nil)?.location
+        if NSMouseInRect(NSEvent.mouseLocation, appKitRect, false) { park() }
         guard let first = await grab() else {
             return
         }
-        assembly = ScrollAssembly(first: first, scale: Int(scale.rounded()))
         startFrame = first
-        panelsTried = []
-        panelsScrolling = []
-        partsDone = []
-        previewSource = nil
-        drivers = [:]
-        startPositions = [:]
-        setPositions = [:]
-        askAt = first.height * Self.screensPerAsk
+        preview = []
+        previewFirst = ScrollEngine.scaled(first.pixels[...], width: first.width, rows: first.height,
+                                           toWidth: Int(Self.previewWidth * 2), height: nil, space: colorSpace)
         screens = 1
         warning = nil
-        preview = []
-        previewedRows = 0
-        previewPixels = 0
-        previewFirst = Self.scaled(first.pixels[...], width: first.width, rows: first.height,
-                                   toWidth: Int(Self.previewWidth * 2), height: nil, space: colorSpace)
+        let engine = ScrollEngine(first: first, scale: Int(scale.rounded()), space: colorSpace,
+                                  previewWidth: Int(Self.previewWidth * 2), crop: crop)
+        engine.onPreview = { [weak self] slice in self?.preview.append(PreviewSlice(id: self?.preview.count ?? 0, image: slice)) }
+        self.engine = engine
+        let feed = WindowFeed(crop: crop)
+        let labTap: ((CMSampleBuffer) -> Void)? = {
+            #if SCROLL_LAB
+            return labSamples
+            #else
+            return nil
+            #endif
+        }()
+        feed.onSample = { sample in
+            labTap?(sample)
+            engine.offer(sample)
+        }
+        self.feed = feed
+        do {
+            try await feed.start(filter: filter, configuration: config)
+        } catch {
+            self.engine = nil
+            self.feed = nil
+            return
+        }
         isRunning = true
-        phase = .manual
+        #if SCROLL_LAB
+        labBegan = Date()
+        #endif
+        steer = Steer()
+        #if SCROLL_LAB
+        if labDelivered == nil { showWindows() }
+        #else
         showWindows()
+        #endif
         watchKeys()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.tick() }
+        steering = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.steerStep() }
         }
         if AXIsProcessTrusted() {
-            if rect.height < Self.shortHeight {
-                ask(.short)
-            } else {
-                startAutoScroll()
-            }
+            startAutoScroll()
         } else {
             phase = .manual
             // macOS's own prompt; once allowed, Auto-scroll works.
@@ -176,58 +208,19 @@ final class ScrollCapture: ObservableObject {
 
     // MARK: Pictures
 
-    /// While Kanif isn't scrolling: you may scroll yourself, the pictures follow.
-    private func tick() async {
-        guard isRunning, !busy, phase != .scrolling, let assembly else { return }
-        busy = true
-        defer { busy = false }
-        guard let frame = await grab(), isRunning, phase != .scrolling else { return }
-        let steps = assembly.add(frame)
-        let step = steps[assembly.mainIndex]
-        if steps.allSatisfy({ $0 == .still }) { return } // nothing moved: not worth a line every 50 ms
-        report(step)
-    }
-
+    /// One picture of the part, at once (before the film starts, and to come back to the start).
     private func grab() async -> ScrollFrame? {
         guard let filter, let config,
               let sample = try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: config),
               let buffer = sample.imageBuffer else { return nil }
         // The screen's own profile, as ScreenCaptureKit labels the buffer (see ZoneSelector.frozenImage).
         if colorSpace == nil { colorSpace = CVImageBufferGetColorSpace(buffer)?.takeUnretainedValue() }
-        return Self.frame(buffer, crop: crop)
-    }
-
-    private static func frame(_ buffer: CVPixelBuffer, crop: CGRect) -> ScrollFrame? {
-        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return nil }
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
-        let bw = CVPixelBufferGetWidth(buffer), bh = CVPixelBufferGetHeight(buffer)
-        let stride = CVPixelBufferGetBytesPerRow(buffer)
-        let x0 = max(0, min(bw - 1, Int(crop.minX))), y0 = max(0, min(bh - 1, Int(crop.minY)))
-        let w = max(1, min(bw - x0, Int(crop.width))), h = max(1, min(bh - y0, Int(crop.height)))
-        var pixels = [UInt8](repeating: 0, count: w * h * 4)
-        pixels.withUnsafeMutableBytes { dst in
-            for y in 0..<h { memcpy(dst.baseAddress! + y * w * 4, base + (y0 + y) * stride + x0 * 4, w * 4) }
-        }
-        return ScrollFrame(width: w, height: h, pixels: pixels)
-    }
-
-    private func report(_ step: ScrollStitcher.Step) {
-        guard let assembly else { return }
-        screens = max(1, Int((Double(assembly.height) / Double(assembly.frameHeight)).rounded(.up)))
-        switch step {
-        case .lost where phase != .scrolling: warning = "Lost track: scroll back up a little"
-        case .lost: break // Kanif goes back up by itself
-        default: warning = nil
-        }
-        updatePreview()
-        if assembly.isFull {
-            finish()
-        }
+        return WindowFeed.frame(buffer, crop: crop)
     }
 
     // MARK: Kanif scrolls
+
+    func continueScrolling() { startAutoScroll() }
 
     private func startAutoScroll() {
         guard isRunning else { return }
@@ -237,404 +230,210 @@ final class ScrollCapture: ObservableObject {
         }
         warning = nil
         phase = .scrolling
-        autoTask?.cancel()
-        autoTask = Task { await autoScroll() }
+        #if SCROLL_LAB
+        // The lab never uses the wheel: it would need your pointer.
+        if labDelivered != nil, startBar == nil {
+            end("lab: no bar")
+            return
+        }
+        #endif
+        if poster == nil {
+            poster = ScrollPoster(point: wheelPoint, bar: startBar?.bar)
+        }
+        steer = Steer()
+        steer.started = Date()
+        poster?.start()
     }
 
-    /// What one run of steps keeps track of (a run: from Kanif starting to scroll to a question, the end,
-    /// or a stop).
-    private struct Run {
-        /// Where the pointer was last put by Kanif, or left by you.
-        var home = NSEvent.mouseLocation
-        /// Steps in a row without new rows, and steps where a scroll bar was set but nothing moved, per part.
-        var idle: [Int: Int] = [:], ignored: [Int: Int] = [:]
-        /// 1, or less after getting lost (rule 6).
-        var stepScale: CGFloat = 1
-        var lostSteps = 0
-        var count = 0
-        /// What the window showed after the last step (rule 3 waits for it to change).
-        var lastPicture: ScrollFrame?
-        /// The content, scrolled with the wheel: how far it moved for what was sent, at the last steps that
-        /// added rows (rule 4: steady, it tells how far a step goes).
-        var ratios: [CGFloat] = []
-        /// What was sent at the last step, in points, for the content (with the wheel).
-        var sentToContent: CGFloat?
+    /// How Kanif drives the scrolling, from what the film shows (rules 3, 6 and 7):
+    /// - cruise: one steady speed, reached and left smoothly;
+    /// - a picture it can't place: it holds still; still lost 0.5 s later, it goes back up slowly until it
+    ///   finds its place again, then goes on at half speed for a moment;
+    /// - the end: nothing moved for 0.5 s while it scrolled.
+    private struct Steer {
+        enum Mode { case cruise, hold(Date), back(Date) }
+        var mode = Mode.cruise
+        var started = Date()
+        /// Until when it goes at half speed, after getting lost.
+        var slowUntil = Date.distantPast
     }
 
-    /// Steps until the end, a question or a stop. Each step: the parts to scroll; the mouse (rule 2); a
-    /// scroll (rule 1); the window once the step is over (rule 3); the picture joined (rule 4); each part
-    /// judged (rules 5 and 7); lost: back up (rule 6). The rules: Kanif-atelier/capture-defilante/conception.md.
-    private func autoScroll() async {
-        while busy { try? await Task.sleep(for: .milliseconds(10)) } // a picture of yours in flight
-        guard let assembly else { return }
-        var run = Run()
-        // Rule 2: the pointer off the window while Kanif photographs.
-        if NSMouseInRect(NSEvent.mouseLocation, appKitRect, false) { await park(&run.home) }
-        run.lastPicture = await grab()
-        while phase == .scrolling, !Task.isCancelled, isRunning, !assembly.isFull {
-            let targets = nextTargets(assembly)
-            if targets.isEmpty {
-                finish()
+    private func steerStep() {
+        guard isRunning, let engine else { return }
+        let state = engine.state
+        report(state)
+        if state.full {
+            end("full")
+            return
+        }
+        guard phase == .scrolling, let poster else { return }
+        let now = Date()
+        // As fast as asked, but never more than a fifth of what scrolls on screen per picture joined: two
+        // pictures joined in a row always share most of what they show.
+        let scrollingPoints = CGFloat(state.scrollingRows ?? Int(rect.height * scale)) / scale
+        let cruise = min(rect.height * Self.screensPerSecond, scrollingPoints * 0.2 / CGFloat(max(0.004, state.pace)))
+        let sinceStart = now.timeIntervalSince(steer.started)
+        let lastMoved = max(state.lastMoved ?? .distantPast, steer.started)
+        switch steer.mode {
+        case .cruise:
+            // You have the mouse (the wheel waits for it): nothing to judge meanwhile.
+            if poster.yours != nil {
+                waiting = "Waiting while you use the mouse"
+                steer.started = now
                 return
             }
-            if assembly.height >= askAt {
-                ask(.long)
+            waiting = nil
+            // The end: the bar at its end and the content still; or nothing moved for 0.5 s (0.9 s at the
+            // start: it may have been at its end already).
+            let still = now.timeIntervalSince(lastMoved)
+            if poster.atEnd && still > 0.25 || still > (state.lastMoved == nil || state.lastMoved! < steer.started ? 0.9 : 0.5) {
+                end("still \(still) atEnd \(poster.atEnd)")
                 return
             }
-            guard await mouseIsFree(for: targets, &run) else { return }
-            let amount = max(24, min(fullStep, scrollingPoints(assembly)) * run.stepScale)
-            let scrolled = await scroll(targets, by: amount, &run)
-            run.count += 1
-            let partsBefore = assembly.parts.count
-            guard let seen = await observe(after: run.lastPicture, expectMove: scrolled.expectMove, assembly) else {
-                phase = .paused
+            // Lost for longer than a third of what scrolls on screen takes to pass: hold still.
+            if state.lostRun > 0, let placed = state.lastPlaced, now.timeIntervalSince(placed) > Double(scrollingPoints * 0.35 / cruise) {
+                poster.speed = 0
+                steer.mode = .hold(now)
                 return
             }
-            guard phase == .scrolling, !Task.isCancelled else { return }
-            let steps = join(seen, assembly, partsBefore: partsBefore, settling: run.stepScale == 1,
-                             expected: seen.sawMove ? scrolled.expected : [:])
-            let mainStep = steps[assembly.mainIndex]
-            run.lastPicture = seen.frame
-            report(mainStep)
-            guard isRunning else { return }
-            if assembly.parts.count != partsBefore {
-                continue // they're tried at the next step
+            poster.speed = cruise * (now < steer.slowUntil ? 0.5 : 1)
+        case .hold(let since):
+            if state.lostRun == 0 {
+                steer.mode = .cruise
+                steer.slowUntil = now.addingTimeInterval(1.5)
+            } else if now.timeIntervalSince(since) > 0.5 {
+                poster.speed = -cruise / 3
+                steer.mode = .back(now)
             }
-            judge(targets, steps, mainStep: mainStep, scrolled: scrolled, bounced: seen.bounced, &run)
-            switch mainStep {
-            case .lost:
-                guard await recover(by: amount, assembly, &run) else {
-                    ask(.lost)
-                    return
-                }
-            case .added:
-                run.stepScale = 1
-                run.lostSteps = 0
-                if scrolled.usedWheel, let sent = run.sentToContent, sent > 0, seen.moved.isEmpty {
-                    run.ratios.append(CGFloat(assembly.main.lastShift) / (sent * scale))
-                }
-            default: break
+        case .back(let since):
+            if state.lostRun == 0 {
+                poster.speed = 0
+                steer.mode = .cruise
+                steer.slowUntil = now.addingTimeInterval(1.5)
+            } else if now.timeIntervalSince(since) > 2.5 {
+                warning = "Kanif lost its place: here is what it had"
+                end("lost")
             }
         }
     }
 
-    /// A step: half the part, at least 300 points (a short window otherwise takes forever), at most four
-    /// fifths of it, so that two pictures always overlap.
-    private var fullStep: CGFloat { min(rect.height * 0.8, max(rect.height / 2, 300)) }
-
-    /// 70 % of what really scrolls on screen (a pinned header and a box over the bottom may hide much of the
-    /// part: VS Code, Claude), so that two pictures always share enough. Unknown before the first move.
-    private func scrollingPoints(_ assembly: ScrollAssembly) -> CGFloat {
-        // Unknown before the first move: a third of the part (a banner and a bar may take much of a small one).
-        assembly.main.scrollingRows.map { CGFloat($0) / scale * 0.7 } ?? rect.height / 3
+    private func report(_ state: ScrollEngine.State) {
+        screens = max(1, Int((Double(state.height) / Double(max(1, state.frameHeight))).rounded(.up)))
     }
 
-    /// Rule 5: a panel not tried yet is scrolled alone (if the content moves instead, it isn't a part of
-    /// its own); otherwise the content and the panels that scroll along, until each is at its end.
-    private func nextTargets(_ assembly: ScrollAssembly) -> [ScrollAssembly.Part] {
-        if let untried = assembly.parts.first(where: { !$0.isMain && !panelsTried.contains($0.x) }) { return [untried] }
-        return assembly.parts.filter { !partsDone.contains($0.x) && ($0.isMain || panelsScrolling.contains($0.x)) }
+    // MARK: The end
+
+    /// Kanif stops scrolling, lets the window come to rest, and joins its last picture at rest (its
+    /// bottom rows, held back while scrolling, come from it).
+    private func end(_ why: String = "") {
+        #if SCROLL_LAB
+        labLog?("end: \(why) · \(engine.map { "\($0.state)" } ?? "-") · sent \(poster?.sentForward ?? 0) atEnd \(poster?.atEnd ?? false)")
+        #endif
+        guard isRunning else { return }
+        isRunning = false
+        Task { await deliver() }
     }
 
-    /// Rule 2: the mouse is yours. Kanif needs the pointer only to scroll with the wheel: if you've taken it,
-    /// it waits until you let it rest. False if the capture stopped meanwhile.
-    private func mouseIsFree(for targets: [ScrollAssembly.Part], _ run: inout Run) async -> Bool {
-        let wheeled = targets.filter { if case .wheel = driver(for: $0) { true } else { false } }
-        if hypot(NSEvent.mouseLocation.x - run.home.x, NSEvent.mouseLocation.y - run.home.y) > 6 {
-            if !wheeled.isEmpty {
-                await waitForMouseRest()
-                guard phase == .scrolling, !Task.isCancelled, isRunning else { return false }
-            }
-            run.home = NSEvent.mouseLocation
+    func finish() { end("finish") }
+
+    private func deliver() async {
+        steering?.invalidate()
+        steering = nil
+        poster?.stop()
+        try? await Task.sleep(for: .milliseconds(150))
+        await feed?.stop()
+        feed = nil
+        let last = await grab()
+        let engine = self.engine
+        self.engine = nil
+        let image = await engine?.finish(on: last, space: colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!)
+        closeUp()
+        #if SCROLL_LAB
+        if let labDelivered {
+            let report = Report(engine: engine?.state, way: poster?.way, sent: poster?.sentForward ?? 0,
+                                scrolled: Date().timeIntervalSince(labBegan))
+            await returnToStart(engine)
+            poster = nil
+            labDelivered(image, report)
+            return
         }
-        // The wheel acts on the window in front where it's sent: if another one covers that spot (you've
-        // brought it forward), Kanif waits rather than scroll it.
-        if wheeled.contains(where: { !isInFront(at: point(of: $0)) }) {
-            waiting = "Waiting: the window is covered"
-            defer { waiting = nil }
-            while wheeled.contains(where: { !isInFront(at: point(of: $0)) }) {
-                try? await Task.sleep(for: .milliseconds(200))
-                guard phase == .scrolling, !Task.isCancelled, isRunning else { return false }
-            }
-            run.home = NSEvent.mouseLocation
+        #endif
+        if let image, let m = model {
+            ScreenshotUI.playShutter()
+            ScreenshotUI.show(image, scale: scale, folder: m.captureFolderURL)
         }
-        return true
+        await returnToStart(engine)
+        poster = nil
     }
 
-    /// Whether the captured window is the one in front at `point` (global top-left points): the first
-    /// ordinary window there, Kanif's own aside.
-    private func isInFront(at point: CGPoint) -> Bool {
-        let top = NSScreen.screens.first?.frame.maxY ?? 0
-        let appKit = NSPoint(x: point.x, y: top - point.y)
-        return ZoneSelector.windowsOnScreen().first { $0.frame.contains(appKit) }?.windowID == windowID
-    }
-
-    private struct Scrolled {
-        var usedWheel = false
-        /// Parts scrolled directly whose scroll bar was already at its end.
-        var atEnd = Set<Int>()
-        /// Something was asked to move: rule 3 waits for the window to show it.
-        var expectMove = false
-        /// How far each part scrolled directly was moved, in pixels, by its left edge (rule 4 places it there
-        /// unless the pictures show otherwise).
-        var expected: [Int: Int] = [:]
-    }
-
-    /// Rule 1: each part directly when its app allows it, with the wheel otherwise; the pointer off the
-    /// window again after the wheel (rule 2).
-    private func scroll(_ targets: [ScrollAssembly.Part], by amount: CGFloat, _ run: inout Run) async -> Scrolled {
-        var result = Scrolled()
-        for part in targets {
-            if case .bar(let bar) = driver(for: part) {
-                switch await moveBar(part, bar, by: amount) {
-                case .moved(let points):
-                    result.expectMove = true
-                    result.expected[part.x] = Int((points * scale).rounded())
-                    continue
-                case .atEnd:
-                    result.atEnd.insert(part.x)
-                    continue
-                case .unreadable: break // this time, the wheel
-                }
-            }
-            result.usedWheel = true
-            result.expectMove = true
-            if part.isMain {
-                run.sentToContent = amount
-                // Rule 4: an app that has scrolled steadily (the last three steps within 2 %) will go as far.
-                let recent = run.ratios.suffix(3)
-                if recent.count == 3, let low = recent.min(), let high = recent.max(), high - low <= 0.02 * high {
-                    result.expected[part.x] = Int((amount * scale * recent.reduce(0, +) / 3).rounded())
-                }
-            }
-            guard await wheel(amount, at: point(of: part), home: &run.home) else { break }
-        }
-        if result.usedWheel { await park(&run.home) }
-        return result
-    }
-
-    /// Rule 4: the picture joined; after a bounce at the end (rule 7), the end taken from the picture at
-    /// rest; a part that got new rows while gliding moved during this step, whatever the last picture says.
-    private func join(_ seen: Seen, _ assembly: ScrollAssembly, partsBefore: Int, settling: Bool,
-                      expected: [Int: Int]) -> [ScrollStitcher.Step] {
-        let steps = assembly.add(seen.frame, previous: seen.previous, expected: expected)
-        guard assembly.parts.count == partsBefore else { return steps }
-        let bounced = seen.bounced.union(zip(assembly.parts, steps).compactMap { if case .back = $1 { $0.x } else { nil } })
-        if !bounced.isEmpty, settling { assembly.settle(on: seen.frame) }
-        return zip(assembly.parts, steps).map { part, step in
-            switch step {
-            case .still, .small, .back: seen.moved.contains(part.x) ? .added(0) : step
-            default: step
-            }
+    func cancel() {
+        guard isRunning else { return }
+        isRunning = false
+        Task {
+            steering?.invalidate()
+            steering = nil
+            poster?.stop()
+            await feed?.stop()
+            feed = nil
+            let engine = self.engine
+            self.engine = nil
+            closeUp()
+            await returnToStart(engine)
+            poster = nil
         }
     }
 
-    /// Rules 5 and 7, for each part scrolled this step: a panel tried alone scrolls along if it moved and
-    /// the content didn't, and goes back into the content if the content moved; a part is at its end when its scroll bar is (twice: a page may load more once
-    /// at the bottom), when it bounced back, or after three steps without new rows (the wheel). A scroll
-    /// bar set twice with nothing moving: that part goes to the wheel (rule 1).
-    private func judge(_ targets: [ScrollAssembly.Part], _ steps: [ScrollStitcher.Step], mainStep: ScrollStitcher.Step,
-                       scrolled: Scrolled, bounced: Set<Int>, _ run: inout Run) {
-        guard let assembly else { return }
-        let contentMoved: Bool = { if case .added = mainStep { true } else if case .lost = mainStep { true } else { false } }()
-        for (part, step) in zip(assembly.parts, steps) where targets.contains(where: { $0.x == part.x }) {
-            if !part.isMain, !panelsTried.contains(part.x) {
-                panelsTried.insert(part.x)
-                switch step {
-                case .added, .small: if !contentMoved { panelsScrolling.insert(part.x) }
-                default: break
-                }
-                // The page moved instead: not a part of its own, but the page's own side (a margin).
-                if contentMoved, assembly.rejoin(part.x) { return }
-                if !assembly.parts.contains(where: { !$0.isMain && !panelsTried.contains($0.x) }) { assembly.forgetHistory() }
-                continue
-            }
-            if case .lost = step { continue }
-            if bounced.contains(part.x), run.stepScale == 1 { // even if it overshot by a few new rows
-                partsDone.insert(part.x)
-                continue
-            }
-            if case .added = step {
-                run.idle[part.x] = 0
-                run.ignored[part.x] = 0
-                continue
-            }
-            let direct: Bool = { if case .bar = drivers[key(part)] ?? .wheel { true } else { false } }()
-            if direct, !scrolled.atEnd.contains(part.x) {
-                run.ignored[part.x, default: 0] += 1
-                if run.ignored[part.x]! >= 2 {
-                    drivers[key(part)] = .wheel
-                }
-                continue
-            }
-            run.idle[part.x, default: 0] += 1
-            if run.idle[part.x]! >= (direct ? 2 : 3) {
-                partsDone.insert(part.x)
-            }
+    #if SCROLL_LAB
+    struct Report {
+        let engine: ScrollEngine.State?
+        let way: ScrollPoster.Way?
+        let sent: CGFloat
+        let scrolled: Double
+    }
+    #endif
+
+    /// Rule 9: back where the part was when the capture started. Directly, to the exact place, when its scroll
+    /// bar can be set; otherwise up by the distance the film measured (scaled by how far the app scrolls
+    /// for what it's sent), then by what's left, compared with the first picture.
+    private func returnToStart(_ engine: ScrollEngine?) async {
+        guard let poster else { return }
+        defer {
+            // The pointer, back where you had it, if the wheel moved it.
+            if let yourPointer, poster.way == .wheel { CGWarpMouseCursorPosition(yourPointer) }
+        }
+        guard let engine, AXIsProcessTrusted(), let start = startFrame else { return }
+        let travelled = engine.travelled
+        guard travelled > 0 else { return }
+        if poster.way == .bar, let startBar {
+            startBar.bar.scroll(to: startBar.y)
+            return
+        }
+        let s = Int(scale.rounded())
+        let sent = poster.sentForward
+        let ratio = sent > 0 ? min(2, max(0.3, CGFloat(travelled) / scale / sent)) : 1
+        await poster.glide(by: -CGFloat(travelled) / scale / ratio, speed: rect.height * 6)
+        let startPrints = ScrollStitcher.Prints(start, scale: s)
+        for _ in 0..<3 {
+            try? await Task.sleep(for: .milliseconds(120))
+            guard let now = await grab() else { break }
+            guard let found = ScrollStitcher.locate(ScrollStitcher.Prints(now, scale: s), against: startPrints, sureOnly: true) else { break }
+            if abs(found.shift) <= 2 * s { break }
+            await poster.glide(by: CGFloat(found.shift) / scale / ratio, speed: rect.height * 3)
         }
     }
 
-    /// Rule 6: back up by the step, and steps half as long from there (halved again at each loss, down to an
-    /// eighth). False after three lost steps in a row.
-    private func recover(by amount: CGFloat, _ assembly: ScrollAssembly, _ run: inout Run) async -> Bool {
-        run.lostSteps += 1
-        guard run.lostSteps < 3 else { return false }
-        var direct = false
-        if let main = assembly.parts.first(where: { $0.isMain }), case .bar(let bar) = driver(for: main) {
-            direct = await moveBar(main, bar, by: -amount) != .unreadable
-        }
-        if !direct {
-            _ = await wheel(-amount, at: scrollPoint, home: &run.home)
-            await park(&run.home)
-        }
-        run.stepScale = max(0.125, run.stepScale / 2)
-        run.lastPicture = nil
-        return true
-    }
-
-    /// While you use the mouse (Kanif needs it to scroll with the wheel), until it has rested 1.5 s. The
-    /// capsule says so; Done and Esc stop the capture meanwhile.
-    private func waitForMouseRest() async {
-        waiting = "Waiting while you use the mouse"
-        defer { waiting = nil }
-        var last = NSEvent.mouseLocation, resting = Date()
-        while phase == .scrolling, !Task.isCancelled, isRunning {
-            try? await Task.sleep(for: .milliseconds(100))
-            let now = NSEvent.mouseLocation
-            if hypot(now.x - last.x, now.y - last.y) > 3 {
-                last = now
-                resting = Date()
-            } else if Date().timeIntervalSince(resting) >= 1.5 {
-                return
-            }
-        }
-    }
-
-    private struct Seen {
-        /// The last picture, and the one before it when both show the same place (what changed between
-        /// them moves by itself).
-        var frame: ScrollFrame
-        var previous: ScrollFrame?
-        /// Parts that got new rows, and parts that came back down, while the content moved on by itself.
-        var moved = Set<Int>(), bounced = Set<Int>()
-        var pictures = 0
-        /// A picture showed the content moving from before the step (not just the deadline passing).
-        var sawMove = false
-    }
-
-    /// The window once a step is over. One rule for every app and every way of scrolling: the step is over
-    /// when the content is at rest (at the same place in two pictures in a row; what plays may go on), has
-    /// moved from where it was before the step, and can be joined to what Kanif has:
-    /// - an app redraws a moment after it's scrolled (even after its scroll bar says it's there): until a
-    ///   picture shows the move, unless nothing comes for 0.6 s (the end, or a scroll the app ignored);
-    /// - an app may move on by itself (easing its scrolling, carrying it on like a flick): each picture is
-    ///   added on the way, so that however far it goes, it's followed;
-    /// - at rest but not joinable yet (pictures still fading in, loading): up to 1.2 s from the step;
-    /// - 2 s at most in all.
-    /// Pictures come every 40 ms or so (a picture takes longer than that to take).
-    private func observe(after before: ScrollFrame?, expectMove: Bool, _ assembly: ScrollAssembly) async -> Seen? {
-        let scale = Int(self.scale.rounded())
-        let started = Date()
-        guard let first = await grab() else { return nil }
-        var seen = Seen(frame: first)
-        var prints = ScrollStitcher.Prints(first, scale: scale)
-        let beforePrints = before.map { ScrollStitcher.Prints($0, scale: scale) }
-        var reached = !expectMove || before == nil
-        let partsBefore = assembly.parts.count
-        while Date().timeIntervalSince(started) < 2, phase == .scrolling, !Task.isCancelled {
-            if !reached, let before, let beforePrints {
-                reached = seen.frame != before && ScrollStitcher.locate(prints, against: beforePrints, known: assembly.main.known)?.shift != 0
-            }
-            try? await Task.sleep(for: .milliseconds(40))
-            guard let next = await grab() else { break }
-            seen.pictures += 1
-            let nextPrints = ScrollStitcher.Prints(next, scale: scale)
-            let elapsed = Date().timeIntervalSince(started)
-            // At rest: the same picture, or one Kanif places right where the last one was, or one whose rows that
-            // don't move by themselves are mostly the same. Moving on: one it places for sure elsewhere.
-            // Neither (an animation over much of it): wait, adding nothing.
-            let known = assembly.main.known
-            let between = ScrollStitcher.locate(nextPrints, against: prints, sureOnly: true, known: known)
-            let atRest = next == seen.frame || between?.shift == 0
-                || ScrollStitcher.moved(from: prints, to: nextPrints, previous: nil, known: known) == false
-            if atRest {
-                if !reached && elapsed >= 0.6 { reached = true }
-                if reached, assembly.canPlace(next, previous: seen.frame) || elapsed >= 1.2 {
-                    // Whether the content really moved (rule 4 may then place it where it was sent): judged
-                    // on what doesn't move by itself, the fixed parts aside.
-                    seen.sawMove = beforePrints.map {
-                        ScrollStitcher.moved(from: $0, to: nextPrints, previous: prints, known: assembly.main.known) == true
-                    } ?? true
-                    seen.previous = seen.frame
-                    seen.frame = next
-                    return seen
-                }
-            } else if between != nil, reached || before == nil, assembly.parts.count == partsBefore {
-                // Moving on by itself: the picture before is added on the way.
-                let glide = assembly.add(seen.frame)
-                if assembly.parts.count == partsBefore {
-                    for (part, step) in zip(assembly.parts, glide) {
-                        switch step {
-                        case .added: seen.moved.insert(part.x)
-                        case .back: seen.bounced.insert(part.x)
-                        default: break
-                        }
-                    }
-                }
-            }
-            seen.frame = next
-            prints = nextPrints
-        }
-        return seen
-    }
-
-    /// Where the wheel acts for a part: where the window was clicked for the content, the middle of a panel.
-    private func point(of part: ScrollAssembly.Part) -> CGPoint {
-        part.isMain ? scrollPoint : CGPoint(x: rect.minX + (CGFloat(part.x) + CGFloat(part.width) / 2) / scale, y: rect.midY)
-    }
-
-    private func key(_ part: ScrollAssembly.Part) -> String { part.isMain ? "main" : "\(part.x)" }
-
-    /// How a part is scrolled, found the first time: its scroll area's bar, if its app lets Kanif set it.
-    private func driver(for part: ScrollAssembly.Part?) -> ScrollDriver {
-        guard let part else { return .wheel }
-        if let known = drivers[key(part)] { return known }
-        let found = ScrollDriver.find(at: point(of: part), pid: pid)
-        drivers[key(part)] = found
-        if case .bar(let bar) = found, let position = bar.position {
-            startPositions[key(part)] = position.y
-            setPositions[key(part)] = position.y
-        }
-        return found
-    }
-
-    private enum BarMove: Equatable { case moved(CGFloat), atEnd, unreadable }
-
-    /// Rule 1, directly: the part's scroll bar set `amount` points further (positive: down), from where Kanif
-    /// last put it (an app may report its new position a moment later); its range is read each time (a page
-    /// may grow at the bottom).
-    private func moveBar(_ part: ScrollAssembly.Part, _ bar: ScrollBar, by amount: CGFloat) async -> BarMove {
-        var position = bar.position
-        if position == nil {
-            try? await Task.sleep(for: .milliseconds(60))
-            position = bar.position
-        }
-        guard let position else {
-            return .unreadable
-        }
-        let from = setPositions[key(part)] ?? position.y
-        let target = max(0, min(position.range, from + amount))
-        if abs(target - from) < 0.5 { return .atEnd }
-        setPositions[key(part)] = target
-        bar.scroll(to: target)
-        return .moved(target - from)
+    private func closeUp() {
+        steering?.invalidate()
+        steering = nil
+        keyMonitors.forEach(NSEvent.removeMonitor)
+        keyMonitors = []
+        hideWindows()
     }
 
     /// Puts the pointer off the window, where the pictures don't see it: beside the window on its screen;
     /// when the window fills the screen, at the middle of the screen's left edge. Never at the top: in full
-    /// screen, macOS brings the menu bar down there, and the app its toolbar, pushing the page down. What
-    /// may come out on the left (the Dock, Stage Manager) goes over the window without changing it.
-    private func park(_ home: inout NSPoint) async {
+    /// screen, macOS brings the menu bar down there, and the app its toolbar, pushing the page down.
+    private func park() {
         let top = NSScreen.screens.first?.frame.maxY ?? 0
         let w = NSRect(x: windowFrame.minX, y: top - windowFrame.maxY, width: windowFrame.width, height: windowFrame.height)
         let screen = NSScreen.screens.first { $0.frame.intersects(w) } ?? NSScreen.screens[0]
@@ -643,235 +442,16 @@ final class ScrollCapture: ObservableObject {
         let spot = beside.first { visible.contains($0) } ?? NSPoint(x: screen.frame.minX + 1, y: screen.frame.midY)
         let point = CGPoint(x: spot.x, y: top - spot.y)
         CGWarpMouseCursorPosition(point)
-        // Moving the pointer doesn't tell the app: it would go on lighting up what was under it (a link, a
-        // glow following the pointer over cards) in every picture.
+        // Moving the pointer doesn't tell the app: it would go on lighting up what was under it.
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
             .post(tap: .cghidEventTap)
-        try? await Task.sleep(for: .milliseconds(30))
-        home = NSEvent.mouseLocation
-    }
-
-    /// Puts the pointer at `point` and sends `amount` points of wheel there (positive: down), in ticks of 80
-    /// points, as one gesture (began, changed…, ended, like a trackpad): an app that keeps sending a
-    /// gesture's wheel to the view it started on (Chromium, Electron) then doesn't send the next part's to
-    /// this one. The gesture ends after a pause, like fingers held still before lifting, so that an app
-    /// doesn't carry the scroll on like a flick (the Finder). False if the mouse was moved meanwhile (or
-    /// the task cancelled).
-    private func wheel(_ amount: CGFloat, at point: CGPoint, home: inout NSPoint, watchMouse: Bool = true) async -> Bool {
-        guard isInFront(at: point) else {
-            return false
-        }
-        CGWarpMouseCursorPosition(point)
-        // Moving the pointer doesn't tell the app; a page inside an app (VS Code, a web view) only takes
-        // the wheel once it knows the pointer is over it.
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
-        try? await Task.sleep(for: .milliseconds(30))
-        home = NSEvent.mouseLocation
-        func post(_ delta: CGFloat, phase: CGScrollPhase) {
-            guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                      wheel1: Int32(delta.rounded()), wheel2: 0, wheel3: 0) else { return }
-            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
-            event.location = point
-            event.post(tap: .cgSessionEventTap)
-        }
-        var sent: CGFloat = 0
-        while sent < abs(amount) {
-            guard !watchMouse || !Task.isCancelled && hypot(NSEvent.mouseLocation.x - home.x, NSEvent.mouseLocation.y - home.y) <= 6 else {
-                if sent > 0 { post(0, phase: .ended) }
-                return false
-            }
-            // Ticks of 80 points, then halving towards the end, like fingers slowing down before they lift:
-            // an app that carries a gesture on (the Finder) then has little speed to carry.
-            let left = abs(amount) - sent
-            let tick = left > 160 ? 80 : max(1, (left / 2).rounded(.up))
-            post(amount > 0 ? -tick : tick, phase: sent == 0 ? .began : .changed)
-            sent += tick
-            try? await Task.sleep(for: .milliseconds(8))
-        }
-        try? await Task.sleep(for: .milliseconds(60))
-        post(0, phase: .ended)
-        return true
-    }
-
-    // MARK: Buttons
-
-    private enum Question { case short, long, lost }
-    /// Below this height (points), an area may show too little that moves beside its fixed bars and
-    /// banners for Kanif to follow: it warns before scrolling (rule 8).
-    static let shortHeight: CGFloat = 480
-    /// The question on screen, if any.
-    private var question: ScrollQuestion?
-
-    /// Kanif stops to ask in a macOS alert: before scrolling an area too short to follow reliably,
-    /// every few screens whether to go on (very long pages, and pages that load more forever, like
-    /// YouTube), and when it can't follow the page. The alert doesn't
-    /// hold Kanif up while it waits (no modal loop): its buttons answer through `answer`. The capsule and
-    /// the preview float above alerts, so they step aside while it shows.
-    private func ask(_ question: Question) {
-        phase = .asking
-        capsule?.orderOut(nil)
-        previewPanel?.orderOut(nil)
-        let title: String, text: String, buttons: [String]
-        switch question {
-        case .short:
-            title = "This area is short"
-            text = "It's \(Int(rect.height)) points tall. Fixed bars and banners may leave Kanif too little moving content to follow. For a reliable capture, make the window taller first."
-            buttons = ["Cancel", "Capture Anyway"]
-        case .long:
-            title = "This page keeps going"
-            text = "Kanif has captured \(screens) screens. This page is very long, or loads more as you scroll."
-            buttons = ["Stop Here", "\(Self.screensPerAsk) More Screens", "To the End"]
-        case .lost:
-            title = "Kanif lost its place"
-            text = "This page changes too much as it scrolls (videos, animations), so Kanif can't tell how far it went. Keep the \(screens == 1 ? "screen" : "\(screens) screens") captured so far, or try again."
-            buttons = ["Stop Here", "Try Again"]
-        }
-        let panel = ScrollQuestion()
-        self.question = panel
-        panel.show(title: title, text: text, buttons: buttons, over: appKitRect) { [weak self] index in
-            self?.answer(question, index)
-        }
-    }
-
-    private func answer(_ question: Question, _ index: Int) {
-        self.question = nil
-        guard isRunning, phase == .asking else { return }
-        targetApp?.activate()
-        capsule?.orderFrontRegardless()
-        previewPanel?.orderFrontRegardless()
-        switch (question, index) {
-        case (.short, 0): cancel()
-        case (.short, _): startAutoScroll()
-        case (_, 0): finish()
-        case (.long, 1): moreScreens()
-        case (.long, _): toTheEnd()
-        case (.lost, _): continueScrolling()
-        }
-    }
-
-    func continueScrolling() { startAutoScroll() }
-
-    func moreScreens() {
-        guard let assembly else { return }
-        askAt = assembly.height + assembly.frameHeight * Self.screensPerAsk
-        startAutoScroll()
-    }
-
-    /// No more questions: Kanif goes on until the end (or the tallest picture it keeps, 30,000 pixels).
-    func toTheEnd() {
-        askAt = .max
-        startAutoScroll()
-    }
-
-    func finish() {
-        guard isRunning else { return }
-        stop()
-        guard let assembly, let m = model,
-              let space = colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
-              let image = assembly.image(colorSpace: space) else {
-            return
-        }
-        self.assembly = nil
-        Task { await returnToStart(assembly) }
-        ScreenshotUI.playShutter()
-        ScreenshotUI.show(image, scale: scale, folder: m.captureFolderURL)
-    }
-
-    func cancel() {
-        stop()
-        let assembly = self.assembly
-        self.assembly = nil
-        Task { await returnToStart(assembly) }
-    }
-
-    /// Done or cancelled: each part goes back to where it was when the capture started, and the pointer to
-    /// where the window was clicked. Some apps scroll less than they're sent (the Finder, about four
-    /// fifths), so it goes by its pictures: up by the distance measured, then, until the picture matches
-    /// the first one, by what's left, scaled by how much the app really scrolled. Needs Accessibility.
-    private func returnToStart(_ assembly: ScrollAssembly?) async {
-        guard let assembly, let start = startFrame, AXIsProcessTrusted() else { return }
-        try? await Task.sleep(for: .milliseconds(100)) // a step of auto-scroll may still be ending
-        var home = NSEvent.mouseLocation
-        for part in assembly.parts where part.stitcher.travelled != 0 {
-            if case .bar(let bar) = drivers[key(part)] ?? .wheel, let start = startPositions[key(part)] {
-                bar.scroll(to: start)
-                continue
-            }
-            let crop = { (frame: ScrollFrame) in
-                part.width == frame.width ? frame : ScrollAssembly.crop(frame, part.x, part.width)
-            }
-            let startPrints = ScrollStitcher.Prints(crop(start), scale: Int(scale.rounded()))
-            // Up in gestures of a screen and a half at most (an app may not follow one very long gesture),
-            // until the first picture is in sight; then by what's left, scaled by how much the app really
-            // scrolls for what it's sent.
-            guard isInFront(at: point(of: part)) else {
-                continue
-            }
-            var left = CGFloat(part.stitcher.travelled) / scale // points still to go up, as far as Kanif knows
-            var ratio: CGFloat = 1
-            let chunk = rect.height * 1.5
-            // Back where it started only when the picture says so for sure (the fixed and pinned parts, the
-            // same everywhere, don't count), or when going up moves nothing any more (the top).
-            var last = await grab().map { ScrollStitcher.Prints(crop($0), scale: Int(scale.rounded())) }
-            for _ in 0..<60 where abs(left) > 1 {
-                let send = max(-chunk, min(chunk, left / ratio))
-                _ = await wheel(-send, at: point(of: part), home: &home, watchMouse: false)
-                guard let now = await settledPicture() else { break }
-                let prints = ScrollStitcher.Prints(crop(now), scale: Int(scale.rounded()))
-                if send > 0, let last, ScrollStitcher.locate(prints, against: last, known: part.stitcher.known)?.shift == 0,
-                   ScrollStitcher.locate(prints, against: last, sureOnly: true, known: part.stitcher.known) != nil {
-                    left = 0
-                    break
-                }
-                last = prints
-                guard let found = ScrollStitcher.locate(prints, against: startPrints, sureOnly: true, known: part.stitcher.known) else {
-                    left = max(left - send * ratio, CGFloat(part.stitcher.frameHeight) / scale / 2) // not in sight yet
-                    continue
-                }
-                let stillToGo = CGFloat(found.shift) / scale
-                if abs(send) > 1, abs(left) <= chunk { ratio = min(2, max(0.3, (left - stillToGo) / send)) }
-                left = stillToGo
-                if abs(found.shift) <= 2 { left = 0 }
-            }
-        }
-        if NSMouseInRect(NSEvent.mouseLocation, appKitRect, false) == false { CGWarpMouseCursorPosition(scrollPoint) }
-    }
-
-    /// A picture once the content no longer moves (at most about 1 s).
-    private func settledPicture() async -> ScrollFrame? {
-        guard var frame = await grab() else { return nil }
-        var prints = ScrollStitcher.Prints(frame, scale: Int(scale.rounded()))
-        for _ in 0..<10 {
-            try? await Task.sleep(for: .milliseconds(40))
-            guard let next = await grab() else { break }
-            let nextPrints = ScrollStitcher.Prints(next, scale: Int(scale.rounded()))
-            let still = next == frame || ScrollStitcher.locate(nextPrints, against: prints)?.shift == 0
-            frame = next
-            prints = nextPrints
-            if still { break }
-        }
-        return frame
-    }
-
-    private func stop() {
-        isRunning = false
-        question?.close()
-        question = nil
-        timer?.invalidate()
-        timer = nil
-        autoTask?.cancel()
-        autoTask = nil
-        keyMonitors.forEach(NSEvent.removeMonitor)
-        keyMonitors = []
-        hideWindows()
     }
 
     /// Return: Done, Esc: cancel. Keys typed in other apps only reach Kanif with the Accessibility
     /// permission; the capsule's buttons always work.
     private func watchKeys() {
         let handle: (NSEvent) -> Bool = { [weak self] event in
-            guard let self, self.isRunning, self.phase != .asking else { return false } // the alert has the keys
+            guard let self, self.isRunning else { return false }
             switch event.keyCode {
             case 53: self.cancel(); return true
             case 36, 76: self.finish(); return true
@@ -884,46 +464,6 @@ final class ScrollCapture: ObservableObject {
         if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { event in
             MainActor.assumeIsolated { handle(event) } ? nil : event
         }) { keyMonitors.append(local) }
-    }
-
-    // MARK: Preview
-
-    /// The rows of the content kept since last time, scaled to the preview's width and added below.
-    private func updatePreview() {
-        guard let stitcher = assembly?.main else { return }
-        if previewSource != ObjectIdentifier(stitcher) { // panels were found: the content alone from now on
-            previewSource = ObjectIdentifier(stitcher)
-            preview = []
-            previewedRows = 0
-            previewPixels = 0
-        }
-        let kept = stitcher.keptRows
-        let pw = Int(Self.previewWidth * 2)
-        let target = Int((Double(kept) * Double(pw) / Double(stitcher.width)).rounded())
-        let height = target - previewPixels
-        guard height > 0, kept > previewedRows else { return }
-        if let image = Self.scaled(stitcher.keptPixels(from: previewedRows), width: stitcher.width, rows: kept - previewedRows,
-                                   toWidth: pw, height: height, space: colorSpace) {
-            preview.append(PreviewSlice(id: preview.count, image: image))
-        }
-        previewedRows = kept
-        previewPixels = target
-    }
-
-    private static func scaled(_ pixels: ArraySlice<UInt8>, width: Int, rows: Int, toWidth pw: Int, height: Int?,
-                               space: CGColorSpace?) -> CGImage? {
-        let space = space ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-        guard rows > 0, let provider = CGDataProvider(data: Data(pixels) as CFData),
-              let source = CGImage(width: width, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                                   space: space, bitmapInfo: info, provider: provider, decode: nil,
-                                   shouldInterpolate: true, intent: .defaultIntent) else { return nil }
-        let ph = height ?? max(1, Int((Double(rows) * Double(pw) / Double(width)).rounded()))
-        guard let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                  bitmapInfo: info.rawValue) else { return nil }
-        ctx.interpolationQuality = .medium
-        ctx.draw(source, in: CGRect(x: 0, y: 0, width: pw, height: ph))
-        return ctx.makeImage()
     }
 
     // MARK: Windows
@@ -955,7 +495,7 @@ final class ScrollCapture: ObservableObject {
         if origin.y < visible.minY { origin.y = area.maxY + 10 }
         if origin.y + size.height > visible.maxY { origin.y = area.minY + 16 } // inside, at the bottom
         if NSRect(origin: origin, size: size).insetBy(dx: -20, dy: -20).contains(appKitScrollPoint) {
-            origin.y = area.maxY - size.height - 16 // not under the point the wheel acts on
+            origin.y = area.maxY - size.height - 16 // not under the point the scrolling is aimed at
         }
         capsule.setFrameOrigin(origin)
         capsule.orderFrontRegardless()
@@ -990,6 +530,404 @@ final class ScrollCapture: ObservableObject {
         s.screens = screens
         s.warning = warning
         return s
+    }
+}
+
+/// The film of the window: ScreenCaptureKit's stream of it, a picture each time it's drawn anew (up to 60 a
+/// second). Each picture goes to `onSample`, on the stream's own queue.
+final class WindowFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    let crop: CGRect
+    var onSample: ((CMSampleBuffer) -> Void)?
+    private var stream: SCStream?
+    private let queue = DispatchQueue(label: "tools.kanif.scroll.film", qos: .userInteractive)
+
+    init(crop: CGRect) { self.crop = crop }
+
+    func start(filter: SCContentFilter, configuration: SCStreamConfiguration) async throws {
+        let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        try await stream.startCapture()
+        self.stream = stream
+    }
+
+    func stop() async {
+        try? await stream?.stopCapture()
+        stream = nil
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, sample.isValid,
+              let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
+              let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
+              sample.imageBuffer != nil else { return }
+        onSample?(sample)
+    }
+
+    /// The part of a picture, as ScrollAssembly reads it.
+    static func frame(_ buffer: CVPixelBuffer, crop: CGRect) -> ScrollFrame? {
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let bw = CVPixelBufferGetWidth(buffer), bh = CVPixelBufferGetHeight(buffer)
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        let x0 = max(0, min(bw - 1, Int(crop.minX))), y0 = max(0, min(bh - 1, Int(crop.minY)))
+        let w = max(1, min(bw - x0, Int(crop.width))), h = max(1, min(bh - y0, Int(crop.height)))
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        pixels.withUnsafeMutableBytes { dst in
+            for y in 0..<h { memcpy(dst.baseAddress! + y * w * 4, base + (y0 + y) * stride + x0 * 4, w * 4) }
+        }
+        return ScrollFrame(width: w, height: h, pixels: pixels)
+    }
+}
+
+/// Joins the film as it comes, on its own queue: always the newest picture (those that came while it was
+/// busy are skipped: each one overlaps the last one kept by far). Rule 4, with one change for a film: the
+/// rows that come into view are kept once they've reached the middle of what scrolls, not as they appear at
+/// the bottom, so that what fades in or loads as it comes into view has had time to show.
+final class ScrollEngine: @unchecked Sendable {
+    struct State {
+        var height = 0, frameHeight = 1
+        var full = false
+        /// The last picture where the content had moved, and the last one placed (new rows or not).
+        var lastMoved: Date?, lastPlaced: Date?
+        /// Pictures in a row that couldn't be placed.
+        var lostRun = 0
+        var scrollingRows: Int?
+        var pictures = 0, joined = 0, lost = 0
+        /// How long joining a picture takes, on average (seconds): the scrolling never goes faster than
+        /// what can be followed.
+        var pace: Double = 0.02
+    }
+
+    /// Share of what scrolls on screen that rows travel up before they're kept.
+    static let held = 0.5
+
+    private let assembly: ScrollAssembly
+    private let queue = DispatchQueue(label: "tools.kanif.scroll.join", qos: .userInitiated)
+    private let lock = NSLock()
+    private var pending: CMSampleBuffer?
+    private var draining = false
+    private var done = false
+    private var _state = State()
+    private let space: CGColorSpace?
+    private let previewWidth: Int
+    private var previewedRows = 0, previewPixels = 0
+    /// The newest rows of the content, shrunk for the preview, on the main thread.
+    var onPreview: (@MainActor (CGImage) -> Void)?
+    let crop: CGRect
+
+    init(first: ScrollFrame, scale: Int, space: CGColorSpace?, previewWidth: Int, crop: CGRect) {
+        assembly = ScrollAssembly(first: first, scale: scale)
+        self.space = space
+        self.previewWidth = previewWidth
+        self.crop = crop
+        _state.height = first.height
+        _state.frameHeight = first.height
+    }
+
+    var state: State { lock.withLock { _state } }
+    var travelled: Int { queue.sync { assembly.main.travelled } }
+
+    /// A picture of the film: kept as the newest, joined as soon as the queue is free.
+    func offer(_ sample: CMSampleBuffer) {
+        lock.lock()
+        guard !done else { lock.unlock(); return }
+        pending = sample
+        _state.pictures += 1
+        let start = !draining
+        draining = true
+        lock.unlock()
+        if start { queue.async { self.drain() } }
+    }
+
+    private func drain() {
+        while true {
+            lock.lock()
+            guard let sample = pending, !done else {
+                draining = false
+                lock.unlock()
+                return
+            }
+            pending = nil
+            lock.unlock()
+            guard let buffer = sample.imageBuffer, let frame = WindowFeed.frame(buffer, crop: crop) else { continue }
+            join(frame)
+        }
+    }
+
+    private func join(_ frame: ScrollFrame) {
+        guard frame.width == assembly.width, frame.height == assembly.frameHeight else { return }
+        let began = Date()
+        let steps = assembly.add(frame, held: Self.held)
+        let took = Date().timeIntervalSince(began)
+        let step = steps[assembly.mainIndex]
+        let now = Date()
+        lock.withLock {
+            switch step {
+            case .added, .small, .back:
+                _state.lastMoved = now
+                _state.lastPlaced = now
+                _state.lostRun = 0
+                _state.joined += 1
+            case .still:
+                _state.lastPlaced = now
+                _state.lostRun = 0
+            case .lost:
+                _state.lastMoved = now
+                _state.lostRun += 1
+                _state.lost += 1
+            }
+            _state.pace = _state.pace * 0.8 + took * 0.2
+            _state.height = assembly.height
+            _state.full = assembly.isFull
+            _state.scrollingRows = assembly.main.scrollingRows
+        }
+        if case .added = step { updatePreview() }
+    }
+
+    /// The last picture, at rest: joined, then the tall picture.
+    func finish(on last: ScrollFrame?, space: CGColorSpace) async -> CGImage? {
+        lock.withLock { done = true; pending = nil }
+        return await withCheckedContinuation { continuation in
+            queue.async {
+                if let last, last.width == self.assembly.width, last.height == self.assembly.frameHeight {
+                    self.assembly.rest(on: last)
+                }
+                continuation.resume(returning: self.assembly.image(colorSpace: space))
+            }
+        }
+    }
+
+    private func updatePreview() {
+        let stitcher = assembly.main
+        let kept = stitcher.keptRows
+        let target = Int((Double(kept) * Double(previewWidth) / Double(stitcher.width)).rounded())
+        let height = target - previewPixels
+        // A slice every 40 preview pixels or so: not one image per picture of the film.
+        guard height >= 40 || (height > 0 && previewPixels == 0), kept > previewedRows else { return }
+        guard let image = Self.scaled(stitcher.keptPixels(from: previewedRows), width: stitcher.width, rows: kept - previewedRows,
+                                      toWidth: previewWidth, height: height, space: space) else { return }
+        previewedRows = kept
+        previewPixels = target
+        let onPreview = self.onPreview
+        DispatchQueue.main.async { MainActor.assumeIsolated { onPreview?(image) } }
+    }
+
+    static func scaled(_ pixels: ArraySlice<UInt8>, width: Int, rows: Int, toWidth pw: Int, height: Int?,
+                       space: CGColorSpace?) -> CGImage? {
+        let space = space ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        guard rows > 0, let provider = CGDataProvider(data: Data(pixels) as CFData),
+              let source = CGImage(width: width, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                                   space: space, bitmapInfo: info, provider: provider, decode: nil,
+                                   shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+        let ph = height ?? max(1, Int((Double(rows) * Double(pw) / Double(width)).rounded()))
+        guard let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: info.rawValue) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(source, in: CGRect(x: 0, y: 0, width: pw, height: ph))
+        return ctx.makeImage()
+    }
+}
+
+/// Scrolls a part of a window steadily, at `speed` points a second (positive: down), easing to each new
+/// speed (about a tenth of a second), 120 times a second. Rule 1, two ways:
+/// - `.bar`: directly, by setting the part's scroll bar through Accessibility (AppKit and WebKit apps: the
+///   Finder, Safari, Mail…): the content goes exactly where Kanif puts it, without the pointer;
+/// - `.wheel`: for the others (Chrome and the apps made with it: VS Code, Slack, Claude…), one long
+///   trackpad gesture at the pointer, put once over the part and left still. If you take the mouse, Kanif
+///   stops sending and waits until it has rested a second, then puts the pointer back and goes on.
+/// macOS gives no way to aim scrolling at a window without the pointer: an app's views only take what
+/// comes through the window under it.
+final class ScrollPoster: @unchecked Sendable {
+    enum Way: String { case bar, wheel }
+
+    let way: Way
+    private let bar: ScrollBar?
+    private let point: CGPoint
+    private let lock = NSLock()
+    private let queue = DispatchQueue(label: "tools.kanif.scroll.drive", qos: .userInteractive)
+    private var timer: DispatchSourceTimer?
+    private var _speed: CGFloat = 0
+    private var current: CGFloat = 0
+    private var remainder: CGFloat = 0
+    private var _sentForward: CGFloat = 0
+    private var _sent: CGFloat = 0
+    /// The wheel: a gesture under way; the pointer put at `point`; when you last moved the mouse.
+    private var inGesture = false
+    private var pointerPlaced = false
+    private var _yours: Date?
+    /// The bar: where Kanif has put it (points from the top), how far it goes (read again now and then: a
+    /// page may grow at the bottom), and whether it has reached the end.
+    private var barY: CGFloat = 0
+    private var barRange: CGFloat = 0
+    private var rangeRead = DispatchTime(uptimeNanoseconds: 0)
+    private var _atEnd = false
+
+    /// The bar belongs to Kanif itself (the lab's test window): AppKit wants it set on the main thread.
+    private let barIsOurs: Bool
+
+    init(point: CGPoint, bar: ScrollBar?) {
+        self.point = point
+        self.bar = bar
+        var owner: pid_t = 0
+        if let bar { AXUIElementGetPid(bar.area, &owner) }
+        barIsOurs = owner == getpid()
+        way = bar == nil ? .wheel : .bar
+        if let position = bar?.position {
+            barY = position.y
+            barRange = position.range
+        }
+    }
+
+    var speed: CGFloat {
+        get { lock.withLock { _speed } }
+        set { lock.withLock { _speed = newValue } }
+    }
+    /// Points sent down, in all.
+    var sentForward: CGFloat { lock.withLock { _sentForward } }
+    /// The bar is at its end (nothing more below).
+    var atEnd: Bool { lock.withLock { _atEnd } }
+    /// You're using the mouse: since when (the wheel waits until it has rested a second).
+    var yours: Date? { lock.withLock { _yours } }
+
+    func start() {
+        guard timer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
+        timer.schedule(deadline: .now(), repeating: .nanoseconds(1_000_000_000 / 120), leeway: .microseconds(500))
+        var last = DispatchTime.now()
+        timer.setEventHandler { [weak self] in
+            let now = DispatchTime.now()
+            let dt = min(0.05, Double(now.uptimeNanoseconds - last.uptimeNanoseconds) / 1e9)
+            last = now
+            self?.tick(dt, now)
+        }
+        self.timer = timer
+        timer.resume()
+    }
+
+    func stop() {
+        timer?.cancel()
+        timer = nil
+        let end = lock.withLock { () -> Bool in
+            _speed = 0; current = 0; remainder = 0
+            defer { inGesture = false }
+            return inGesture
+        }
+        if end { post(0, .ended) }
+    }
+
+    /// Sends `points` (negative: up) at `speed`, slowing down on the last stretch, then stops.
+    func glide(by points: CGFloat, speed: CGFloat) async {
+        guard abs(points) >= 1 else { return }
+        start()
+        let target = lock.withLock { _sent } + points
+        while true {
+            let left = lock.withLock { target - _sent }
+            if points > 0 ? left <= 0.5 : left >= -0.5 { break }
+            lock.withLock { _speed = (points > 0 ? 1 : -1) * max(min(speed, abs(left) * 8), 120) }
+            try? await Task.sleep(for: .milliseconds(8))
+        }
+        stop()
+    }
+
+    private func tick(_ dt: Double, _ now: DispatchTime) {
+        if way == .wheel, !pointerIsOurs() { return }
+        // How far the bar goes, read again now and then (a page may grow), outside the lock: for Kanif's own
+        // window it's read on the main thread, which may be waiting for the lock.
+        var range: CGFloat?
+        if way == .bar, now.uptimeNanoseconds > rangeRead.uptimeNanoseconds + 300_000_000 {
+            rangeRead = now
+            let read = { [bar] in bar?.position?.range }
+            range = barIsOurs ? DispatchQueue.main.sync(execute: read) : read()
+        }
+        lock.lock()
+        if let range { barRange = range }
+        current += (_speed - current) * CGFloat(1 - exp(-dt / 0.1))
+        if abs(current) < 1, _speed == 0 { current = 0 }
+        var whole: CGFloat
+        if way == .bar {
+            let next = max(0, min(barRange, barY + current * CGFloat(dt)))
+            whole = next - barY
+            _atEnd = next >= barRange - 0.5
+            barY = next
+        } else {
+            let exact = current * CGFloat(dt) + remainder
+            whole = exact.rounded(.towardZero)
+            remainder = exact - whole
+        }
+        if whole != 0 {
+            _sent += whole
+            if whole > 0 { _sentForward += whole }
+        }
+        var phase: CGScrollPhase?
+        if way == .wheel {
+            if whole != 0 { phase = inGesture ? .changed : .began; inGesture = true }
+            else if inGesture, _speed == 0, current == 0 { phase = .ended; inGesture = false }
+        }
+        let y = barY, barEnd = barRange
+        lock.unlock()
+        switch way {
+        case .bar:
+            if whole != 0, barEnd > 0, let bar {
+                let set = { _ = AXUIElementSetAttributeValue(bar.bar, kAXValueAttribute as CFString, NSNumber(value: Double(y / barEnd))) }
+                if barIsOurs { DispatchQueue.main.async(execute: set) } else { set() }
+            }
+        case .wheel:
+            if let phase { post(whole, phase) }
+        }
+    }
+
+    /// The wheel: the pointer at `point`, unless you've taken the mouse (then false, until it has rested a
+    /// second: the pointer goes back and a new gesture starts).
+    private func pointerIsOurs() -> Bool {
+        let at = CGEvent(source: nil)?.location ?? point
+        lock.lock()
+        if !pointerPlaced {
+            pointerPlaced = true
+            lock.unlock()
+            place()
+            return true
+        }
+        guard hypot(at.x - point.x, at.y - point.y) > 4 else {
+            _yours = nil
+            lastSeen = nil
+            lock.unlock()
+            return true
+        }
+        let endGesture = inGesture
+        inGesture = false
+        current = 0
+        remainder = 0
+        var putBack = false
+        if let seen = lastSeen, hypot(at.x - seen.x, at.y - seen.y) <= 2, let since = _yours {
+            if Date().timeIntervalSince(since) > 1 { putBack = true; _yours = nil; lastSeen = nil }
+        } else {
+            _yours = Date()
+            lastSeen = at
+        }
+        lock.unlock()
+        if endGesture { post(0, .ended) }
+        if putBack { place() }
+        return false
+    }
+    private var lastSeen: CGPoint?
+
+    private func place() {
+        CGWarpMouseCursorPosition(point)
+        // Moving the pointer doesn't tell the app; a page only takes the wheel once it knows the pointer is
+        // over it.
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+    }
+
+    private func post(_ delta: CGFloat, _ phase: CGScrollPhase) {
+        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                  wheel1: Int32(-delta), wheel2: 0, wheel3: 0) else { return }
+        event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+        event.location = point
+        event.post(tap: .cgSessionEventTap)
     }
 }
 
@@ -1049,6 +987,17 @@ struct ScrollBar {
         return (CGFloat(fraction) * range, range)
     }
 
+    /// The scroll bar itself, in global points (top-left origin).
+    var frame: CGRect? {
+        var position: CFTypeRef?, size: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(bar, kAXPositionAttribute as CFString, &position) == .success,
+              AXUIElementCopyAttributeValue(bar, kAXSizeAttribute as CFString, &size) == .success,
+              let position, let size else { return nil }
+        var p = CGPoint.zero, s = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &p), AXValueGetValue(size as! AXValue, .cgSize, &s) else { return nil }
+        return CGRect(origin: p, size: s)
+    }
+
     /// Scrolls the contents to `y` points from their top (kept within their range).
     func scroll(to y: CGFloat) {
         guard let position, position.range > 0 else { return }
@@ -1070,56 +1019,6 @@ struct ScrollBar {
     }
 }
 
-/// A macOS alert that doesn't stop Kanif while it waits: its window shows like any alert, above the other
-/// windows (a full-screen one too), with the pointer on its default button; a button, or Return for the
-/// default one, answers.
-@MainActor
-final class ScrollQuestion: NSObject {
-    private let alert = NSAlert()
-    private var answered: ((Int) -> Void)?
-
-    /// `area`: where the capture is (global AppKit points): the alert goes on that screen.
-    func show(title: String, text: String, buttons: [String], over area: NSRect, answered: @escaping (Int) -> Void) {
-        self.answered = answered
-        alert.messageText = title
-        alert.informativeText = text
-        for (index, name) in buttons.enumerated() {
-            let button = alert.addButton(withTitle: name)
-            button.tag = index
-            button.target = self
-            button.action = #selector(pressed(_:))
-        }
-        alert.layout()
-        let window = alert.window
-        window.level = .modalPanel
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let screen = NSScreen.screens.first { $0.frame.intersects(area) } ?? NSScreen.screens[0]
-        let visible = screen.visibleFrame
-        window.setFrameOrigin(NSPoint(x: visible.midX - window.frame.width / 2,
-                                      y: visible.minY + visible.height * 2 / 3 - window.frame.height / 2))
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        if let button = alert.buttons.first {
-            let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
-            let top = NSScreen.screens.first?.frame.maxY ?? 0
-            let point = CGPoint(x: frame.midX, y: top - frame.midY)
-            CGWarpMouseCursorPosition(point)
-            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
-                .post(tap: .cghidEventTap)
-        }
-    }
-
-    func close() {
-        answered = nil
-        alert.window.orderOut(nil)
-    }
-
-    @objc private func pressed(_ sender: NSButton) {
-        let answered = self.answered
-        close()
-        answered?(sender.tag)
-    }
-}
 
 /// The part of a window that scrolls under a point, as its app describes it to Accessibility: the
 /// nearest scroll area around the element under the point. Nil without the permission, or when the
@@ -1246,11 +1145,6 @@ struct ScrollCaptureHUDView: View {
             switch session.phase {
             case .scrolling:
                 button("Done", primary: true) { session.finish() }
-            case .paused:
-                button("Continue", symbol: "arrow.down") { session.continueScrolling() }
-                button("Done", primary: true) { session.finish() }
-            case .asking:
-                EmptyView() // the alert asks; the capsule is hidden meanwhile
             case .manual:
                 button("Auto-scroll", symbol: "arrow.down") { session.continueScrolling() }
                 button("Done", primary: true) { session.finish() }
@@ -1264,18 +1158,14 @@ struct ScrollCaptureHUDView: View {
         if let waiting = session.waiting { return waiting }
         switch session.phase {
         case .scrolling: return "Scrolling…"
-        case .paused: return "Paused"
-        case .asking: return "Waiting for your answer"
         case .manual: return "Scroll the window yourself"
         }
     }
 
     private var detail: String {
-        if session.waiting != nil { return "\(screensText) · goes on by itself · Esc to stop" }
+        if session.waiting != nil { return "\(screensText) · goes on once the mouse rests · Esc to stop" }
         switch session.phase {
         case .scrolling: return "\(screensText) · Return: done · Esc: cancel"
-        case .paused: return "\(screensText) · scroll yourself, or Continue"
-        case .asking: return "\(screensText) so far"
         case .manual: return "\(screensText) · or allow Kanif in Accessibility to scroll"
         }
     }
@@ -1295,9 +1185,7 @@ struct ScrollCaptureHUDView: View {
     @MainActor static func render(to path: String) {
         let sessions = [
             ScrollCapture.preview(.scrolling, screens: 3),
-            ScrollCapture.preview(.asking, screens: 5),
-            ScrollCapture.preview(.paused, screens: 7),
-            ScrollCapture.preview(.paused, screens: 4, warning: "Lost track: scroll back up a little"),
+            ScrollCapture.preview(.scrolling, screens: 4, warning: "Kanif lost its place: here is what it had"),
             ScrollCapture.preview(.manual, screens: 1),
         ]
         let view = VStack(alignment: .leading, spacing: 10) {
