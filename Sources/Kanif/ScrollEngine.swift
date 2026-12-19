@@ -49,8 +49,8 @@ final class ScrollEngine: @unchecked Sendable {
         /// The share of what overlapped that looked alike at the last move: low, the page changes as it
         /// moves (fading in, loading), and Kanif slows down for it.
         var likeness = 1.0
-        /// When the last picture placed was taken (host time).
-        var lastPlacedTakenAt: UInt64?
+        /// When the last picture placed was taken (host time; 0: the first picture, before any scrolling).
+        var lastPlacedTakenAt: UInt64 = 0
     }
 
     /// Share of what scrolls on screen that rows travel up before they're kept.
@@ -68,11 +68,11 @@ final class ScrollEngine: @unchecked Sendable {
     private var previewedRows = 0, previewPixels = 0
     /// The stitcher the preview follows: the content's, which changes once if panels are found beside it.
     private var previewSource: ObjectIdentifier?
-    /// How far Kanif had scrolled in all, both ways (points), at a given host time, when it scrolls: a
-    /// picture can't have moved farther from the last one placed than Kanif scrolled between the moments
-    /// both were taken.
+    /// How far Kanif had scrolled, down less up (points), at a given host time, when it scrolls: a picture
+    /// has moved from the last one placed by about what Kanif scrolled between the moments both were taken.
     var scrolledAt: ((UInt64) -> CGFloat)?
-    private var lastPlacedTakenAt: UInt64?
+    /// When the last picture placed was taken: 0 for the first one, taken before Kanif scrolled at all.
+    private var lastPlacedTakenAt: UInt64 = 0
     private let scale: Int
 
     /// The newest rows of the content, shrunk for the preview, on the main thread; `true`: start again
@@ -133,19 +133,18 @@ final class ScrollEngine: @unchecked Sendable {
     private func join(_ frame: ScrollFrame, takenAt: UInt64) {
         guard frame.width == assembly.width, frame.height == assembly.frameHeight else { return }
         let began = Date()
-        // The farthest the content can have moved since the last picture placed: what Kanif scrolled between
-        // the moments both were taken, half as much again (an app may scroll a little more than it's sent,
-        // and draws a moment after), plus 60 points.
+        // How far the content can have moved since the last picture placed: about what Kanif scrolled
+        // between the moments both were taken, from half as much to half as much again (an app may scroll a
+        // little more or less than it's sent, and draws a moment after), 60 points either way. A page whose
+        // rows repeat (a log, a table, a list) offers other places that look right, a period away.
         var within: ClosedRange<Int>?
-        if let scrolledAt, let before = lastPlacedTakenAt {
-            let between: CGFloat = abs(scrolledAt(takenAt) - scrolledAt(before))
-            let points: CGFloat = between * 1.5 + 60
-            let reach = Int(points * CGFloat(scale))
-            within = -reach...reach
+        if let scrolledAt {
+            let between: CGFloat = scrolledAt(takenAt) - scrolledAt(lastPlacedTakenAt)
+            let low: CGFloat = min(between * 0.5, between * 1.5) - 60, high: CGFloat = max(between * 0.5, between * 1.5) + 60
+            within = Int(low * CGFloat(scale))...Int(high * CGFloat(scale))
         }
         let steps = assembly.add(frame, held: Self.held, within: within)
         if case .added = steps[assembly.mainIndex] { lastPlacedTakenAt = takenAt }
-        else if lastPlacedTakenAt == nil { lastPlacedTakenAt = takenAt }
         let placedAt = lastPlacedTakenAt
         let took = Date().timeIntervalSince(began)
         let now = clock()
@@ -265,7 +264,7 @@ struct ScrollSteering {
     }
 
     /// `wanted`: points a second asked for; `part`: the part's height, points.
-    /// `ahead`: how far Kanif has scrolled since the last picture placed was taken (points), when known.
+    /// `ahead`: how far Kanif has scrolled, both ways, since the last picture placed was taken (points).
     mutating func step(now: Date, state: ScrollEngine.State, wanted: CGFloat, part: CGFloat, scale: CGFloat, wheel: Bool,
                        sentForward: CGFloat, barAtEnd: Bool, mouseTaken: Bool, ahead: CGFloat? = nil) -> Decision {
         let scrollingPoints = CGFloat(state.scrollingRows ?? Int(part * scale)) / scale
@@ -310,7 +309,7 @@ struct ScrollSteering {
                 return .go(0)
             }
             let rowsWaiting = Double(state.heldBack) / Double(max(1, state.scrollingRows ?? 1))
-            let forRows = rowsWaiting > 0.1 ? max(0.3, 1 - (rowsWaiting - 0.1) * 3) : 1
+            let forRows = rowsWaiting > 0.1 ? max(0.15, 1 - (rowsWaiting - 0.1) * 3) : 1
             let forLikeness = min(1, max(0.15, (state.likeness - 0.55) / 0.30))
             // Never further than the film has seen: from a sixth of what scrolls on screen scrolled since the
             // last picture placed was taken, slower, to a stop at a third (a window that stops drawing for a

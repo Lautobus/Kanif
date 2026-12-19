@@ -253,7 +253,7 @@ final class ScrollCapture: ObservableObject {
         #endif
         if poster == nil {
             let poster = ScrollPoster(point: wheelPoint, bar: startBar?.bar)
-            engine?.scrolledAt = { [weak poster] time in poster?.sentPath(at: time) ?? 0 }
+            engine?.scrolledAt = { [weak poster] time in poster?.sent(at: time).net ?? 0 }
             self.poster = poster
         }
         steer = ScrollSteering()
@@ -269,7 +269,7 @@ final class ScrollCapture: ObservableObject {
             return
         }
         guard phase == .scrolling, let poster else { return }
-        let ahead = state.lastPlacedTakenAt.map { poster.sentPath - poster.sentPath(at: $0) }
+        let ahead = poster.sentPath - poster.sent(at: state.lastPlacedTakenAt).path
         let decision = steer.step(now: Date(), state: state, wanted: rect.height * Self.screensPerSecond, part: rect.height,
                                   scale: scale, wheel: poster.way == .wheel, sentForward: poster.sentForward,
                                   barAtEnd: poster.atEnd, mouseTaken: poster.yours != nil, ahead: ahead)
@@ -618,17 +618,19 @@ final class ScrollPoster: @unchecked Sendable {
     /// Points sent, both ways, in all.
     var sentPath: CGFloat { lock.withLock { _sentPath } }
     private var _sentPath: CGFloat = 0
-    /// What had been sent, both ways, at each moment of the last three seconds (host time).
-    private var history: [(at: UInt64, path: CGFloat)] = []
+    /// What had been sent at each moment of the last twenty seconds (host time): both ways, and down less up.
+    private var history: [(at: UInt64, path: CGFloat, net: CGFloat)] = []
     /// Lab: everything, from the start (host time, sent both ways, sent down, speed asked).
     nonisolated(unsafe) static var keepsAll = false
     private var all: [(at: UInt64, path: CGFloat, forward: CGFloat, speed: CGFloat)] = []
     var everything: [(at: UInt64, path: CGFloat, forward: CGFloat, speed: CGFloat)] { lock.withLock { all } }
 
-    /// Points sent, both ways, by host time `at` (a picture's: how far Kanif had scrolled when it was taken).
-    func sentPath(at time: UInt64) -> CGFloat {
+    /// Points sent by host time `at` (a picture's: how far Kanif had scrolled when it was taken), both ways
+    /// and down less up; nothing before it started.
+    func sent(at time: UInt64) -> (path: CGFloat, net: CGFloat) {
         lock.withLock {
-            history.last { $0.at <= time }?.path ?? history.first?.path ?? 0
+            guard let entry = history.last(where: { $0.at <= time }) else { return (0, 0) }
+            return (entry.path, entry.net)
         }
     }
     /// The bar is at its end (nothing more below).
@@ -707,8 +709,8 @@ final class ScrollPoster: @unchecked Sendable {
             if whole > 0 { _sentForward += whole }
         }
         let clock = mach_absolute_time()
-        history.append((clock, _sentPath))
-        if history.count > 400 { history.removeFirst(history.count - 360) }
+        history.append((clock, _sentPath, _sent))
+        if history.count > 2600 { history.removeFirst(history.count - 2400) }
         if Self.keepsAll { all.append((clock, _sentPath, _sentForward, _speed)) }
         var phase: CGScrollPhase?
         if way == .wheel {

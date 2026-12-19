@@ -178,7 +178,9 @@ final class ScrollStitcher {
             // First move: the picture so far is the anchor, down to that limit; rows held back, down to
             // `take` only: what's below hasn't been seen settled yet (a box pinned at the bottom of the
             // screen that this first move was too short to tell from the page, rows still fading in).
-            tail = held > 0 ? take : limit
+            // (Down to the limit when the move is already too long for that: the first picture was taken at
+            // rest, and this move has just found the boxes pinned at the bottom.)
+            tail = held > 0 && take - d >= found.top ? take : limit
             body = Array(anchor.pixels[0..<(tail! * row)])
             panels = (found.left, found.right, found.leftOwn, found.rightOwn)
         }
@@ -275,6 +277,7 @@ final class ScrollStitcher {
         } else {
             waitingSince = nil
         }
+        Self.trace?("held: from \(t) to \(take) (latest \(latest)), kept to \(end), body \(body.count / (width * 4))")
         guard end > t else { return 0 }
         let row = width * 4
         let room = (maxHeight - height) * row
@@ -730,7 +733,9 @@ final class ScrollStitcher {
         }
         func detailed(_ k: Int) -> Bool {
             var low: UInt8 = 255, high: UInt8 = 0
-            for y in lower..<max(lower, upper) {
+            // Below the head: a bar across the top (a translucent one, a site's menu) has detail in every
+            // column, and would make the page's blank margins look like panels.
+            for y in max(lower, head)..<max(lower, head, upper) {
                 let v = b.luma[y * n + k]
                 if v < low { low = v }
                 if v > high { high = v }
