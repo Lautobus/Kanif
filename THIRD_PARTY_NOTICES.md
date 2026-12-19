@@ -31,7 +31,8 @@ Kanif uses LAME to encode MP3 (https://lame.sourceforge.io).
 
 ## Python (for yt-dlp and gallery-dl)
 
-- **License:** Python Software Foundation License Version 2 (PSF-2.0). Its LICENSE.txt, which also lists the licenses of the libraries built into CPython (OpenSSL, libffi, expat, zlib, SQLite, mpdecimal…), is in the app at `Contents/Resources/python/lib/python3.14/LICENSE.txt`.
+- **License:** Python Software Foundation License Version 2 (PSF-2.0); its LICENSE.txt is in the app at `Contents/Resources/python/lib/python3.14/LICENSE.txt`.
+- **Built into it:** Python's binaries carry OpenSSL 3 (Apache-2.0), libffi (MIT), bzip2 (bzip2-1.0.6), liblzma (0BSD), zstd (BSD-3-Clause), Expat (MIT), SQLite (public domain) and mpdecimal (BSD-2-Clause); zlib and libedit are macOS's own. curl_cffi's native module carries curl-impersonate (MIT), curl (curl license), BoringSSL (Apache-2.0 and OpenSSL/ISC terms), nghttp2, ngtcp2, nghttp3 and c-ares (MIT), zstd and brotli. Their license texts, with every package's, are in the app at `Contents/Resources/python/THIRD_PARTY_LICENSES.txt` (`Resources/python-licenses.txt` here, made by `scripts/python-licenses.py` from yt-dlp's own THIRD_PARTY_LICENSES.txt, whose builds carry the same libraries).
 - **What Kanif carries:** CPython 3.14, as built by the python-build-standalone project (https://github.com/astral-sh/python-build-standalone, release and SHA-256 pinned in `scripts/fetch-tools.sh`), unmodified but trimmed: modules neither tool uses removed (Tcl/Tk, IDLE, pip…), every module compiled to bytecode, the standard library zipped.
 - **Packages** (from PyPI, unmodified, each wheel's version and SHA-256 in `scripts/python-packages.txt`; each one's license file travels with it in its `.dist-info` folder):
   - brotli: MIT

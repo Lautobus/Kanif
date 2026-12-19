@@ -33,6 +33,8 @@ mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp ".build/release/$EXECUTABLE" "$STAGE/Contents/MacOS/$EXECUTABLE"
 for helper in $HELPERS; do cp "vendor/bin/$helper" "$STAGE/Contents/MacOS/$helper"; done
 ditto vendor/python "$STAGE/Contents/Resources/python"
+# The licenses of what that Python carries inside its binaries (scripts/python-licenses.py).
+cp Resources/python-licenses.txt "$STAGE/Contents/Resources/python/THIRD_PARTY_LICENSES.txt"
 cp vendor/bin/yt-dlp.zip vendor/bin/yt-dlp.version "$STAGE/Contents/Resources/"
 cp Resources/AppIcon.icns "$STAGE/Contents/Resources/"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$STAGE/Contents/Info.plist"

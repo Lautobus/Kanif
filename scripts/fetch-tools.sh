@@ -51,20 +51,26 @@ check_sha256() {
 # launch (8 s for yt-dlp, 4 s for gallery-dl). Kept small: no Tcl/Tk, IDLE, pip, headers or tests,
 # Apple Silicon only, every module compiled ahead without its source, the standard library in one
 # zip. Nothing is left for Python to write in the signed app (Kanif runs it with -B).
+# Made in a staging folder, put in place only once it works, with a stamp of what it was made from
+# (the Python's and the package list's SHA-256): an interrupted preparation, or a changed list, is
+# made again, never reused as it is.
 PYTHON="$VENDOR/python"
-if [[ ! -x "$PYTHON/bin/python3.14" ]] || refresh python; then
+PYTHON_STAMP="$VENDOR/python.stamp"
+python_made_from="$PYTHON_SHA256 $(shasum -a 256 scripts/python-packages.txt | cut -d' ' -f1)"
+if [[ ! -x "$PYTHON/bin/python3.14" || "$(cat "$PYTHON_STAMP" 2>/dev/null)" != "$python_made_from" ]] || refresh python; then
   echo "→ Python $PYTHON_VERSION ($PYTHON_RELEASE)"
+  STAGING="$VENDOR/python-staging"
   ARCHIVE="cpython-$PYTHON_VERSION+$PYTHON_RELEASE-aarch64-apple-darwin-install_only_stripped.tar.gz"
   curl -fL --progress-bar -o "$VENDOR/downloads/$ARCHIVE" \
     "https://github.com/astral-sh/python-build-standalone/releases/download/$PYTHON_RELEASE/${ARCHIVE//+/%2B}"
   check_sha256 "$VENDOR/downloads/$ARCHIVE" "$PYTHON_SHA256" Python
-  rm -rf "$PYTHON" "$VENDOR/python-unpacked"
+  rm -rf "$STAGING" "$VENDOR/python-unpacked"
   mkdir -p "$VENDOR/python-unpacked"
   tar -xzf "$VENDOR/downloads/$ARCHIVE" -C "$VENDOR/python-unpacked"
-  mv "$VENDOR/python-unpacked/python" "$PYTHON"
+  mv "$VENDOR/python-unpacked/python" "$STAGING"
   rmdir "$VENDOR/python-unpacked"
-  PY=("${CLEAN[@]}" "$PYTHON/bin/python3.14" -I)
-  LIB="$PYTHON/lib/python3.14"
+  PY=("${CLEAN[@]}" "$STAGING/bin/python3.14" -I)
+  LIB="$STAGING/lib/python3.14"
 
   # The packages, each wheel checked against its SHA-256, then unpacked as it is: no installer runs.
   WHEELS="$VENDOR/downloads/wheels"
@@ -79,14 +85,14 @@ if [[ ! -x "$PYTHON/bin/python3.14" ]] || refresh python; then
       "$LIB/site-packages" "$WHEELS"/*.whl
 
   # What neither tool uses.
-  find "$PYTHON/bin" -mindepth 1 ! -name python3.14 -exec rm -rf {} +
-  rm -rf "$PYTHON"/{include,share}(N) "$PYTHON"/lib/{itcl,tcl,tk,thread}*(N) \
-      "$PYTHON"/lib/{libpython3.14.dylib,libpython3.14.tbd.in,pkgconfig}(N) "$PYTHON"/lib/libtcl*(N) \
+  find "$STAGING/bin" -mindepth 1 ! -name python3.14 -exec rm -rf {} +
+  rm -rf "$STAGING"/{include,share}(N) "$STAGING"/lib/{itcl,tcl,tk,thread}*(N) \
+      "$STAGING"/lib/{libpython3.14.dylib,libpython3.14.tbd.in,pkgconfig}(N) "$STAGING"/lib/libtcl*(N) \
       "$LIB"/{config-3.14-darwin,ensurepip,idlelib,pydoc_data,tkinter,turtle.py,turtledemo,venv}(N) \
       "$LIB"/lib-dynload/{_tkinter,_xxtestfuzz,xxsubtype,_curses,_curses_panel}.*.so(N) \
       "$LIB"/site-packages/Cryptodome/SelfTest(N) "$LIB"/site-packages/*.data(N)
   # Apple Silicon only, like Kanif: the Intel half of universal libraries goes.
-  for file in "$PYTHON"/**/*.(so|dylib)(N.); do
+  for file in "$STAGING"/**/*.(so|dylib)(N.); do
     if lipo -archs "$file" | grep -q x86_64; then
       lipo -thin arm64 "$file" -output "$file.arm64"
       mv "$file.arm64" "$file"
@@ -94,18 +100,19 @@ if [[ ! -x "$PYTHON/bin/python3.14" ]] || refresh python; then
   done
   # Every module compiled ahead, without its source, then the standard library in one zip
   # (lib/python314.zip, on Python's path by default): 11 MB of files become 5.
-  "${PY[@]}" -m compileall -q -b -j0 "$LIB" > /dev/null
+  # Their file names as "python/lib/…", not this Mac's folders (they would be in the app).
+  "${PY[@]}" -m compileall -q -b -j0 -s "$STAGING" -p python "$LIB" > /dev/null
   find "$LIB" -name '*.py' -delete
   find "$LIB" -name __pycache__ -type d -prune -exec rm -rf {} +
   # Kept as files: native modules, packages, the build's settings, and Python's license.
   KEPT=(lib-dynload site-packages _sysconfigdata__darwin_darwin.pyc _sysconfig_vars__darwin_darwin.json LICENSE.txt)
-  ( cd "$LIB" && /usr/bin/zip -q -r -9 -X "$PYTHON/lib/python314.zip" . -x 'lib-dynload/*' 'site-packages/*' \
+  ( cd "$LIB" && /usr/bin/zip -q -r -9 -X "$STAGING/lib/python314.zip" . -x 'lib-dynload/*' 'site-packages/*' \
       '_sysconfigdata__darwin_darwin.pyc' '_sysconfig_vars__darwin_darwin.json' 'LICENSE.txt' )
   for item in "$LIB"/*(N); do
     (( ${KEPT[(Ie)${item:t}]} )) || rm -rf "$item"
   done
   # Only system libraries and Apple frameworks are allowed.
-  for file in "$PYTHON"/bin/python3.14 "$PYTHON"/**/*.(so|dylib)(N.); do
+  for file in "$STAGING"/bin/python3.14 "$STAGING"/**/*.(so|dylib)(N.); do
     if otool -L "$file" | tail -n +2 | grep -vE '^\s*(/usr/lib/|/System/Library/)'; then
       echo "✗ $(basename "$file") depends on an outside library (see above)." >&2
       exit 1
@@ -113,6 +120,13 @@ if [[ ! -x "$PYTHON/bin/python3.14" ]] || refresh python; then
   done
   "${PY[@]}" -B -c 'import ssl, sqlite3, ctypes, curl_cffi, Cryptodome.Cipher.AES, brotli, websockets, requests, gallery_dl' \
     || { echo "✗ Python can't load its packages." >&2; exit 1; }
+  if grep -rlqF --binary-files=binary "$VENDOR" "$STAGING"; then
+    echo "✗ Python keeps this Mac's folder names in its files." >&2
+    exit 1
+  fi
+  rm -rf "$PYTHON" "$PYTHON_STAMP"
+  mv "$STAGING" "$PYTHON"
+  echo "$python_made_from" > "$PYTHON_STAMP"
   echo "✓ Python $PYTHON_VERSION with $(ls "$WHEELS" | wc -l | tr -d ' ') packages, $(du -sh "$PYTHON" | cut -f1 | tr -d ' ')"
 fi
 
@@ -176,7 +190,10 @@ if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || (( ! ${#ffmpeg_libraries} 
     mkdir -p "$VENDOR/src"
     tar -xf "$VENDOR/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$VENDOR/src"
   fi
+  # Installed under a neutral prefix (/ffmpeg) inside this folder: ffmpeg writes its configure line
+  # into every library, and this Mac's folders have no place in the app.
   PREFIX="$VENDOR/ffmpeg-$FFMPEG_VERSION-install"
+  rm -rf "$PREFIX"
   # LAME's headers and library, from ffmpeg's source folder (vendor/src/ffmpeg-…): a relative
   # path, because configure cannot carry the space in this folder's absolute path ("Lautobus App").
   LAME_FROM_SRC="../../lame-$LAME_VERSION-install"
@@ -187,7 +204,7 @@ if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || (( ! ${#ffmpeg_libraries} 
     # LGPL only: no --enable-gpl, no --enable-nonfree. LAME (libmp3lame) is LGPL too, and goes
     # inside libavcodec. Each library is named by where it will be: Contents/Frameworks, next to
     # Contents/MacOS where ffmpeg and ffprobe are.
-    "${CLEAN[@]}" ./configure --prefix="$PREFIX" --cc=clang \
+    "${CLEAN[@]}" ./configure --prefix=/ffmpeg --cc=clang \
         --enable-shared --disable-static \
         --install-name-dir='@executable_path/../Frameworks' \
         --disable-autodetect \
@@ -199,25 +216,35 @@ if [[ ! -x "$BIN/ffmpeg" || ! -x "$BIN/ffprobe" ]] || (( ! ${#ffmpeg_libraries} 
         --extra-ldflags="-mmacosx-version-min=14.0 -L$LAME_FROM_SRC/lib" \
         > "$VENDOR/ffmpeg-configure.log"
     "${CLEAN[@]}" make -j"$(sysctl -n hw.ncpu)" > "$VENDOR/ffmpeg-make.log" 2>&1
-    "${CLEAN[@]}" make install > /dev/null 2>&1
+    "${CLEAN[@]}" make install DESTDIR="$PREFIX" > /dev/null 2>&1
   )
-  install -m 755 "$PREFIX/bin/ffmpeg" "$BIN/ffmpeg"
-  install -m 755 "$PREFIX/bin/ffprobe" "$BIN/ffprobe"
-  # Each library once, under the name ffmpeg asks for (libavcodec.62.dylib), not its links.
-  rm -rf "$LIBS"
-  install -d "$LIBS"
-  for library in "$PREFIX"/lib/*.dylib; do
+  # The programs and their libraries are checked in a staging folder, then put in place together:
+  # a failed check leaves the previous ones, never a mix.
+  STAGING="$VENDOR/ffmpeg-staging"
+  rm -rf "$STAGING"
+  install -d "$STAGING/bin" "$STAGING/Frameworks"
+  install -m 755 "$PREFIX/ffmpeg/bin/ffmpeg" "$PREFIX/ffmpeg/bin/ffprobe" "$STAGING/bin/"
+  # Each library once, under the name ffmpeg asks for (libavcodec.<major>.dylib), not its links.
+  for library in "$PREFIX"/ffmpeg/lib/*.dylib; do
     [[ -L "$library" ]] && continue
-    install -m 644 "$library" "$LIBS/$(basename "$(otool -D "$library" | tail -n 1)")"
+    install -m 644 "$library" "$STAGING/Frameworks/$(basename "$(otool -D "$library" | tail -n 1)")"
   done
-  echo "$FFMPEG_VERSION" > "$BIN/ffmpeg.version"
   # Only system libraries, Apple frameworks and ffmpeg's own libraries beside the app's programs
   # are allowed (LAME is inside libavcodec, not beside it).
-  for file in "$BIN/ffmpeg" "$BIN/ffprobe" "$LIBS"/*.dylib; do
+  for file in "$STAGING"/bin/* "$STAGING"/Frameworks/*.dylib; do
     if otool -L "$file" | tail -n +2 | grep -vE '^\s*(/usr/lib/|/System/Library/|@executable_path/\.\./Frameworks/lib(av|sw)[a-z]+\.[0-9]+\.dylib )'; then
       echo "✗ $(basename "$file") depends on an outside library (see above)." >&2
       exit 1
     fi
   done
+  if grep -rlqF --binary-files=binary "$VENDOR" "$STAGING"; then
+    echo "✗ ffmpeg keeps this Mac's folder names in its files." >&2
+    exit 1
+  fi
+  rm -rf "$LIBS"
+  mv "$STAGING/Frameworks" "$LIBS"
+  mv -f "$STAGING/bin/ffmpeg" "$STAGING/bin/ffprobe" "$BIN/"
+  rm -rf "$STAGING"
+  echo "$FFMPEG_VERSION" > "$BIN/ffmpeg.version"
   echo "✓ ffmpeg $FFMPEG_VERSION with LAME $LAME_VERSION, $(ls "$LIBS" | wc -l | tr -d ' ') shared libraries (Apple frameworks only)"
 fi
