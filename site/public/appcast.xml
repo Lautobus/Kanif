@@ -8,6 +8,28 @@
     <description>New versions of Kanif.</description>
     <language>en</language>
     <item>
+      <title>Kanif 2.7.0</title>
+      <pubDate>Sat, 19 Dec 2026 12:52:38 +0000</pubDate>
+      <sparkle:version>202612191350</sparkle:version>
+      <sparkle:shortVersionString>2.7.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description sparkle:format="markdown"><![CDATA[**Convert Media and Download Media.** Video, sound and images in two tools, sign-ins through your browser, and a new icon.
+
+- **Convert Media** takes over Convert Video and Convert Image. Its tabs say what you get back: Video (MP4, ProRes or GIF), Sound (MP3, M4A or WAV, from a sound or from a video) and Image (JPEG, PNG or HEIC). Drop files on it, add them, or press ⌘V to paste files copied in the Finder, or an image you copied.
+- **Download Media** takes over Download Video, with the same tabs: the video, its sound alone, or the images of a post. Paste Link takes the place of the link field.
+- **Change your mind afterwards.** Each row can change its result once it is done. The previous file goes to the Trash once the new one is there.
+- **Sign in through your browser.** When a site wants an account and your browser is Chrome, Arc, Brave, Edge or Firefox, the row offers « Sign In with … ». Kanif copies that site's cookies, and only those, never your passwords, then tries again. Not signed in there yet? The site opens in your browser: sign in, come back to Kanif, and it tries again. « Sign In Here… » still opens Kanif's own window. Posts that need an account, on Instagram for instance, now say so instead of finding no images.
+- **One cube in the Dock.** The Media tools are now windows of Kanif, like the Color Picker, no longer apps of their own. Closing their window, or quitting Kanif, while they work asks first.
+- **A new icon:** the cube, with white eyes.
+- **Cancel stops at once.** Cancelling while a link is looked at stops right away, and cancelling during « Updating… » leaves the video as it was.
+- In every menu, the arrow keys now go round from the last choice to the first, as in the panel. Scrolling Capture's small window follows Kanif's light or dark look.
+- Gone: drops on the menu bar icon (drop files on Convert Media's window), Open With and the tools' own Dock icons, and the Audio Only setting (choose Sound in Download Media).
+- Fixed: in the Color Picker, Delete could remove the palette's checked colors from the Color or Contrast tab, out of sight.
+]]></description>
+      <enclosure url="https://github.com/Lautobus/Kanif/releases/download/v2.7.0/Kanif-2.7.0.dmg" length="88188731" type="application/octet-stream" sparkle:edSignature="crNBAT5K5JuMm9ql2gQpaQv2o/4ALSdBJp540tlpeQDRRhjKQRZgeysSx1difShfZOAxjMCBtRckBVfs7s+SDw=="/>
+    </item>
+    <item>
       <title>Kanif 2.6.4</title>
       <pubDate>Tue, 15 Dec 2026 21:52:52 +0000</pubDate>
       <sparkle:version>202612152250</sparkle:version>
