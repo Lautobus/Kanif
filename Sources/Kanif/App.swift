@@ -27,12 +27,6 @@ enum Entry {
             RecordingHUDView.render(to: path)
             return
         }
-        // `--check-scroll`: Ruban's own checks of the scrolling capture's engine (pages drawn here, joined, compared
-        // byte for byte), run in Kanif's build.
-        if DeveloperAids.has("--check-scroll") {
-            do { try Verification.check() } catch { print(error); exit(1) }
-            return
-        }
         if let path = DeveloperAids.value(after: "--snapshot-scroll-hud") {
             ScrollCaptureHUDView.render(to: path)
             return

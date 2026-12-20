@@ -373,28 +373,39 @@ final class ScrollCapture: ObservableObject {
         closeUp()
         picked = nil
         let travelled = (positions.indices.contains(activePane) ? positions[activePane] : 0) - back
+        let sent = gesture.sent
         Task {
-            var image = await device.stop()
-            image?.pixelScale = device.pixelScale
+            let image = await device.stop()
             if !discard, let image, let m = model {
                 ScreenshotUI.playShutter()
                 ScreenshotUI.show(image.image, scale: device.pixelScale, folder: m.captureFolderURL)
             }
-            await returnToStart(travelled, scale: device.pixelScale, target: target)
+            await returnToStart(Self.pointsBack(travelled: travelled, scale: device.pixelScale, sent: sent), target: target)
             isRunning = false
         }
     }
 
-    /// The window back where it was (Kanif): up by what the film measured, with the same plain wheel events,
-    /// where the pointer is, if it's still in the window and the window in front; then the pointer back
-    /// where you had it.
-    private func returnToStart(_ pixels: Int, scale: CGFloat, target: SCWindow) async {
+    /// How far to scroll back up, in points of wheel: what the film measured (`travelled`, pixels), converted
+    /// with how far the content moved for what was sent (`sent`, points): an app may scroll less or more than
+    /// it's sent (the Finder, about four fifths). Within half and twice; one for one when nothing was sent.
+    nonisolated static func pointsBack(travelled: Int, scale: CGFloat, sent: Int) -> Int {
+        let moved = CGFloat(travelled) / max(1, scale)
+        guard moved > 0 else { return 0 }
+        guard sent > 0 else { return Int(moved.rounded()) }
+        let ratio = min(2, max(0.5, moved / CGFloat(sent)))
+        return Int((moved / ratio).rounded())
+    }
+
+    /// The window back where it was (Kanif): up by `points` of wheel, with the same plain events as Ruban's,
+    /// where the pointer is, if it's still in the window and the window in front; then the pointer back where
+    /// you had it.
+    private func returnToStart(_ points: Int, target: SCWindow) async {
         defer { if let yourPointer, movedPointer { CGWarpMouseCursorPosition(yourPointer) } }
-        guard automatic, AXIsProcessTrusted(), pixels > 0, let pid = target.owningApplication?.processID else { return }
+        guard automatic, AXIsProcessTrusted(), points > 0 else { return }
         let pointer = NSEvent.mouseLocation
         guard area.insetBy(dx: 4, dy: 4).contains(pointer), inFront(pointer, target.windowID) else { return }
         let location = CGPoint(x: pointer.x, y: screenTop - pointer.y)
-        var left = Int((CGFloat(pixels) / max(1, scale)).rounded())
+        var left = points
         while left > 0 {
             let amount = min(left, 90)
             left -= amount
@@ -404,7 +415,6 @@ final class ScrollCapture: ObservableObject {
             e.post(tap: .cgSessionEventTap)
             try? await Task.sleep(for: .milliseconds(8))
         }
-        _ = pid
     }
 
     private func closeUp() {

@@ -1,0 +1,288 @@
+import CoreGraphics
+import CoreVideo
+import Foundation
+import Testing
+
+@testable import Kanif
+
+/// Scrolling Capture's engine (Ruban 0.6.1, in Sources/Kanif/Ruban): Ruban's own checks, on its test pages,
+/// compared byte for byte, as Ruban runs them (`precondition` became `#expect`, the printing went); then
+/// Kanif's two changes around it: the size limit and the way back.
+struct ScrollCaptureTests {
+    /// The document scrolled along `path` in a window `h` tall, with fixed bars at the top and bottom if
+    /// asked: the tall picture is the document itself.
+    private func run(_ title: String, _ path: [Int], _ h: Int = 620, bars: Bool = false) {
+        let r = Ribbon()
+        var high = 0
+        for y in path {
+            var f = RubanSpecimen.viewport(y, h)
+            let n = 4 * f.w
+            if bars {
+                f.data.replaceSubrange(0..<56 * n, with: RubanSpecimen.doc.slice(0, 56))
+                f.data.replaceSubrange((h - 39) * n..<h * n, with: RubanSpecimen.doc.slice(3061, 3100))
+            }
+            r.take(f)
+            high = max(high, y)
+            #expect(high == r.maximum, "\(title) / \(y) / \(r.maximum)")
+        }
+        var expected = RubanSpecimen.doc.slice(0, high + h)
+        if bars { expected.replaceSubrange((high + h - 39) * 3040..<(high + h) * 3040, with: RubanSpecimen.doc.slice(3061, 3100)) }
+        #expect(r.composed()?.data == expected)
+    }
+
+    @Test func continuousScroll() { run("Défilement continu", (0...300).map { $0 * 2480 / 300 }) }
+    @Test func slowGesture() { run("Geste lent", Array(0...40)) }
+    @Test func fixedHeaderAndFooter() { run("En-tête et pied fixes", Array(stride(from: 0, through: 2480, by: 31)), bars: true) }
+    @Test func stopAndBack() { run("Arrêt et retour arrière", [0, 10, 50, 50, 130, 80, 40, 90, 120, 130, 142, 145, 145]) }
+    @Test func skippedPictures() { run("Images sautées", [0, 7, 130, 285, 315, 500, 700, 888, 1060]) }
+    @Test func lowArea() { run("Zone basse", [0, 13, 22, 44, 55, 61, 97, 128, 139], 240) }
+
+    /// A picture that doesn't follow is refused, the next that does is joined, a change of size is noticed.
+    @Test func breakRefusedThenResumed() {
+        let r = Ribbon()
+        r.take(RubanSpecimen.viewport(0))
+        #expect(r.take(RubanSpecimen.viewport(1640)) == .uncertain && r.maximum == 0)
+        #expect(r.take(RubanSpecimen.viewport(22)) == .advance && r.maximum == 22)
+        #expect(r.take(RubanSpecimen.viewport(22, 400)) == .resized)
+    }
+
+    /// A plain area: nothing added.
+    @Test func plainAreaAddsNothing() {
+        let uniform = Raster(w: 160, h: 240, data: Data(repeating: 255, count: 160 * 240 * 4))
+        let blank = Ribbon()
+        blank.take(uniform)
+        #expect(blank.take(uniform) == .steady && blank.height == 240)
+    }
+
+    /// Pictures as ScreenCaptureKit hands them (an offset origin, rows longer than the picture), cut by the
+    /// camera, then joined.
+    @Test func streamBuffersCutThenJoined() {
+        var optional: CVPixelBuffer?
+        #expect(CVPixelBufferCreate(nil, 803, 700, kCVPixelFormatType_32BGRA, nil, &optional) == kCVReturnSuccess)
+        let buffer = optional!
+        let viaCamera = Ribbon()
+        for y in stride(from: 0, through: 2480, by: 62) {
+            let frame = RubanSpecimen.viewport(y)
+            CVPixelBufferLockBaseAddress(buffer, [])
+            let base = CVPixelBufferGetBaseAddress(buffer)!
+            let pitch = CVPixelBufferGetBytesPerRow(buffer)
+            frame.data.withUnsafeBytes { src in
+                for j in 0..<620 { memcpy(base + (j + 31) * pitch + 17 * 4, src.baseAddress! + j * 3040, 3040) }
+            }
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            let crop = CGRect(x: 17, y: 31, width: 760, height: 620)
+            viaCamera.take(Camera.copy(buffer, crop: crop)!)
+        }
+        #expect(viaCamera.composed()?.data == RubanSpecimen.doc.data)
+    }
+
+    /// An editor (dark, line numbers) and a list (light, rows alike).
+    @Test(arguments: [true, false]) func textPages(dark: Bool) {
+        let p = Paper(920, 2400, dark ? 0x142031 : 0xFFFFFF)
+        for i in 0..<74 {
+            let text = dark ? "    let offset_\(i) = reader.next(index: \(i*137))" : "Document \(i+1)     •     Rapport du projet \(i*41+8)"
+            p.label(String(format: "%03d", i + 1), 22, CGFloat(i * 32 + 24), 16, 0x759584, "Menlo")
+            p.label(text, 95, CGFloat(i * 32 + 24), 18, dark ? 0xBFE1FB : 0x212B37, dark ? "Menlo" : "HelveticaNeue")
+        }
+        let doc = p.raster
+        let m = Ribbon()
+        for offset in stride(from: 0, through: 1800, by: 12) {
+            m.take(Raster(w: doc.w, h: 600, data: doc.slice(offset, offset + 600)))
+        }
+        #expect(m.composed()?.data == doc.data, "Échec du texte \(dark) à \(m.maximum)")
+    }
+
+    /// Three panels scrolled one after the other, a fixed box, the shorter panels continued pixel by pixel,
+    /// one footer.
+    @Test func threePanels() {
+        let w = 980
+        let h = 720
+        let head = 144
+        let foot = 654
+        let cuts = [0, 270, 678, w]
+        let amounts = [451, 1297, 803]
+        let panels = amounts.enumerated().map { index, amount -> Raster in
+            let width = cuts[index + 1] - cuts[index]
+            let height = amount + foot - head
+            let p = Paper(width, height, 0xFDF8E0)
+            for i in 0...height / 50 {
+                p.rect(0, CGFloat(i * 50), CGFloat(width), 50, i % 2 == 0 ? 0xD4EEEA : 0xFBF6DB)
+                p.label(String(format: "Article %03d · %d", i + 1, 6659 * i % 1853), 14, CGFloat(i * 50 + 31), 16, 0x184044, "Menlo")
+                p.rect(CGFloat(width - 52), CGFloat(i * 50 + 15), CGFloat(9 + (i * 19) % 31), 20, 0x78572A)
+            }
+            p.rect(0, CGFloat(height - 65), CGFloat(width), 65, 0x336677)
+            p.rect(0, CGFloat(height - 1), CGFloat(width), 1, 0xA72A33)
+            p.rect(0, CGFloat(height - 1), CGFloat(width / 2), 1, 0x482352)
+            return p.raster
+        }
+        func shot(_ offsets: [Int], final: Bool = false) -> Raster {
+            let extra = final ? amounts.max()! : 0
+            let p = Paper(w, h + extra, 0x133436)
+            p.label("En-tête fixe", 20, 64, 22, 0xFFFFFF)
+            p.label("Pied de page", 18, CGFloat(foot + extra + 41), 18, 0xFFFFFF)
+            for i in 0..<3 {
+                let x = cuts[i]
+                let doc = panels[i]
+                let first = final ? 0 : offsets[i]
+                let count = final ? doc.h : foot - head
+                let strip = Raster(w: doc.w, h: count, data: doc.slice(first, first + count))
+                p.draw(strip.image, CGFloat(x), CGFloat(head), CGFloat(doc.w), CGFloat(count))
+                if final && amountLeft(i) > 0 {
+                    let row = Raster(w: doc.w, h: 1, data: doc.slice(doc.h - 1, doc.h))
+                    for y in (head + doc.h)..<(foot + extra) {
+                        p.draw(row.image, CGFloat(x), CGFloat(y), CGFloat(doc.w), 1)
+                    }
+                }
+                if i > 0 { p.rect(CGFloat(x - 1), 78, 2, CGFloat(foot + extra - 78), 0x384442) }
+            }
+            p.rect(432, CGFloat(foot + extra - 46), 186, 35, 0x832467)
+            return p.raster
+        }
+        func amountLeft(_ i: Int) -> Int { amounts.max()! - amounts[i] }
+        let win = WindowRibbon()
+        var y = [0, 0, 0]
+        win.take(shot(y))
+        for i in [1, 0, 2] {
+            win.focus = Double(cuts[i] + cuts[i + 1]) / Double(2 * w)
+            while y[i] < amounts[i] {
+                y[i] = min(amounts[i], y[i] + 43)
+                let step = win.take(shot(y))
+                if step != .advance { print("raccord", step, y, win.slices, win.offsets) }
+            }
+        }
+        let actual = win.composed()!
+        let ref = shot(y, final: true)
+        if actual.data != ref.data {
+            for y in 0..<min(actual.h, ref.h) where actual.slice(y, y + 1) != ref.slice(y, y + 1) {
+                print("Premier écart à la ligne", y)
+                break
+            }
+        }
+        #expect(win.offsets == amounts && actual.data == ref.data)
+    }
+
+    /// A narrow tree and a list scrolled together, the side ending complete, the footer on the right only.
+    @Test func narrowTreeAndList() {
+        let w = 1320
+        let h = 620
+        let left = 148
+        let end = 556
+        let top = 72
+        let a = 109
+        let b = 1279
+        let sidebar = Paper(left, h - top + a, 0xDEDEDE)
+        let main = Paper(w - left, end - top + b, 0xFFFFFF)
+        for i in 0..<18 {
+            sidebar.label("Tag \(i*641%991)", 11, CGFloat(i * 35 + 28), 14, 0x262626, "Menlo")
+        }
+        for i in 0..<55 {
+            main.label("Fichier \(i)  ·  \(i*9881%3211)", 12, CGFloat(i * 32 + 22), 15, 0x131313, "Menlo")
+            main.rect(CGFloat(w - left - 90), CGFloat(i * 32), CGFloat(18 + i * 71 % 68), 17, 0x654730)
+        }
+        let length = h - top + a
+        sidebar.rect(8, CGFloat(length - 20), 116, 13, 0x3513D1)
+        sidebar.rect(0, CGFloat(length - 1), 81, 1, 0xCCCCCE)
+        let side = sidebar.raster
+        let list = main.raster
+        func render(_ x: Int, _ y: Int, _ final: Bool = false) -> Raster {
+            let extra = final ? b : 0
+            let p = Paper(w, h + extra, 0x154035)
+            let rows = final ? side.h : h - top
+            let files = final ? list.h : end - top
+            p.draw(Raster(w: left, h: rows, data: side.slice(x, x + rows)).image, 0, CGFloat(top), CGFloat(left), CGFloat(rows))
+            p.draw(
+                Raster(w: w - left, h: files, data: list.slice(y, y + files)).image, CGFloat(left), CGFloat(top), CGFloat(w - left),
+                CGFloat(files))
+            if final {
+                p.rect(0, CGFloat(top + rows), CGFloat(left), CGFloat(b - a), 0xDEDEDE)
+                p.rect(0, CGFloat(top + rows), 81, CGFloat(b - a), 0xCCCCCE)
+            }
+            p.rect(CGFloat(left - 1), 0, 1, CGFloat(h + extra), 0x7B7B7B)
+            p.label("Pied de la liste de fichiers", 240, CGFloat(end + extra + 30), 16, 0xFFFFFF)
+            return p.raster
+        }
+        let r = WindowRibbon()
+        let plain = WindowRibbon()
+        let split = CGFloat(left) / CGFloat(w)
+        r.nativeAreas = [
+            CGRect(x: 0, y: 0, width: split, height: 1), CGRect(x: split, y: 0, width: 1 - split, height: CGFloat(end) / CGFloat(h)),
+        ]
+        for i in 0...40 {
+            let f = render(min(a, i * 9), min(b, i * 34))
+            r.take(f)
+            plain.take(f)
+        }
+        let expected = render(0, 0, true)
+        for run in [r, plain] {
+            let image = run.composed()!
+            // Le filet de séparation de 1 px peut être rattaché à l'une ou l'autre vue.
+            #expect(
+                run.slices.count == 2 && (left - 1...left).contains(run.slices[1].lowerBound) && run.offsets == [a, b],
+                "Découpage ou déplacement incorrect")
+            if image.data != expected.data {
+                let first = image.data.indices.first(where: { image.data[$0] != expected.data[$0] })!
+                print("Écart x", first / 4 % w, "y", first / 4 / w, run.footers, run.bounds)
+            }
+            #expect(image.data == expected.data)
+        }
+    }
+
+    /// One scroll indicator left in the picture: put back as in the last picture, its neighbours untouched.
+    @Test func oneScrollIndicator() {
+        let screen = Paper(420, 440, 0xFFFFFF)
+        screen.rect(404, 382, 12, 48, 0x7F7F7F)
+        let long = Paper(420, 1200, 0xFFFFFF)
+        for y in [210, 440, 660, 896, 1142] { long.rect(404, CGFloat(y), 12, 48, 0x7F7F7F) }
+        long.rect(390, 0, 4, 1200, 0x000000)
+        var pixels = long.raster.data
+        pixels.withUnsafeMutableBytes { out in
+            screen.raster.data.withUnsafeBytes { last in
+                ScrollIndicator.reconcile(out, with: last, width: 420, height: 440, total: 1200, part: 0..<420, footer: 440)
+            }
+        }
+        let expected = Paper(420, 1200, 0xFFFFFF)
+        expected.rect(390, 0, 4, 1200, 0x000000)
+        expected.rect(404, 1142, 12, 48, 0x7F7F7F)
+        #expect(pixels == expected.raster.data)
+    }
+}
+
+/// Kanif's changes around Ruban's engine.
+struct ScrollCaptureKanifTests {
+    /// The size limit: a page of text 62,000 rows tall, 760 px wide, scrolled 180 px per picture, is joined
+    /// up to 60,000 rows (Ruban stopped at 240 MB), byte for byte, then the capture stops.
+    @Test func longPageUpToTheLimit() {
+        let width = 760
+        let height = 620
+        let rows = 62_000
+        let page = Paper(width, rows, 0xFAFAFA)
+        for i in 0..<(rows / 52) {
+            let y = CGFloat(i * 52 + 40)
+            page.label(String(format: "L%05d · ligne de contrôle %d", i, i * 7 % 1000), 40, y, 28, 0x222222)
+            if i % 9 == 0 { page.rect(420, y - 30, 280, 40, (i * 37) % 0xFFFFFF) }
+        }
+        let doc = page.raster
+        let ribbon = WindowRibbon()
+        var offset = 0
+        while offset + height <= rows, !ribbon.limit {
+            ribbon.take(Raster(w: width, h: height, data: doc.slice(offset, offset + height)))
+            offset += 180
+        }
+        let image = ribbon.composed()!
+        #expect(ribbon.limit)
+        #expect(image.h > 59_000 && image.h <= 60_000)
+        #expect(image.data == doc.slice(0, image.h))
+    }
+
+    /// The way back: what the film measured, converted with how far the content moved for what was sent.
+    @Test func wayBackMeasured() {
+        // An app that scrolls one point per point sent: back by what was sent.
+        #expect(ScrollCapture.pointsBack(travelled: 2_000, scale: 2, sent: 1_000) == 1_000)
+        // The Finder, about four fifths: 800 points moved for 1,000 sent, back by 1,000.
+        #expect(ScrollCapture.pointsBack(travelled: 1_600, scale: 2, sent: 1_000) == 1_000)
+        // Nothing sent (you scrolled yourself): one for one.
+        #expect(ScrollCapture.pointsBack(travelled: 1_200, scale: 2, sent: 0) == 600)
+        // Nothing moved: nothing to go back.
+        #expect(ScrollCapture.pointsBack(travelled: 0, scale: 2, sent: 500) == 0)
+    }
+}
