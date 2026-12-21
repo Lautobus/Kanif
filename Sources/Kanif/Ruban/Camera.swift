@@ -1,5 +1,6 @@
 // From Ruban 0.6.1 (Lautobus's scrolling capture app). Kanif's changes: `zone` (the part of the window filmed),
-// `Glide.sent`; without Ruban's measuring mode and drawing helper. See ScrollCapture.swift.
+// `Glide.sent`, the preview of the tall picture so far (`PreviewFeed`) instead of the picture filmed just now;
+// without Ruban's measuring mode and drawing helper. See ScrollCapture.swift.
 import AppKit
 import ApplicationServices
 import CoreMedia
@@ -9,7 +10,8 @@ struct Reading {
     let width: Int, height: Int, lost: Int, delta: Int, back: Int
     let centers: [Double], offsets: [Int], active: Int
     let atLimit: Bool
-    let preview: CGImage?
+    /// Kanif: the tall picture so far, shrunk, about ten times a second; nil in between.
+    let preview: PreviewFeed.Update?
 }
 
 /// Films the window and joins each picture as it comes, on one queue of its own, without waiting for the wheel's loop.
@@ -22,6 +24,7 @@ final class Camera: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Senda
     private(set) var pixelScale: CGFloat = 1
     private var crop = CGRect.zero
     private var previousPreview = 0.0
+    private let feed = PreviewFeed(width: PreviewFeed.width)
     var read: ((Reading) -> Void)?
     var problem: ((String) -> Void)?
 
@@ -77,20 +80,9 @@ final class Camera: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Senda
         else { return }
         let step = ribbon.take(frame)
         let now = ProcessInfo.processInfo.systemUptime
-        let refresh = now - previousPreview > 0.2
+        let refresh = now - previousPreview > PreviewFeed.interval
         if refresh { previousPreview = now }
-        var preview: CGImage?
-        if refresh {
-            let w = 188
-            let h = max(1, min(320, w * frame.h / frame.w))
-            let small = CGContext(
-                data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4 * w,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-            small?.interpolationQuality = .high
-            small?.draw(frame.image, in: CGRect(x: 0, y: 0, width: w, height: h))
-            preview = small?.makeImage()
-        }
+        let preview = refresh ? feed.update(ribbon) : nil
         let value = Reading(
             width: ribbon.width, height: ribbon.height, lost: ribbon.failures,
             delta: step == .advance || step == .returning ? ribbon.lastDelta : 0,

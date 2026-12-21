@@ -285,4 +285,89 @@ struct ScrollCaptureKanifTests {
         // Nothing moved: nothing to go back.
         #expect(ScrollCapture.pointsBack(travelled: 0, scale: 2, sent: 500) == 0)
     }
+
+    /// The preview: its pieces, one below the other, then the end still moving, are the tall picture shrunk, as
+    /// it grows; the picture itself is the same with or without it.
+    @Test func previewIsTheTallPictureShrunk() {
+        let ribbon = WindowRibbon(), alone = WindowRibbon()
+        let feed = PreviewFeed(width: PreviewFeed.width)
+        var pieces = [CGImage](), live: CGImage?
+        for (n, y) in (0...300).map({ $0 * 2480 / 300 }).enumerated() {
+            let f = RubanSpecimen.viewport(y)
+            ribbon.take(f)
+            alone.take(f)
+            guard n % 6 == 0, let update = feed.update(ribbon) else { continue }
+            if update.restart { pieces = [] }
+            if let added = update.added { pieces.append(added) }
+            live = update.live
+            // At every moment, as tall as the tall picture so far, shrunk.
+            let shown = pieces.reduce(0) { $0 + $1.height } + (live?.height ?? 0)
+            let expected = Double(ribbon.height) * Double(PreviewFeed.width) / Double(ribbon.width)
+            #expect(abs(Double(shown) - expected) <= 1, "\(n): \(shown) for \(expected)")
+        }
+        let whole = ribbon.composed()!
+        #expect(whole.data == alone.composed()!.data)
+        let shrunk = PreviewFeed.shrink(whole, from: 0, width: PreviewFeed.width,
+                                        height: Int((Double(whole.h) * Double(PreviewFeed.width) / Double(whole.w)).rounded()))!
+        let a = Self.pixels(pieces + [live!]), b = Self.pixels([shrunk])
+        let count = min(a.count, b.count)
+        let difference = (0..<count).reduce(0) { $0 + abs(Int(a[$1]) - Int(b[$1])) }
+        #expect(Double(difference) / Double(count) < 4, "\(Double(difference) / Double(count)) a byte")
+    }
+
+    /// Images one below the other, as their bytes.
+    private static func pixels(_ images: [CGImage]) -> [UInt8] {
+        let w = images[0].width, h = images.reduce(0) { $0 + $1.height }
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let c = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        var top = h
+        for image in images {
+            top -= image.height
+            c.draw(image, in: CGRect(x: 0, y: top, width: image.width, height: image.height))
+        }
+        return bytes
+    }
+
+    /// Where the preview goes: beside the part filmed when there's room; else inside, clear of every point
+    /// where the wheel may act and of the capsule.
+    @Test func previewPlace() {
+        let width = ScrollCapture.previewWidth + ScrollCapture.previewChrome
+        let tallest = ScrollCapture.previewTallest + ScrollCapture.previewChrome
+        let visible = CGRect(x: 0, y: 0, width: 1728, height: 1080)
+        func clear(_ slot: (frame: CGRect, fromTop: Bool)?, _ avoid: [CGPoint], _ capsule: CGRect) -> Bool {
+            guard let slot else { return false }
+            return visible.contains(slot.frame) && !slot.frame.intersects(capsule)
+                && avoid.allSatisfy { !slot.frame.insetBy(dx: -24, dy: -24).contains($0) }
+        }
+        // Chrome as wide as the screen, clicked in the middle, the capsule above the page: inside, top right,
+        // as tall as it may be.
+        let page = CGRect(x: 2, y: 0, width: 1725, height: 990)
+        let capsule = CGRect(x: 564, y: 1000, width: 600, height: 50)
+        var avoid = [CGPoint(x: 864, y: 500), CGPoint(x: page.minX + page.width * 0.62, y: page.maxY - page.height * 0.34)]
+        var slot = ScrollCapture.previewSlot(width: width, area: page, visible: visible, avoid: avoid, capsule: capsule, tallest: tallest)
+        #expect(clear(slot, avoid, capsule) && slot?.fromTop == true && slot?.frame.maxX == page.maxX - 8 && slot?.frame.height == tallest)
+        // Clicked near the top right: on the left.
+        avoid[0] = CGPoint(x: 1600, y: 900)
+        slot = ScrollCapture.previewSlot(width: width, area: page, visible: visible, avoid: avoid, capsule: capsule, tallest: tallest)
+        #expect(clear(slot, avoid, capsule) && slot?.frame.minX == page.minX + 8)
+        // A panel on the right, where the wheel will go once the page is done: on the left.
+        avoid = [CGPoint(x: 864, y: 500)] + [0.52, 0.57].map { CGPoint(x: page.minX + page.width * 0.93, y: page.maxY - page.height * $0) }
+        slot = ScrollCapture.previewSlot(width: width, area: page, visible: visible, avoid: avoid, capsule: capsule, tallest: tallest)
+        #expect(clear(slot, avoid, capsule) && slot?.frame.minX == page.minX + 8)
+        // A window with room beside it: beside, on the right, from its top.
+        let narrow = CGRect(x: 500, y: 200, width: 700, height: 700)
+        slot = ScrollCapture.previewSlot(width: width, area: narrow, visible: visible, avoid: [CGPoint(x: 850, y: 550)],
+                                         capsule: CGRect(x: 550, y: 140, width: 600, height: 50), tallest: tallest)
+        #expect(slot?.frame.minX == narrow.maxX + 8 && slot?.frame.maxY == narrow.maxY && slot?.fromTop == true)
+        // A low strip as wide as the screen: a small one in its corner; lower still, none.
+        var strip = CGRect(x: 2, y: 400, width: 1725, height: 150)
+        slot = ScrollCapture.previewSlot(width: width, area: strip, visible: visible, avoid: [CGPoint(x: 864, y: 475)],
+                                         capsule: CGRect(x: 564, y: 340, width: 600, height: 50), tallest: tallest)
+        #expect(clear(slot, [CGPoint(x: 864, y: 475)], CGRect(x: 564, y: 340, width: 600, height: 50)) && slot?.frame.height == 134)
+        strip.size.height = 100
+        slot = ScrollCapture.previewSlot(width: width, area: strip, visible: visible, avoid: [CGPoint(x: 864, y: 450)],
+                                         capsule: CGRect(x: 564, y: 340, width: 600, height: 50), tallest: tallest)
+        #expect(slot == nil)
+    }
 }

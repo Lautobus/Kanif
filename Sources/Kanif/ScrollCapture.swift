@@ -25,10 +25,21 @@ final class ScrollCapture: ObservableObject {
     @Published private(set) var warning: String?
     /// What the capture is doing, as Ruban's status says it.
     @Published private(set) var status = "Connecting to the window…"
-    /// The window as filmed just now, shrunk.
-    @Published private(set) var preview: CGImage?
+    /// The tall picture so far, shrunk (PreviewFeed): the rows joined, piece after piece, then the end still
+    /// moving under them. Only the end that can show is kept.
+    @Published private(set) var joined: [PreviewPiece] = []
+    @Published private(set) var moving: CGImage?
 
-    static let previewWidth: CGFloat = 170
+    struct PreviewPiece: Identifiable {
+        let id: Int
+        let image: CGImage
+    }
+
+    /// The preview: the picture's width and its tallest, and its plate and the room for its shadow around it
+    /// (points).
+    nonisolated static let previewWidth = CGFloat(PreviewFeed.width) / 2
+    nonisolated static let previewTallest: CGFloat = 520
+    nonisolated static let previewChrome = 2 * (KanifUI.Space.s + KanifUI.Plate.shadowRoom)
     private(set) var isRunning = false
 
     // Ruban's capture (Studio's own state, same names).
@@ -70,6 +81,10 @@ final class ScrollCapture: ObservableObject {
     private var yourPointer: CGPoint?
     private var capsule: NSPanel?
     private var previewPanel: NSPanel?
+    /// Where the preview may grow, once placed.
+    private var previewRoom: (frame: CGRect, fromTop: Bool)?
+    private var previewPlaced = false
+    private var pieces = 0
     private var keyMonitors: [Any] = []
 
     static func run(_ m: ToolboxModel) async {
@@ -132,7 +147,7 @@ final class ScrollCapture: ObservableObject {
             paused = false
             gesture.usePhases = false; fallbackSince = 0
             lastWindowCheck = 0; lost = 0; back = 0; entered = 0; slowdown = 1
-            preview = nil; screens = 1; warning = nil
+            joined = []; moving = nil; screens = 1; warning = nil
             phase = automatic ? .scrolling : .manual
             status = "Connecting to the window…"
             device.read = { [weak self, weak device] info in
@@ -183,12 +198,14 @@ final class ScrollCapture: ObservableObject {
             if centers.count > 1 {
                 destination.x = area.minX + centers[activePane] * area.width
             }
+            placePreview()
         }
+        // Kanif: the preview follows the film, whatever the wheel does.
+        if let update = info.preview { showPreview(update) }
         positions = info.offsets
         pending.removeAll { companions[$0]?.exhausted == true }
         if info.offsets.contains(where: { $0 > 0 }) { anyMotion = true }
         if info.active != activePane && automatic { return }
-        if let shot = info.preview { preview = shot }
         screens = max(1, Int((Double(info.height) / Double(max(1, readingHeight))).rounded(.up)))
         lost = info.lost; back = info.back
         if info.delta != 0 {
@@ -423,6 +440,8 @@ final class ScrollCapture: ObservableObject {
         [capsule, previewPanel].forEach { $0?.orderOut(nil) }
         capsule = nil
         previewPanel = nil
+        previewRoom = nil
+        previewPlaced = false
     }
 
     /// Return: Done, Esc: cancel. Keys typed in other apps only reach Kanif with the Accessibility
@@ -451,9 +470,9 @@ final class ScrollCapture: ObservableObject {
 
     // MARK: Windows
 
-    /// The capsule below the part filmed (above it, or inside at the bottom, when there's no room), the
-    /// preview beside it; never over the point where the wheel acts: the wheel goes to the window under
-    /// the pointer, and Ruban checks that it's the one chosen.
+    /// The capsule below the part filmed (above it, or inside at the bottom, when there's no room); never over
+    /// the point where the wheel acts: the wheel goes to the window under the pointer, and Ruban checks that
+    /// it's the one chosen. The preview comes with the first picture (`placePreview`).
     private func showWindows() {
         closeUp()
         let screen = Floating.screen(at: NSPoint(x: area.midX, y: area.midY))
@@ -471,26 +490,118 @@ final class ScrollCapture: ObservableObject {
         capsule.setFrameOrigin(origin)
         capsule.orderFrontRegardless()
         self.capsule = capsule
-
-        let previewPanel = Floating.window(NSHostingView(rootView: ScrollPreviewView(session: self)), .control)
-        let pw = previewPanel.frame.width, ph = previewPanel.frame.height
-        var px = area.maxX + 12
-        if px + pw > visible.maxX { px = area.minX - 12 - pw }
-        // Only beside the part filmed: over it, it would be in the way of the wheel.
-        if px >= visible.minX {
-            previewPanel.setFrameOrigin(NSPoint(x: px, y: min(area.maxY, visible.maxY) - ph))
-            previewPanel.orderFrontRegardless()
-            self.previewPanel = previewPanel
-        }
+        placePreview()
     }
 
-    /// Developer aid: a session in a given state, for the capsule's snapshot.
-    static func preview(_ phase: Phase, screens: Int, status: String, warning: String? = nil) -> ScrollCapture {
+    // MARK: Preview
+
+    /// Once the capsule is up and the first picture has said where the film's panels are: the preview's place,
+    /// clear of every point where the wheel may act (where you clicked, the panels' middles, Ruban's second
+    /// try) and of the capsule.
+    private func placePreview() {
+        guard !previewPlaced, established, let capsule else { return }
+        previewPlaced = true
+        let x = { (c: Double) in self.area.minX + c * self.area.width }
+        var avoid = [destination, NSPoint(x: x(0.62), y: area.maxY - area.height * 0.34)]
+        for c in centers {
+            avoid += [0.52, 0.57].map { NSPoint(x: x(c), y: area.maxY - area.height * $0) } + [NSPoint(x: x(c), y: destination.y)]
+        }
+        let visible = Floating.screen(at: NSPoint(x: area.midX, y: area.midY)).visibleFrame
+        guard let room = Self.previewSlot(width: Self.previewWidth + Self.previewChrome, area: area, visible: visible, avoid: avoid,
+                                          capsule: capsule.frame, tallest: Self.previewTallest + Self.previewChrome) else { return }
+        let host = NSHostingView(rootView: ScrollPreviewView(session: self))
+        host.sizingOptions = [] // its size is the one set here, as it grows
+        let start = NSRect(x: room.frame.minX, y: room.fromTop ? room.frame.maxY - Self.previewChrome : room.frame.minY,
+                           width: room.frame.width, height: Self.previewChrome)
+        previewPanel = Floating.window(host, .control, frame: start)
+        previewRoom = room
+        fitPreview()
+    }
+
+    /// Kanif: the tall picture so far in the preview (see PreviewFeed); the pieces above what can show go.
+    private func showPreview(_ update: PreviewFeed.Update) {
+        if update.restart { joined = [] }
+        if let added = update.added {
+            pieces += 1
+            joined.append(PreviewPiece(id: pieces, image: added))
+        }
+        moving = update.live
+        var room = Int(Self.previewTallest) * 2 - (moving?.height ?? 0)
+        var first = joined.count
+        while first > 0 && room > 0 {
+            first -= 1
+            room -= joined[first].image.height
+        }
+        if first > 0 { joined.removeFirst(first) }
+        fitPreview()
+    }
+
+    /// The preview as tall as its picture, up to the room it has: it grows from its top down (or from its bottom
+    /// up, low in the window), and shows when there's a picture.
+    private func fitPreview() {
+        guard let panel = previewPanel, let room = previewRoom else { return }
+        let picture = CGFloat(joined.reduce(0) { $0 + $1.image.height } + (moving?.height ?? 0)) / 2
+        guard picture > 0 else { return }
+        let height = min(room.frame.height, (picture + Self.previewChrome).rounded(.up))
+        var frame = panel.frame
+        if abs(frame.height - height) >= 1 {
+            if room.fromTop { frame.origin.y = frame.maxY - height }
+            frame.size.height = height
+            panel.setFrame(frame, display: true)
+        }
+        if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    /// Where the preview goes (AppKit points): beside the part filmed when it fits there, else inside it, in the
+    /// corner where it can be the tallest without covering a point where the wheel acts (`avoid`) or the capsule.
+    /// `fromTop`: it grows down from the frame's top, else up from its bottom. nil: no room anywhere.
+    nonisolated static func previewSlot(width: CGFloat, area: CGRect, visible: CGRect, avoid: [CGPoint], capsule: CGRect,
+                                        tallest: CGFloat) -> (frame: CGRect, fromTop: Bool)? {
+        let gap: CGFloat = 8, clear: CGFloat = 24
+        let top = min(area.maxY, visible.maxY), bottom = max(area.minY, visible.minY)
+        let fits = { (x: CGFloat) in x >= visible.minX && x + width <= visible.maxX }
+        // How tall it can be at `x`, from `edge` towards `limit`.
+        func room(_ x: CGFloat, _ edge: CGFloat, _ fromTop: Bool, _ limit: CGFloat) -> CGFloat {
+            var room = min(tallest, fromTop ? edge - limit : limit - edge)
+            for p in avoid where p.x > x - clear && p.x < x + width + clear {
+                if fromTop, p.y < edge + clear { room = min(room, edge - p.y - clear) }
+                if !fromTop, p.y > edge - clear { room = min(room, p.y - edge - clear) }
+            }
+            let c = capsule.insetBy(dx: -gap, dy: -gap)
+            if !capsule.isEmpty, c.maxX > x, c.minX < x + width {
+                if fromTop, c.minY < edge { room = min(room, edge - c.maxY) }
+                if !fromTop, c.maxY > edge { room = min(room, c.minY - edge) }
+            }
+            return room
+        }
+        // Beside, from the top of the part filmed down.
+        for x in [area.maxX + gap, area.minX - gap - width] where fits(x) {
+            let r = room(x, top, true, visible.minY)
+            if r >= 200 { return (CGRect(x: x, y: top - r, width: width, height: r), true) }
+        }
+        // Inside: from the top, then from the bottom, on the right, then on the left; the tallest.
+        var best: (frame: CGRect, fromTop: Bool)?
+        for fromTop in [true, false] {
+            for x in [area.maxX - gap - width, area.minX + gap] where fits(x) {
+                let edge = fromTop ? top - gap : bottom + gap
+                let r = room(x, edge, fromTop, fromTop ? bottom + gap : top - gap)
+                if r >= 120, r > best?.frame.height ?? 0 {
+                    best = (CGRect(x: x, y: fromTop ? edge - r : edge, width: width, height: r), fromTop)
+                }
+            }
+        }
+        return best
+    }
+
+    /// Developer aid: a session in a given state, for the capsule's and the preview's snapshots.
+    static func preview(_ phase: Phase, screens: Int, status: String, warning: String? = nil,
+                        picture: [PreviewFeed.Update] = []) -> ScrollCapture {
         let s = ScrollCapture()
         s.phase = phase
         s.screens = screens
         s.status = status
         s.warning = warning
+        picture.forEach(s.showPreview)
         return s
     }
 }
@@ -530,32 +641,85 @@ enum ScrollZones {
     }
 }
 
-/// The window as filmed just now, shrunk.
+/// The tall picture so far, shrunk, its newest end at the bottom: it grows as the page goes by. On Kanif's plate,
+/// as the capsule; its window gives its height.
 struct ScrollPreviewView: View {
     @ObservedObject var session: ScrollCapture
+    private let picture = RoundedRectangle(cornerRadius: KanifUI.Plate.radius - KanifUI.Space.s, style: .continuous)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: KanifUI.Space.s) {
-            HStack {
-                Text("Preview").font(.system(size: KanifUI.Size.secondary, weight: .semibold)).foregroundStyle(.white)
-                Spacer()
-                Text(counted(session.screens, "screen"))
-                    .font(.system(size: KanifUI.Size.small).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
-            }
-            Group {
-                if let image = session.preview {
-                    Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
-                } else {
-                    Color.white.opacity(0.06)
-                }
-            }
-            .frame(width: ScrollCapture.previewWidth, height: 220, alignment: .top)
-            .clipped()
+        VStack(spacing: 0) {
+            ForEach(session.joined) { Image(decorative: $0.image, scale: 2) }
+            if let moving = session.moving { Image(decorative: moving, scale: 2) }
         }
+        .frame(width: ScrollCapture.previewWidth)
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .clipShape(picture)
+        .overlay(picture.strokeBorder(KanifUI.lineColor, lineWidth: 0.5)) // a white page on a white plate
         .padding(KanifUI.Space.s)
-        .frame(width: ScrollCapture.previewWidth + 2 * KanifUI.Space.s)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.13).opacity(0.94)))
-        .padding(4)
+        .plate()
+        .padding(KanifUI.Plate.shadowRoom)
+    }
+}
+
+/// The tall picture so far, shrunk to `width` pixels, as the film goes (on the camera's queue): the rows joined
+/// since last time, to add below the others, and the end still moving under them, as Ruban's `Ribbon` holds
+/// them. It follows the part scrolled now; another (the next panel) starts it again.
+final class PreviewFeed {
+    /// Two pixels a point: 170 points wide.
+    static let width = 340
+    /// Seconds between two updates: the picture grows smoothly, the film isn't held up.
+    static let interval = 0.1
+
+    struct Update {
+        /// Drop the pieces before: another part is filmed.
+        let restart: Bool
+        let added: CGImage?
+        let live: CGImage?
+    }
+
+    let width: Int
+    private var track = -1
+    /// The rows shown already, and their height in the preview.
+    private var rows = 0, pixels = 0
+
+    init(width: Int) { self.width = width }
+
+    func update(_ ribbon: WindowRibbon) -> Update? {
+        let i = ribbon.active
+        guard ribbon.tracks.indices.contains(i) else { return nil }
+        let t = ribbon.tracks[i]
+        guard t.width > 0, let live = t.live else { return nil }
+        let restart = i != track
+        if restart {
+            track = i
+            rows = 0
+            pixels = 0
+        }
+        var added: CGImage?
+        let settled = t.settledRows
+        let target = Int((Double(settled) * Double(width) / Double(t.width)).rounded())
+        if settled > rows, target > pixels {
+            added = Self.shrink(Raster(w: t.width, h: settled - rows, data: t.settled(from: rows)), from: 0, width: width,
+                                height: target - pixels)
+            rows = settled
+            pixels = target
+        }
+        let height = Int((Double(live.picture.h - live.from) * Double(width) / Double(t.width)).rounded())
+        return Update(restart: restart, added: added, live: Self.shrink(live.picture, from: live.from, width: width, height: height))
+    }
+
+    /// The rows of `picture` from `from` on, drawn `width` × `height`.
+    static func shrink(_ picture: Raster, from: Int, width: Int, height: Int) -> CGImage? {
+        guard height > 0, from < picture.h,
+              let part = picture.image.cropping(to: CGRect(x: 0, y: from, width: picture.w, height: picture.h - from)),
+              let small = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        small.interpolationQuality = .high
+        small.draw(part, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return small.makeImage()
     }
 }
 

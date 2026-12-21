@@ -1,5 +1,6 @@
-// From Ruban 0.6.1 (Lautobus's scrolling capture app). Kanif's changes: `budget`, the size limit; without the PNG
-// export of Ruban's own window. See ScrollCapture.swift.
+// From Ruban 0.6.1 (Lautobus's scrolling capture app). Kanif's changes: `budget`, the size limit; `settledRows`,
+// `settled` and `live`, read only, for the preview; without the PNG export of Ruban's own window. See
+// ScrollCapture.swift.
 import CoreGraphics
 import Foundation
 
@@ -211,6 +212,12 @@ final class Ribbon {
         tail = f
         return .advance
     }
+
+    /// Kanif, for the preview, read only: the rows at the top of the tall picture that won't change any more,
+    /// those from `row` on, and the last picture with the first of its rows that goes below them.
+    var settledRows: Int { width == 0 ? 0 : prefix.count / (width * 4) }
+    func settled(from row: Int) -> Data { prefix.subdata(in: min(prefix.count, row * width * 4)..<prefix.count) }
+    var live: (picture: Raster, from: Int)? { tail.map { ($0, startRow) } }
 
     func composed() -> Raster? {
         guard let tail else { return nil }
