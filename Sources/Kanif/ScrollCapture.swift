@@ -11,8 +11,8 @@ import SwiftUI
 /// `Glide` scrolls with plain wheel events where the pointer is, put once where you clicked; `NativePane`
 /// and `Companion` scroll the panels beside it. This class drives them as Ruban's `Studio` does (`pulse`,
 /// `receive`, `couple`, `advancePane`, `finish`, line for line). Kanif adds only: the window chosen with
-/// its selector (and the part of it that lit up), its capsule, the picture to macOS's thumbnail, and the
-/// window and the pointer back where they were.
+/// its selector (and the part of it that lit up), its capsule and preview, the picture copied or saved as
+/// the other captures' (the row's value, or its bar), and the window and the pointer back where they were.
 /// Without the Accessibility permission, you scroll yourself and the film follows.
 @MainActor
 final class ScrollCapture: ObservableObject {
@@ -77,6 +77,8 @@ final class ScrollCapture: ObservableObject {
 
     // Kanif's own.
     private var model: ToolboxModel?
+    /// What becomes of the picture: the row's value, or the bar's.
+    private var result = CaptureResult.save
     /// Where your pointer was when the capture started: it goes back there.
     private var yourPointer: CGPoint?
     private var capsule: NSPanel?
@@ -92,13 +94,15 @@ final class ScrollCapture: ObservableObject {
         m.closePanel()
         try? await Task.sleep(for: KanifUI.clearOfScreen)
         let selector = ZoneSelector.shared
+        let setting = m.afterSelecting[.scroll]?.result
         selector.hoverZone = { point, window in ScrollZones.zone(at: point, in: window) }
-        let chosen = await selector.selectWindow(.scroll)
+        let chosen = await selector.selectWindow(setting == nil ? .ask : .scroll, scrolling: true)
         selector.hoverZone = nil
-        guard let chosen, let click = selector.windowClick else {
+        guard let chosen, let click = selector.windowClick, let result = setting ?? selector.result else {
             m.reactivatePreviousApp()
             return
         }
+        shared.result = result == .copy ? .copy : .save
         await shared.begin(windowID: chosen.windowID, zone: selector.windowZone, click: click, model: m)
     }
 
@@ -380,8 +384,9 @@ final class ScrollCapture: ObservableObject {
     func finish() { finish(why: "") }
     func cancel() { finish(why: "", discard: true) }
 
-    /// Ruban's `finish`: the film stops, the tall picture is put together. Then Kanif's: the picture to
-    /// macOS's thumbnail (unless cancelled), the window back where it was, the pointer too.
+    /// Ruban's `finish`: the film stops, the tall picture is put together. Then Kanif's: the picture copied or
+    /// to macOS's thumbnail, as the row or the bar said (unless cancelled), the window back where it was, the
+    /// pointer too.
     private func finish(why: String = "", discard: Bool = false) {
         guard let device = camera, let target = picked else { return }
         camera = nil
@@ -394,8 +399,7 @@ final class ScrollCapture: ObservableObject {
         Task {
             let image = await device.stop()
             if !discard, let image, let m = model {
-                ScreenshotUI.playShutter()
-                ScreenshotUI.show(image.image, scale: device.pixelScale, folder: m.captureFolderURL)
+                Capture.deliver(image.image, scale: device.pixelScale, result, m)
             }
             await returnToStart(Self.pointsBack(travelled: travelled, scale: device.pixelScale, sent: sent), target: target)
             isRunning = false

@@ -95,8 +95,12 @@ final class ZoneSelector {
     private var screenContinuation: CheckedContinuation<NSScreen?, Never>?
     /// What the bar was told to do with the last choice (the `ask` action).
     private(set) var result: CaptureResult?
-    /// Window mode, `ask`: the window clicked, which the bar is about.
+    /// Window mode, `ask`: the window clicked, which the bar is about; where, and what lit up there.
     private(set) var chosenWindow: ScreenWindow?
+    private var chosenClick: NSPoint?
+    private var chosenZone: NSRect?
+    /// Scrolling Capture's window: the click says where it scrolls, and its bar has no Record.
+    private(set) var scrolling = false
     private(set) var mode: Mode = .zone
     /// Pointer position set by the arrow keys, until the mouse really moves.
     var pointerOverride: NSPoint?
@@ -110,6 +114,7 @@ final class ZoneSelector {
     var hoveredRect: NSRect? {
         guard let window = hoveredWindow else { return nil }
         guard let hoverZone else { return window.frame }
+        if chosenWindow != nil, let chosenZone { return chosenZone } // the part clicked, while the bar asks
         let p = pointer
         if let cache = zoneCache, cache.windowID == window.windowID, hypot(cache.point.x - p.x, cache.point.y - p.y) < 3 {
             return cache.zone ?? window.frame
@@ -172,11 +177,16 @@ final class ZoneSelector {
 
     /// The window the user clicks: its frame in global points, top-left origin (for
     /// `screencapture -R`), its id (for `screencapture -l`) and its app; nil if cancelled.
-    func selectWindow(_ action: ZoneAction) async -> (rect: CGRect, windowID: CGWindowID, app: pid_t)? {
+    /// `scrolling`: Scrolling Capture's (see `scrolling`).
+    func selectWindow(_ action: ZoneAction, scrolling: Bool = false) async -> (rect: CGRect, windowID: CGWindowID, app: pid_t)? {
         guard !isActive else { return nil }
         self.action = action
+        self.scrolling = scrolling
+        defer { self.scrolling = false }
         result = nil
         chosenWindow = nil
+        chosenClick = nil
+        chosenZone = nil
         mode = .window
         screenWindows = Self.windowsOnScreen() // before the overlay covers them
         let shots = await Self.captureScreens()
@@ -207,7 +217,10 @@ final class ZoneSelector {
     /// Window mode, `ask`: a click on a window makes it the bar's; a click on another one, that one.
     func chooseWindow() {
         chosenWindow = nil
+        chosenZone = nil
         chosenWindow = windowUnderPointer
+        chosenClick = chosenWindow == nil ? nil : pointer
+        chosenZone = chosenWindow == nil ? nil : hoveredRect
         overlays.forEach { $0.pointerMoved() }
         refresh()
     }
@@ -250,9 +263,11 @@ final class ZoneSelector {
     }
 
     func finishWindow(_ chosen: ScreenWindow?) {
-        windowClick = chosen == nil ? nil : pointer
+        windowClick = chosen == nil ? nil : chosenClick ?? pointer // asking, where the window was clicked, not the bar
         windowZone = chosen == nil ? nil : hoveredRect
         chosenWindow = nil
+        chosenClick = nil
+        chosenZone = nil
         zoneCache = nil
         close()
         let continuation = windowContinuation
@@ -424,9 +439,11 @@ final class ZoneSelector {
     // MARK: Developer aid
 
     /// Sets the state a snapshot needs (see SelectionSnapshot), without opening anything.
-    func prepareSnapshot(mode: Mode, action: ZoneAction, pointer: NSPoint, windows: [ScreenWindow] = [], offersImage: Bool = false) {
+    func prepareSnapshot(mode: Mode, action: ZoneAction, pointer: NSPoint, windows: [ScreenWindow] = [], offersImage: Bool = false,
+                         scrolling: Bool = false) {
         self.mode = mode
         self.action = action
+        self.scrolling = scrolling
         self.offersImage = offersImage
         pointerOverride = pointer
         screenWindows = windows
@@ -591,13 +608,15 @@ final class SelectionOverlay: NSView {
             bar = nil
             return
         }
-        let bar = bar ?? CaptureBarHost(choose: { [weak self] result in
+        let record = selector?.scrolling != true
+        let bar = bar ?? CaptureBarHost(record: record, choose: { [weak self] result in
             guard let self else { return }
             self.selector?.take(result, from: self)
         }, cancel: { [weak self] in self?.selector?.cancel() })
+        let size = CaptureBar.size(record: record)
         let origin = selector?.mode == .screen
-            ? NSPoint(x: (bounds.midX - CaptureBar.size.width / 2).rounded(), y: 96) // over the Dock
-            : CaptureBar.origin(for: subject, in: bounds)
+            ? NSPoint(x: (bounds.midX - size.width / 2).rounded(), y: 96) // over the Dock
+            : CaptureBar.origin(for: subject, in: bounds, size: size)
         bar.setFrameOrigin(origin)
         if bar.superview == nil { addSubview(bar) }
         self.bar = bar
@@ -1119,8 +1138,9 @@ final class SelectionOverlay: NSView {
         }
         if localPointer != nil {
             let verb = selector?.action.verb ?? "capture"
-            let hint = selector?.action == .scroll ? "Click where the window scrolls · Esc: cancel"
-                : selector?.chosenWindow != nil ? "Click another window to change · ⌘C: copy · ⌘S: save · Esc: cancel"
+            let hint = selector?.scrolling == true && selector?.chosenWindow == nil ? "Click where the window scrolls · Esc: cancel"
+                : selector?.chosenWindow != nil
+                ? "Click \(selector?.scrolling == true ? "elsewhere" : "another window") to change · ⌘C: copy · ⌘S: save · Esc: cancel"
                 : "Click a window to \(verb) it · Esc: cancel"
             drawPill(hint, center: NSPoint(x: bounds.midX, y: bounds.maxY - 48))
         }
@@ -1367,12 +1387,13 @@ enum SelectionSnapshot {
             ("10-ask-screen", .screen, NSPoint(x: 640, y: 420), { _ in }),
             ("11-read-aim", .zone, NSPoint(x: 360, y: 569), { _ in }),
             ("12-read-area", .zone, NSPoint(x: 700, y: 330), { $0.setSnapshotState(area: area, hot: true) }),
+            ("13-ask-scroll", .window, NSPoint(x: 640, y: 420), { $0.setSnapshotState(hot: true) }),
         ]
         for (name, mode, pointer, setup) in states {
             let selector = ZoneSelector()
             let asking = name.contains("ask"), reading = name.contains("read")
             selector.prepareSnapshot(mode: mode, action: asking ? .ask : reading ? .readCode : .capture, pointer: pointer,
-                                     windows: mode == .window ? [window] : [], offersImage: reading)
+                                     windows: mode == .window ? [window] : [], offersImage: reading, scrolling: name.contains("scroll"))
             if asking, mode == .window { selector.chooseWindow() }
             let overlay = SelectionOverlay(frame: screen, screenFrame: screen, image: background, scale: scale, selector: selector)
             setup(overlay)

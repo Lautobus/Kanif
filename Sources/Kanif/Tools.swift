@@ -40,12 +40,12 @@ struct ToolValue {
     /// What a capture does once its target is chosen: ask with the bar, or go straight to one result.
     /// Choosing one in the menu takes the capture at once, and keeps it for the next ones.
     static func result(of target: CaptureTarget) -> ToolValue {
-        ToolValue(label: "Capture \(target.title), after selecting", text: { m, _ in (m.afterSelecting[target] ?? .ask).short },
+        ToolValue(label: "\(target.name), after selecting", text: { m, _ in (m.afterSelecting[target] ?? .ask).short },
                   help: { m in
                       let after = m.afterSelecting[target] ?? .ask
                       return (after == .ask ? "Asks what to do once selected." : "\(after.title), straight after selecting.") + " Click to capture another way."
                   }, lines: { m, tool in
-                      AfterSelecting.allCases.map { after in
+                      target.choices.map { after in
                           .choice(after.title, chosen: (m.afterSelecting[target] ?? .ask) == after) {
                               m.setAfterSelecting(target, after)
                               m.run(tool)
@@ -104,7 +104,8 @@ enum ToolCatalog {
              value: .result(of: .screen),
              run: { m in await Capture.screen(m) }),
         Tool(id: "scroll-capture", name: "Scrolling Capture…", shortName: "Scrolling Capture", symbol: .scroll, group: .capture,
-             help: "Click a window where it scrolls (only that part lights up when its app tells Kanif): Kanif scrolls it to the end, makes one tall picture and puts it back where it was. Return stops there, Esc cancels. Needs the Accessibility permission to scroll by itself.",
+             help: "Click a window where it scrolls (only that part lights up when its app tells Kanif), then copy or save it: Kanif scrolls it to the end, makes one tall picture and puts it back where it was. Return stops there, Esc cancels. Needs the Accessibility permission to scroll by itself.",
+             value: .result(of: .scroll),
              run: { m in await ScrollCapture.run(m) }),
 
         // MARK: Pick

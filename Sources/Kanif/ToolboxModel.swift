@@ -5,15 +5,20 @@ import UniformTypeIdentifiers
 
 /// What a capture takes.
 enum CaptureTarget: String, CaseIterable {
-    case area, window, screen
+    case area, window, screen, scroll
 
-    var title: String {
+    /// Its tool's name.
+    var name: String {
         switch self {
-        case .area: "Area"
-        case .window: "Window"
-        case .screen: "Screen"
+        case .area: "Capture Area"
+        case .window: "Capture Window"
+        case .screen: "Capture Screen"
+        case .scroll: "Scrolling Capture"
         }
     }
+
+    /// What its row offers: Scrolling Capture makes a picture, which isn't recorded.
+    var choices: [AfterSelecting] { self == .scroll ? [.ask, .copy, .save] : AfterSelecting.allCases }
 }
 
 /// The order of the panel's tools.

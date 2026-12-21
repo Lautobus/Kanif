@@ -1,11 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// The bar beside what has just been chosen on the frozen screen: Copy, Save…, Record, and a cross
-/// to cancel. It is the only thing that acts then: a click inside the area or Return does nothing.
+/// The bar beside what has just been chosen on the frozen screen: Copy, Save…, Record (not for Scrolling
+/// Capture, a picture), and a cross to cancel. It is the only thing that acts then: a click inside the area or
+/// Return does nothing.
 struct CaptureBar: View {
-    static let size = CGSize(width: 357, height: KanifUI.Plate.height)
+    static func size(record: Bool) -> CGSize { CGSize(width: record ? 357 : 248, height: KanifUI.Plate.height) }
 
+    var record = true
     let choose: (CaptureResult) -> Void
     let cancel: () -> Void
 
@@ -21,17 +23,19 @@ struct CaptureBar: View {
             }
             .frame(width: 101)
             divider
-            BarButton(title: "Record", help: "A video, until you press Stop", action: { choose(.record) }) {
-                Circle().fill(Color(nsColor: KanifUI.record)).frame(width: 14, height: 14)
+            if record {
+                BarButton(title: "Record", help: "A video, until you press Stop", action: { choose(.record) }) {
+                    Circle().fill(Color(nsColor: KanifUI.record)).frame(width: 14, height: 14)
+                }
+                .frame(width: 109)
+                divider
             }
-            .frame(width: 109)
-            divider
             BarButton(title: nil, help: "Cancel (Esc)", action: cancel) {
                 Image(systemName: "xmark").font(.system(size: KanifUI.Glyph.small, weight: .regular))
             }
         }
         .padding(.horizontal, KanifUI.Space.xxs)
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size(record: record).width, height: KanifUI.Plate.height)
         .plate()
     }
 
@@ -40,7 +44,7 @@ struct CaptureBar: View {
     /// Where the bar goes for a chosen rectangle: centred under it; above it when there is no room
     /// below; else at the bottom, inside it (the picture comes from the frozen screen, so the bar
     /// is never in it). `taken`: what the top of the screen already holds (the hint).
-    static func origin(for chosen: NSRect, in bounds: NSRect, gap: CGFloat = 11, taken: CGFloat = 64) -> NSPoint {
+    static func origin(for chosen: NSRect, in bounds: NSRect, size: CGSize, gap: CGFloat = 11, taken: CGFloat = 64) -> NSPoint {
         let visible = chosen.intersection(bounds)
         let x = min(max((visible.midX - size.width / 2).rounded(), bounds.minX + 10), bounds.maxX - size.width - 10)
         if visible.minY - gap - size.height >= bounds.minY + 10 {
@@ -150,7 +154,7 @@ final class BarHost<Bar: View>: NSView {
 typealias CaptureBarHost = BarHost<CaptureBar>
 
 extension BarHost where Bar == CaptureBar {
-    convenience init(choose: @escaping (CaptureResult) -> Void, cancel: @escaping () -> Void) {
-        self.init(CaptureBar(choose: choose, cancel: cancel), size: CaptureBar.size)
+    convenience init(record: Bool, choose: @escaping (CaptureResult) -> Void, cancel: @escaping () -> Void) {
+        self.init(CaptureBar(record: record, choose: choose, cancel: cancel), size: CaptureBar.size(record: record))
     }
 }

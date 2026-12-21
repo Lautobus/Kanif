@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import CoreVideo
 import Foundation
@@ -369,5 +370,63 @@ struct ScrollCaptureKanifTests {
         slot = ScrollCapture.previewSlot(width: width, area: strip, visible: visible, avoid: [CGPoint(x: 864, y: 450)],
                                          capsule: CGRect(x: 564, y: 340, width: 600, height: 50), tallest: tallest)
         #expect(slot == nil)
+    }
+}
+
+/// Scrolling Capture's row value and bar: the same as the other captures', without Record.
+@MainActor struct ScrollCaptureResultTests {
+    /// Its row offers Ask, Copy and Save, the other captures' words; Record stays theirs.
+    @Test func rowOffersAskCopySave() {
+        #expect(CaptureTarget.scroll.choices == [.ask, .copy, .save])
+        #expect(CaptureTarget.window.choices == AfterSelecting.allCases)
+        let m = ToolboxModel()
+        let tool = ToolCatalog.all.first { $0.id == "scroll-capture" }!
+        let lines = tool.value!.lines(m, tool)
+        #expect(lines.map(\.title) == ["Ask every time", "Copy", "Save"])
+        #expect(tool.value!.label == "Scrolling Capture, after selecting")
+    }
+
+    /// Asking: the bar has Copy and Save, no Record; a real click on one gives it, with the place where the window
+    /// was clicked and the part of it that lit up there, not the bar's.
+    @Test(arguments: [(0, CaptureResult.copy), (1, CaptureResult.save)])
+    func barClicked(_ button: Int, _ expected: CaptureResult) throws {
+        _ = NSApplication.shared
+        let screen = NSRect(x: -20_000, y: -20_000, width: 1280, height: 800) // far from every screen
+        let window = ZoneSelector.ScreenWindow(frame: NSRect(x: screen.minX + 300, y: screen.minY + 180, width: 640, height: 440),
+                                               windowID: 1, ownerPID: 1, ownerName: "Safari")
+        let part = NSRect(x: window.frame.minX + 40, y: window.frame.minY + 20, width: 560, height: 360)
+        let click = NSPoint(x: part.midX + 100, y: part.midY - 50)
+        let selector = ZoneSelector()
+        selector.prepareSnapshot(mode: .window, action: .ask, pointer: click, windows: [window], scrolling: true)
+        selector.hoverZone = { _, _ in part }
+        selector.chooseWindow() // the click on the window, as the overlay makes it
+        let overlay = SelectionOverlay(frame: NSRect(origin: .zero, size: screen.size), screenFrame: screen, image: nil, scale: 2,
+                                       selector: selector)
+        let host = NSWindow(contentRect: screen, styleMask: .borderless, backing: .buffered, defer: false)
+        host.contentView = overlay
+        overlay.updateBar()
+        host.orderFrontRegardless() // far from every screen: nothing shows
+        host.displayIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let bar = try #require(overlay.subviews.first { $0 is CaptureBarHost })
+        #expect(bar.frame.width == CaptureBar.size(record: false).width)
+        // The button's middle: Copy (97 points) then Save… (101), after the bar's 2-point edge.
+        let middle: CGFloat = button == 0 ? 48.5 : 97.75 + 50.5
+        let x = bar.frame.minX + 2 + middle
+        let local = NSPoint(x: x, y: bar.frame.midY)
+        selector.pointerOverride = NSPoint(x: screen.minX + local.x, y: screen.minY + local.y) // the pointer on the bar
+        func event(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: local, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: host.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        host.sendEvent(event(.leftMouseDown))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        host.sendEvent(event(.leftMouseUp))
+        for _ in 0..<20 where selector.result == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        #expect(selector.result == expected)
+        #expect(selector.windowClick == click)
+        #expect(selector.windowZone == part)
+        host.orderOut(nil)
+        host.contentView = nil
     }
 }

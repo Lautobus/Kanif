@@ -63,12 +63,18 @@ enum Capture {
             await take(["-R", rectArgument(shot.rect)], result)
             return
         }
+        deliver(image, scale: shot.scale, result, m)
+    }
+
+    /// A picture Kanif made itself (an area of the frozen screen, a scrolling capture), with the shutter: to the
+    /// clipboard, or to macOS's thumbnail (Save).
+    static func deliver(_ image: CGImage, scale: CGFloat, _ result: CaptureResult, _ m: ToolboxModel) {
         ScreenshotUI.playShutter()
         if result == .copy {
-            Clipboard.copy(image, scale: shot.scale)
+            Clipboard.copy(image, scale: scale)
             ToastHUD.shared.show("Copied to clipboard")
         } else {
-            ScreenshotUI.show(image, scale: shot.scale, folder: m.captureFolderURL)
+            ScreenshotUI.show(image, scale: scale, folder: m.captureFolderURL)
         }
     }
 
