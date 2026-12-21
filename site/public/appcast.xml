@@ -8,6 +8,27 @@
     <description>New versions of Kanif.</description>
     <language>en</language>
     <item>
+      <title>Kanif 2.8.0</title>
+      <pubDate>Mon, 21 Dec 2026 01:00:12 +0000</pubDate>
+      <sparkle:version>202612210156</sparkle:version>
+      <sparkle:shortVersionString>2.8.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description sparkle:format="markdown"><![CDATA[**Scrolling Capture, in one go.** It scrolls the window in one continuous move, shows the tall picture growing as it goes, and copies or saves it like the other captures.
+
+- **One continuous scroll.** Click where the window scrolls: Kanif films it while it scrolls it to the end in one smooth move, and joins each picture to the one before as it comes. No more screen-by-screen steps, no part missed and scrolled again, and no question every 5 screens. Keep the pointer still while it works. Return stops there, Esc cancels.
+- **A preview that grows.** The tall picture so far shows beside the window, or inside it in a corner when the window fills the screen, and grows as the page goes by.
+- **Ask, Copy or Save**, as the other captures. The value at the end of its row says what becomes of the picture: Ask shows Copy and Save once the window is clicked, before it scrolls. Copy puts the tall picture on the clipboard.
+- **Longer pages:** up to 60,000 pixels tall, about 30 screens. Past that, Kanif keeps what it has joined.
+- **Download Media and Convert Media, more careful with your folders.**
+  - Changing the format of a post's images converts or discards only the images Kanif put in the folder. Going back to the originals brings them again into the same folder.
+  - A cancelled image conversion ends cancelled and leaves no file behind.
+  - A stopped download removes only the pieces it made: what was already in the folder stays.
+  - Kanif's copy of an image you pasted goes away with its row.
+]]></description>
+      <enclosure url="https://github.com/Lautobus/Kanif/releases/download/v2.8.0/Kanif-2.8.0.dmg" length="47682683" type="application/octet-stream" sparkle:edSignature="53WlA7ECEyD8bXWIaxII8ckzHDk0pm25cTVB6aq34T8DaQ9YAxsEMYGOKPa2akA+PsNhr9zxbULgDmoJ/hcDBQ=="/>
+    </item>
+    <item>
       <title>Kanif 2.7.1</title>
       <pubDate>Sat, 19 Dec 2026 15:44:18 +0000</pubDate>
       <sparkle:version>202612191640</sparkle:version>
