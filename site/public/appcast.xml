@@ -8,6 +8,34 @@
     <description>New versions of Kanif.</description>
     <language>en</language>
     <item>
+      <title>Kanif 2.9.0</title>
+      <pubDate>Tue, 22 Dec 2026 18:21:50 +0000</pubDate>
+      <sparkle:version>202612221917</sparkle:version>
+      <sparkle:shortVersionString>2.9.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description sparkle:format="markdown"><![CDATA[**Colors… and its Studio.** Pick Color becomes Colors…: one click copies a color, or the Studio opens to build a whole palette.
+
+- **Colors…** takes over Pick Color… The value at the end of its row says what a click does:
+  - **Pick**: Kanif's loupe, one click, the code is copied, and that's all.
+  - **Studio**: the Studio opens.
+- **The Studio.** The palette is always on top, with one chosen color, marked ✓. Under it, three pages work on that color:
+  - **Edit Color**: its values in every format, its shades, tints, tones and harmonies.
+  - **Adjust**: hue, saturation, brightness and warmth of the whole palette.
+  - **Contrast**: how it reads as text on a background, and the nearest color that passes.
+- **Build a palette** of up to 8 colors:
+  - **Pick** several colors on the screen, click after click: ⌫ removes the last one, Return adds them at the end of the palette.
+  - **Generate** (space bar) keeps the locked colors and finds the others. Beside it, choose how: Auto, Monochromatic, Analogous, Complementary, Split or Triadic.
+  - **Image…** takes the main colors of an image. Drag its marks to take others.
+  - **+** between two colors inserts their mix.
+- **Each color of the palette** shows its tools when the pointer is over it: lock, shades, duplicate, remove. Drag it by the grip at its top to move it. ⌘Z undoes any change to the palette.
+- **Saved palettes are macOS color lists.** The Saved Palettes menu opens them, and saves, renames or deletes the one on show. They also show in macOS's own Colors panel (⇧⌘C in Pages, Keynote, TextEdit…).
+- **Picked colors are exact.** The loupe read the screen a little lighter than it is: #646D6B came out as #79807E. It now gives the color's real code.
+- **A row's value stays as you set it.** Switching tabs in the Colors, QR Code, Convert Media or Download Media window no longer changes the value at the end of its row.
+]]></description>
+      <enclosure url="https://github.com/Lautobus/Kanif/releases/download/v2.9.0/Kanif-2.9.0.dmg" length="47875480" type="application/octet-stream" sparkle:edSignature="/TN39c1sUYqPCh89aJxHq3CONRPk2nG81ef94UrQG7fZrDhyyaeZaK1+iyeoZmAAsb8oBHu+fbDqoXrq0oNXCA=="/>
+    </item>
+    <item>
       <title>Kanif 2.8.0</title>
       <pubDate>Mon, 21 Dec 2026 01:00:12 +0000</pubDate>
       <sparkle:version>202612210156</sparkle:version>
