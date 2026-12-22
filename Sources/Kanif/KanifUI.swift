@@ -13,7 +13,8 @@ enum KanifUI {
         static let settings: CGFloat = 420
         /// Convert Media and Download Media: one window, one width.
         static let media: CGFloat = 416
-        static let color: CGFloat = 480
+        /// The Color Studio: the editor and the values side by side under the palette.
+        static let color: CGFloat = 632
         /// QR Code: the Media tools' width, a window of tabs like theirs.
         static let code: CGFloat = media
     }
@@ -281,7 +282,7 @@ struct SegmentTabs<Tab: Hashable>: View {
     enum Style {
         /// On a soft track, the chosen one on its own tile: a window's tabs.
         case segments
-        /// Words side by side, the chosen one blue: what a band of the Color Picker shows.
+        /// Words side by side, the chosen one blue: what Color's bands in the Studio show.
         case words
     }
 
@@ -1386,7 +1387,7 @@ struct CappedScroll<Content: View>: View {
 /// itself; released, the rows land in their place, still selected, and `move` gets them, in their
 /// order, with where they go among the others. Past `maxHeight` it scrolls, as CappedScroll. No
 /// arrows on the screen: VoiceOver moves a row with its actions (Move to Top, Move Up, Move Down,
-/// Move to Bottom). Settings › Tools (Custom) uses it, and the Color Picker's palette will.
+/// Move to Bottom). Settings › Tools (Custom) uses it; the Studio's palette uses ReorderStrip.
 struct ReorderList<Row: View>: View {
     let ids: [String]
     @Binding var selection: Set<String>
@@ -1455,22 +1456,26 @@ struct ReorderList<Row: View>: View {
     }
 }
 
-/// ReorderList across: items side by side, sharing the width, without scrolling (the Color
-/// Picker's palette). The same clicks, selection and drag; the item held lifts with its own shadow
-/// (an item draws its own selected look). `activate` gets the item pressed.
+/// ReorderList across: items side by side, sharing the width, without scrolling (the Studio's
+/// palette). The same clicks, selection and drag, or one item at a time (`single`); the item held
+/// lifts with its own shadow (an item draws its own selected look). `activate` gets the item pressed.
 struct ReorderStrip<Item: View>: View {
     let ids: [String]
     @Binding var selection: Set<String>
+    /// One item at a time (the Color Studio's palette): a press chooses it alone, ⌘ and ⇧ do
+    /// nothing more, a drag takes the held item alone.
+    var single = false
     let move: ([String], Int) -> Void
     let activate: (String) -> Void
     let item: (String) -> Item
     @StateObject private var state = ReorderState()
     @State private var width: CGFloat = 0
 
-    init(ids: [String], selection: Binding<Set<String>>, move: @escaping ([String], Int) -> Void,
+    init(ids: [String], selection: Binding<Set<String>>, single: Bool = false, move: @escaping ([String], Int) -> Void,
          activate: @escaping (String) -> Void = { _ in }, @ViewBuilder item: @escaping (String) -> Item) {
         self.ids = ids
         _selection = selection
+        self.single = single
         self.move = move
         self.activate = activate
         self.item = item
@@ -1478,7 +1483,7 @@ struct ReorderStrip<Item: View>: View {
 
     var body: some View {
         let pitch = ids.isEmpty ? 1 : max(width / CGFloat(ids.count), 1)
-        let _ = state.configure(ids: ids, pitch: pitch, selection: $selection, move: move, activate: activate)
+        let _ = state.configure(ids: ids, pitch: pitch, single: single, selection: $selection, move: move, activate: activate)
         HStack(spacing: 0) {
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                 let lifted = state.lifted.contains(id)
@@ -1502,12 +1507,39 @@ struct ReorderStrip<Item: View>: View {
 
 extension View {
     /// What a ReorderList's row is clicked and taken by: its name, never its controls. nil: the row
-    /// neither moves nor is selected.
-    func reorderHandle(_ id: String?) -> some View { modifier(ReorderHandle(id: id)) }
+    /// neither moves nor is selected. `.zone`: this view alone takes the item, and draws the grip
+    /// in its middle when shown (a palette block's band).
+    func reorderHandle(_ id: String?, grip: GripPlace = .whole) -> some View { modifier(ReorderHandle(id: id, grip: grip)) }
+}
+
+/// Where an item is taken: the view the handle is put on as it is, or a zone that shows the grip
+/// (`shown`: under the pointer; the zone takes the item either way).
+enum GripPlace {
+    case whole
+    case zone(shown: Bool)
+}
+
+/// The sign that a thing can be taken and moved: three bars across the way it moves, in the
+/// item's own ink (the grips chosen for Kanif's lists on 2026-12-19).
+struct ReorderGrip: View {
+    @Environment(\.reorderAxis) private var axis
+
+    var body: some View {
+        let across = axis == .horizontal
+        let bars = ForEach(0..<3, id: \.self) { _ in
+            Capsule().fill(.foreground).frame(width: across ? 1.5 : 13, height: across ? 13 : 1.5)
+        }
+        Group {
+            if across { HStack(spacing: 3) { bars } } else { VStack(spacing: 3) { bars } }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 private struct ReorderHandle: ViewModifier {
     let id: String?
+    var grip: GripPlace = .whole
     @Environment(\.reorderState) private var state
     @Environment(\.reorderPosition) private var position
     @Environment(\.reorderAxis) private var axis
@@ -1515,7 +1547,7 @@ private struct ReorderHandle: ViewModifier {
 
     func body(content: Content) -> some View {
         if let id, let state {
-            content
+            placed(content)
                 .contentShape(Rectangle())
                 // From the press: a click selects (with ⌘ or ⇧ as in the Finder), past 3 pt it drags.
                 .gesture(
@@ -1549,6 +1581,13 @@ private struct ReorderHandle: ViewModifier {
             content
         }
     }
+
+    @ViewBuilder private func placed(_ content: Content) -> some View {
+        switch grip {
+        case .whole: content
+        case .zone(let shown): content.overlay { ReorderGrip().opacity(shown ? 1 : 0) }
+        }
+    }
 }
 
 /// A ReorderList's clicks and drag: the selection's anchor, the rows held, where they would go, and
@@ -1556,6 +1595,8 @@ private struct ReorderHandle: ViewModifier {
 @MainActor
 final class ReorderState: ObservableObject {
     nonisolated static let space = "ReorderList"
+    /// How far a wide item is taken before the others make room (a list's row: half of it).
+    nonisolated static let reach: CGFloat = 28
 
     /// The rows the pointer holds, in the list's order: they move as one block.
     @Published private(set) var moving: [String] = []
@@ -1572,6 +1613,7 @@ final class ReorderState: ObservableObject {
     weak var scrollView: NSScrollView?
     private var ids: [String] = []
     private var pitch = KanifUI.Space.row
+    private var single = false
     private var selection: Binding<Set<String>>?
     private var move: ([String], Int) -> Void = { _, _ in }
     private var activate: (String) -> Void = { _ in }
@@ -1587,6 +1629,8 @@ final class ReorderState: ObservableObject {
     private var otherIndex: [String: Int] = [:]
     /// How far below the block's top the pointer holds it.
     private var grab: CGFloat = 0
+    /// The block's place among the others when it was taken.
+    private var startPlace = 0
     /// The pointer, in the list's frame (what shows of it).
     private var pointer: CGFloat = 0
     /// The content's top in the list's frame: minus how far it is scrolled.
@@ -1594,10 +1638,11 @@ final class ReorderState: ObservableObject {
     private var scrollTimer: Timer?
     private var speed: CGFloat = 0
 
-    func configure(ids: [String], pitch: CGFloat, selection: Binding<Set<String>>, move: @escaping ([String], Int) -> Void,
-                   activate: @escaping (String) -> Void) {
+    func configure(ids: [String], pitch: CGFloat, single: Bool = false, selection: Binding<Set<String>>,
+                   move: @escaping ([String], Int) -> Void, activate: @escaping (String) -> Void) {
         if moving.isEmpty { self.ids = ids } // while rows are held, the order is the one they were taken from
         self.pitch = pitch
+        self.single = single
         self.selection = selection
         self.move = move
         self.activate = activate
@@ -1612,8 +1657,9 @@ final class ReorderState: ObservableObject {
 
     // MARK: Press, click, drag
 
-    func changed(_ id: String, at location: CGFloat, from start: CGFloat) {
-        if press == nil { pressed(id, at: start) }
+    /// `flags`: the keys held at the press (the current event's when nil).
+    func changed(_ id: String, at location: CGFloat, from start: CGFloat, flags: NSEvent.ModifierFlags? = nil) {
+        if press == nil { pressed(id, at: start, flags: flags ?? NSApp.currentEvent?.modifierFlags ?? []) }
         pointer = location
         if moving.isEmpty {
             guard abs(location - start) >= 3, let press else { return }
@@ -1625,9 +1671,8 @@ final class ReorderState: ObservableObject {
 
     /// As in the Finder, the press selects at once: a row alone, ⌘ adds it, ⇧ extends to it. A row
     /// already selected waits for the release: it may be the start of a drag of the whole selection.
-    private func pressed(_ id: String, at start: CGFloat) {
-        let flags = NSApp.currentEvent?.modifierFlags ?? []
-        let command = flags.contains(.command), shift = flags.contains(.shift)
+    private func pressed(_ id: String, at start: CGFloat, flags: NSEvent.ModifierFlags) {
+        let command = !single && flags.contains(.command), shift = !single && flags.contains(.shift)
         let wasSelected = selected.contains(id)
         press = (id, command, shift, wasSelected, start)
         landing = nil
@@ -1679,8 +1724,9 @@ final class ReorderState: ObservableObject {
     /// The drag starts: the row held, and the other selected rows with it, in the list's order.
     private func lift(_ id: String) {
         guard let index = ids.firstIndex(of: id), let press else { return }
-        let block = ids.filter { selected.contains($0) || $0 == id }
+        let block = single ? [id] : ids.filter { selected.contains($0) || $0 == id }
         others = ids.filter { !block.contains($0) }
+        startPlace = ids.prefix(while: { !block.contains($0) }).count
         otherIndex = Dictionary(uniqueKeysWithValues: others.enumerated().map { ($1, $0) })
         let held = block.firstIndex(of: id) ?? 0
         grab = press.at - contentTop - CGFloat(index - held) * pitch
@@ -1688,7 +1734,7 @@ final class ReorderState: ObservableObject {
         // The selected rows gather under the one held; the others close up and make room.
         withAnimation(KanifUI.slow) {
             moving = block
-            target = Int((blockTop / pitch).rounded())
+            target = startPlace
             lifted = block
         }
     }
@@ -1697,7 +1743,12 @@ final class ReorderState: ObservableObject {
     private func follow() {
         guard !moving.isEmpty else { return }
         blockTop = min(max(pointer - contentTop - grab, 0), CGFloat(others.count) * pitch)
-        let place = Int((blockTop / pitch).rounded())
+        // The next place after half an item, or after `reach` for a wide one: two palette blocks,
+        // 200 pt each, needed 100 pt and felt stuck. A list's rows keep half a row.
+        let moved = blockTop / pitch - CGFloat(startPlace)
+        let reach = min(0.5, Self.reach / pitch)
+        let steps = Int((abs(moved) + 1 - reach).rounded(.down))
+        let place = min(max(startPlace + (moved < 0 ? -steps : steps), 0), others.count)
         if place != target { withAnimation(KanifUI.slow) { target = place } }
     }
 

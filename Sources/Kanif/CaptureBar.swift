@@ -83,30 +83,102 @@ struct ImageBar: View {
     }
 }
 
+/// The plate at the bottom of the screen while the Studio's Pick takes several colors (see
+/// ZoneSelector.Gathering): the colors taken and Add to Palette. The capture bar's plate and
+/// buttons, as Open Image…'s.
+struct PickPlate: View {
+    /// Taken so far, in order.
+    let colors: [NSColor]
+    /// A color as the Studio writes it (its HEX style).
+    let hex: (NSColor) -> String
+    let add: () -> Void
+    let cancel: () -> Void
+
+    private static let swatch: CGFloat = 96
+    private static let empty: CGFloat = 196
+    private static let addButton: CGFloat = 170
+    private static let cross: CGFloat = 40
+
+    /// Its width grows with the colors taken for a palette.
+    static func size(count: Int) -> CGSize {
+        let inner = (count == 0 ? empty : CGFloat(count) * swatch) + addButton
+        return CGSize(width: inner + cross + 2 * KanifUI.Space.xxs + 1, height: KanifUI.Plate.height)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if colors.isEmpty {
+                Text("Click the colors to take").font(.system(size: KanifUI.Size.secondary))
+                    .foregroundStyle(KanifUI.secondaryColor)
+                    .frame(width: Self.empty)
+            } else {
+                ForEach(colors.indices, id: \.self) { i in
+                    HStack(spacing: 7) {
+                        chip(colors[i])
+                        Text(hex(colors[i])).font(.system(size: KanifUI.Size.caption, design: .monospaced))
+                    }
+                    .frame(width: Self.swatch)
+                }
+            }
+            BarButton(title: "Add to Palette", help: "Add these colors to the palette (↩)", prominent: true,
+                      enabled: !colors.isEmpty, action: add) {
+                Image(systemName: "plus").font(.system(size: KanifUI.Glyph.small, weight: .medium))
+            }
+            .frame(width: Self.addButton)
+            BarDivider()
+            BarButton(title: nil, help: "Cancel (Esc)", action: cancel) {
+                Image(systemName: "xmark").font(.system(size: KanifUI.Glyph.small, weight: .regular))
+            }
+            .frame(width: Self.cross)
+        }
+        .padding(.horizontal, KanifUI.Space.xxs)
+        .frame(width: Self.size(count: colors.count).width, height: KanifUI.Plate.height)
+        .plate()
+    }
+
+    private func chip(_ color: NSColor) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        return shape.fill(Color(nsColor: color))
+            .overlay(shape.strokeBorder(KanifUI.inkColor.opacity(0.25), lineWidth: 0.5))
+            .frame(width: 16, height: 16)
+    }
+}
+
 /// Between two buttons of a bar on the frozen screen.
 struct BarDivider: View {
     var body: some View { KanifUI.inkColor.opacity(0.25).frame(width: 0.75, height: 20) }
 }
 
 /// A button of a bar on the frozen screen: its pictogram, its name, a soft tile under the pointer.
+/// `prominent`: the one that ends the gesture, blue like Kanif's other main buttons; `enabled`:
+/// grey and silent until there is something to do.
 struct BarButton<Symbol: View>: View {
     let title: String?
     let help: String
+    var prominent = false
+    var enabled = true
     let action: () -> Void
     @ViewBuilder let symbol: Symbol
     @State private var hovering = false
+
+    private var tile: Color {
+        guard enabled else { return .clear }
+        return prominent ? KanifUI.blueColor.opacity(hovering ? 0.88 : 1) : KanifUI.inkColor.opacity(hovering ? 0.10 : 0)
+    }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: KanifUI.Space.s) {
                 symbol
-                if let title { Text(title).font(.system(size: KanifUI.Size.body)) }
+                if let title { Text(title).font(.system(size: KanifUI.Size.body, weight: prominent ? .medium : .regular)) }
             }
+            .foregroundStyle(!enabled ? AnyShapeStyle(KanifUI.secondaryColor) : prominent ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.inkColor.opacity(hovering ? 0.10 : 0)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tile))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
         .padding(.horizontal, KanifUI.Space.xxs)
         .padding(.vertical, KanifUI.Space.xs)
         .onHover { hovering = $0 }

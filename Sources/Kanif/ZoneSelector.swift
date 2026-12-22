@@ -69,7 +69,8 @@ extension ZoneAction {
 /// handles resize it, dragging inside moves it, and a click inside (or Return) confirms. Pressing
 /// outside starts another area. Arrow keys move the pointer by one point (Shift: 10); Return acts
 /// like a click. Esc cancels.
-/// Pick mode (Color Picker): a single click picks the color of the pixel under the crosshair.
+/// Pick mode (Colors…): a click takes the color of the pixel under the crosshair; for the Studio's
+/// Pick, several clicks in a row, with a plate at the bottom (Gathering).
 /// Window mode: the window under the pointer lights up and a click chooses it.
 /// Screen mode: the whole screen is chosen already, only the bar is left.
 /// With the `ask` action, what is chosen stays on screen with a bar beside it (Copy, Save…,
@@ -79,6 +80,11 @@ final class ZoneSelector {
     static let shared = ZoneSelector()
 
     enum Mode { case zone, pick, window, screen }
+
+    /// Pick mode, several colors in a row (the Studio's Pick): up to `room`, until ↩ or Add to Palette.
+    enum Gathering: Equatable {
+        case palette(room: Int)
+    }
 
     /// A window on screen when the selector opened: its frame (global AppKit points), id and app.
     struct ScreenWindow {
@@ -90,7 +96,7 @@ final class ZoneSelector {
 
     private var windows: [SelectionWindow] = []
     private var zoneContinuation: CheckedContinuation<ZoneShot?, Never>?
-    private var pickContinuation: CheckedContinuation<NSColor?, Never>?
+    private var pickContinuation: CheckedContinuation<[NSColor]?, Never>?
     private var windowContinuation: CheckedContinuation<ScreenWindow?, Never>?
     private var screenContinuation: CheckedContinuation<NSScreen?, Never>?
     /// What the bar was told to do with the last choice (the `ask` action).
@@ -129,6 +135,10 @@ final class ZoneSelector {
     private(set) var action: ZoneAction = .capture
     /// Selecting to read: the plate at the bottom of each screen offers Open Image… (and ⌘O).
     private(set) var offersImage = false
+    /// Pick mode: what is being gathered, if more than one color (nil: one click, as Color).
+    private(set) var gathering: Gathering?
+    /// Pick mode: the colors taken so far (sRGB), in order.
+    private(set) var gathered: [NSColor] = []
     /// Open Image… was chosen instead of an area.
     private(set) var imageChosen = false
     /// Window mode: the windows on screen, front to back, and the one under the pointer.
@@ -237,14 +247,53 @@ final class ZoneSelector {
     }
 
     /// The color (sRGB) of the pixel the user clicks, or nil if cancelled.
-    func pickColor() async -> NSColor? {
+
+    /// The colors (sRGB) the user clicks: one (`nil`), or several for the palette; nil if cancelled.
+    func pickColors(_ gathering: Gathering?) async -> [NSColor]? {
         guard !isActive else { return nil }
         mode = .pick
+        self.gathering = gathering
+        gathered = []
+        defer {
+            self.gathering = nil
+            gathered = []
+        }
         let shots = await Self.captureScreens()
-        return await withCheckedContinuation { (continuation: CheckedContinuation<NSColor?, Never>) in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<[NSColor]?, Never>) in
             pickContinuation = continuation
             present(shots)
         }
+    }
+
+    /// A click (or ↩) while picking: the color under the crosshair (nil when the screen couldn't be
+    /// frozen). One color ends at once; a palette takes it while there is room.
+    func picked(_ color: NSColor?) {
+        switch gathering {
+        case nil:
+            finishPick(color.map { [$0] })
+        case .palette(let room):
+            guard let color, gathered.count < room else { return NSSound.beep() }
+            gathered.append(color)
+            platesChanged()
+        }
+    }
+
+    /// ⌫ while gathering: the last color taken goes.
+    func dropLast() {
+        guard gathering != nil, !gathered.isEmpty else { return NSSound.beep() }
+        gathered.removeLast()
+        platesChanged()
+    }
+
+    /// ↩ or Add to Palette: the colors taken so far.
+    func finishGathering() {
+        guard case .palette = gathering, !gathered.isEmpty else { return NSSound.beep() }
+        finishPick(gathered)
+    }
+
+    private func platesChanged() {
+        overlays.forEach { $0.updateBar() }
+        refresh()
     }
 
     // MARK: Ending
@@ -282,11 +331,11 @@ final class ZoneSelector {
         continuation?.resume(returning: screen)
     }
 
-    func finishPick(_ color: NSColor?) {
+    func finishPick(_ colors: [NSColor]?) {
         close()
         let continuation = pickContinuation
         pickContinuation = nil
-        continuation?.resume(returning: color)
+        continuation?.resume(returning: colors)
     }
 
     /// Esc, in any mode.
@@ -440,8 +489,10 @@ final class ZoneSelector {
 
     /// Sets the state a snapshot needs (see SelectionSnapshot), without opening anything.
     func prepareSnapshot(mode: Mode, action: ZoneAction, pointer: NSPoint, windows: [ScreenWindow] = [], offersImage: Bool = false,
-                         scrolling: Bool = false) {
+                         scrolling: Bool = false, gathering: Gathering? = nil, gathered: [NSColor] = []) {
         self.mode = mode
+        self.gathering = gathering
+        self.gathered = gathered
         self.action = action
         self.scrolling = scrolling
         self.offersImage = offersImage
@@ -541,6 +592,10 @@ final class SelectionOverlay: NSView {
     /// Selecting to read: Open Image… at the bottom of the screen, from the start.
     private var imageBar: BarHost<ImageBar>?
     private var offersImage: Bool { selector?.offersImage == true && selector?.mode == .zone }
+    /// The Studio's Pick taking several colors: the plate at the bottom, as Open Image…'s, and how many
+    /// colors it shows.
+    private var pickPlate: BarHost<PickPlate>?
+    private var pickPlateCount: Int?
 
     init(frame: NSRect, screenFrame: NSRect, image: CGImage?, scale: CGFloat, selector: ZoneSelector) {
         self.screenFrame = screenFrame
@@ -603,6 +658,7 @@ final class SelectionOverlay: NSView {
     /// Puts the bar beside what is chosen, or takes it away; the plate of Open Image… while selecting to read.
     func updateBar() {
         updateImageBar()
+        updatePickPlate()
         guard let subject = barSubject else {
             bar?.removeFromSuperview()
             bar = nil
@@ -637,9 +693,30 @@ final class SelectionOverlay: NSView {
         imageBar = plate
     }
 
+    /// Made again only when a color is taken or dropped (not as the pointer moves, which would reset
+    /// its buttons' hover): its width follows the colors.
+    private func updatePickPlate() {
+        guard let selector, selector.mode == .pick, selector.gathering != nil else {
+            pickPlate?.removeFromSuperview()
+            pickPlate = nil
+            pickPlateCount = nil
+            return
+        }
+        guard pickPlate == nil || pickPlateCount != selector.gathered.count else { return }
+        pickPlate?.removeFromSuperview()
+        pickPlateCount = selector.gathered.count
+        let size = PickPlate.size(count: selector.gathered.count)
+        let plate = BarHost(PickPlate(colors: selector.gathered, hex: { ColorWindow.shared.hex(RGBColor($0)) },
+                                      add: { [weak selector] in selector?.finishGathering() },
+                                      cancel: { [weak selector] in selector?.cancel() }), size: size)
+        plate.setFrameOrigin(NSPoint(x: (bounds.midX - size.width / 2).rounded(), y: 96))
+        addSubview(plate)
+        pickPlate = plate
+    }
+
     private var pointerOnBar: Bool {
         guard let p = exactPointer else { return false }
-        return [bar?.frame, imageBar?.frame].contains { $0?.insetBy(dx: -4, dy: -4).contains(p) == true }
+        return [bar?.frame, imageBar?.frame, pickPlate?.frame].contains { $0?.insetBy(dx: -4, dy: -4).contains(p) == true }
     }
 
     // MARK: Geometry
@@ -723,7 +800,7 @@ final class SelectionOverlay: NSView {
         let p = point(of: event)
         switch selector?.mode {
         case .pick:
-            selector?.finishPick(color(at: p))
+            selector?.picked(color(at: p))
             return
         case .window:
             chooseHoveredWindow()
@@ -848,7 +925,13 @@ final class SelectionOverlay: NSView {
         switch event.keyCode {
         case 53: // Esc
             selector?.cancel()
+        case 51 where selector?.gathering != nil, 117 where selector?.gathering != nil: // Delete, while gathering: the last taken goes
+            selector?.dropLast()
         case 36, 76: // Return: confirms the area, else acts like a click where the pointer is
+            if case .palette? = selector?.gathering { // for a palette: adds what is taken
+                selector?.finishGathering()
+                return
+            }
             if selector?.mode == .screen { return }
             if selector?.mode == .window {
                 // Asking, Return chooses the window under the pointer, then leaves the rest to the bar.
@@ -861,7 +944,7 @@ final class SelectionOverlay: NSView {
             }
             guard let p = localPointer else { return }
             if selector?.mode == .pick {
-                selector?.finishPick(color(at: p))
+                selector?.picked(color(at: p))
             } else if following {
                 current = p
                 finishDrawing()
@@ -926,7 +1009,19 @@ final class SelectionOverlay: NSView {
         let x = min(max(Int((p.x + 0.5) * scale), 0), image.width - 1)
         let y = min(max(Int((bounds.height - p.y - 0.5) * scale), 0), image.height - 1)
         guard let pixel = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { return nil }
-        return NSBitmapImageRep(cgImage: pixel).colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB)
+        return Self.sRGB(of: pixel)
+    }
+
+    /// One pixel, drawn into an sRGB pixel: ColorSync converts it from the screen's profile, so a
+    /// color shown from its sRGB code comes back with that code. (NSBitmapImageRep's `colorAt`
+    /// read the screen's bytes as Generic RGB, gamma 1.8: every color came back lighter.)
+    static func sRGB(of pixel: CGImage) -> NSColor? {
+        var bytes = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return NSColor(srgbRed: CGFloat(bytes[0]) / 255, green: CGFloat(bytes[1]) / 255, blue: CGFloat(bytes[2]) / 255, alpha: 1)
     }
 
     // MARK: Hover
@@ -1101,11 +1196,23 @@ final class SelectionOverlay: NSView {
         drawPill(hint, center: NSPoint(x: bounds.midX, y: bounds.maxY - 48))
     }
 
+    /// Picking: what a click does, which depends on what is gathered.
+    private var pickHint: String {
+        switch selector?.gathering {
+        case nil:
+            return "Click to take the color · arrows: move by one point · ↩: same as a click"
+        case .palette(let room):
+            return (selector?.gathered.count ?? 0) < room
+                ? "Click to add the color · ⌫: remove the last · ↩: add to the palette"
+                : "The palette is full · ⌫: remove the last · ↩: add to the palette"
+        }
+    }
+
     /// What the pill at the top of the screen says: what a click does here, and the keys.
     var hint: String {
         let verb = selector?.action.verb ?? "capture"
         let what = selector?.mode == .pick
-            ? "Click to copy the color · arrows: move by one point · ↩: same as a click"
+            ? pickHint
             : area != nil && asks
             ? "Drag the handles to adjust, or inside to move · ⌘C: copy · ⌘S: save"
             : area != nil
@@ -1339,6 +1446,7 @@ final class SelectionOverlay: NSView {
     func paintBar(in ctx: CGContext) {
         if let bar { paint(bar.bar, in: bar.frame, ctx) }
         if let imageBar { paint(imageBar.bar, in: imageBar.frame, ctx) }
+        if let pickPlate { paint(pickPlate.bar, in: pickPlate.frame, ctx) }
     }
 
     private func paint(_ view: some View, in frame: NSRect, _ ctx: CGContext) {
@@ -1362,8 +1470,8 @@ final class SelectionOverlay: NSView {
 
 /// Developer aid: `Kanif --snapshot-selection <folder> [--background file.png]` draws the selector's
 /// states off screen into PNGs (no window, no screen capture): before the first corner, while
-/// drawing, the area to adjust, the pointer over it, over a handle, window mode, the bar, and the
-/// plate of Open Image… while selecting to read.
+/// drawing, the area to adjust, the pointer over it, over a handle, window mode, the bar, the
+/// plate of Open Image… while selecting to read, and the loupe of Colors… and its plate.
 @MainActor
 enum SelectionSnapshot {
     static func render(to folder: String, background path: String?) {
@@ -1388,12 +1496,24 @@ enum SelectionSnapshot {
             ("11-read-aim", .zone, NSPoint(x: 360, y: 569), { _ in }),
             ("12-read-area", .zone, NSPoint(x: 700, y: 330), { $0.setSnapshotState(area: area, hot: true) }),
             ("13-ask-scroll", .window, NSPoint(x: 640, y: 420), { $0.setSnapshotState(hot: true) }),
+            ("14-pick-color", .pick, NSPoint(x: 343, y: 420), { _ in }),
+            ("15-pick-palette-start", .pick, NSPoint(x: 457, y: 700), { _ in }),
+            ("16-pick-palette", .pick, NSPoint(x: 1074, y: 526), { _ in }),
+            ("17-pick-palette-full", .pick, NSPoint(x: 1074, y: 526), { _ in }),
+        ]
+        // The Studio's Pick: what is gathered, and what is taken already.
+        let page = ["#162D53", "#EE593F"].compactMap { RGBColor(parsing: $0)?.nsColor }
+        let picks: [String: (ZoneSelector.Gathering, [NSColor])] = [
+            "15-pick-palette-start": (.palette(room: 6), []),
+            "16-pick-palette": (.palette(room: 6), Array(page.prefix(2))),
+            "17-pick-palette-full": (.palette(room: 2), Array(page.prefix(2))),
         ]
         for (name, mode, pointer, setup) in states {
             let selector = ZoneSelector()
             let asking = name.contains("ask"), reading = name.contains("read")
             selector.prepareSnapshot(mode: mode, action: asking ? .ask : reading ? .readCode : .capture, pointer: pointer,
-                                     windows: mode == .window ? [window] : [], offersImage: reading, scrolling: name.contains("scroll"))
+                                     windows: mode == .window ? [window] : [], offersImage: reading, scrolling: name.contains("scroll"),
+                                     gathering: picks[name]?.0, gathered: picks[name]?.1 ?? [])
             if asking, mode == .window { selector.chooseWindow() }
             let overlay = SelectionOverlay(frame: screen, screenFrame: screen, image: background, scale: scale, selector: selector)
             setup(overlay)

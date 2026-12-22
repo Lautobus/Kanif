@@ -50,6 +50,9 @@ enum MediaTool: String {
     case convert = "convert-media"
     case download = "download-media"
 
+    /// The tab its row in the panel opens it on (see RowTab).
+    var row: RowTab<MediaKind> { RowTab(key: "media.\(rawValue).tab", fallback: .video) }
+
     var name: String {
         switch self {
         case .convert: "Convert Media"

@@ -27,7 +27,7 @@ One click on the knife in the menu bar opens the list. Kanif is a toolbox to mak
 
 | Tool | What it does |
 |---|---|
-| Pick Color | Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker shows it in every format, with its shades and harmonies. Build a palette around it (by hand, generated, or from an image), and check what it reads for as text on any background, with the nearest color that does. |
+| Colors… | The value at the end of its row says what a click does. **Pick**: click any pixel on the screen (the loupe helps you aim), its code is copied, and that's all. **Studio**: the Studio opens, a palette on top, and under it the chosen color's values, shades and harmonies, a global Adjust, and how it reads as text on a background. Build the palette by picking several colors, click after click, with Generate (space bar), from an image, or by hand; save it in macOS's color lists. |
 | Extract Text | Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline). Or Open Image… at the bottom of the screen, to read an image file instead. |
 
 **Media**: two windows built the same way: three tabs that say what you get (Video, Sound, Image), what each tab makes at the top, then the list, where each row can be made again in another way, even once it's done. The value at the end of their row in the panel opens them on a tab. While one works, its row and Kanif's icon in the Dock say how far along it is.

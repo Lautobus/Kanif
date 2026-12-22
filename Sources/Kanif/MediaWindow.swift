@@ -17,7 +17,7 @@ protocol MediaToolModel: ObservableObject {
 
     var tool: MediaTool { get }
     var queue: MediaQueue { get }
-    /// The tab on show; the value of the tool's row in the panel.
+    /// The tab on show. The row in the panel has its own value (MediaTool.row), which this never changes.
     var tab: MediaKind { get set }
     /// The settings show in the window's place (the gear, ⌘,).
     var showingSettings: Bool { get set }
@@ -312,7 +312,7 @@ struct FolderSetting: View {
     }
 }
 
-/// A Media tool's window: one of Kanif's own, as the Color Picker (Kanif is in the Dock while it is
+/// A Media tool's window: one of Kanif's own, as the Studio (Kanif is in the Dock while it is
 /// open). The tool's model owns it: its gear, its place, and what Kanif's menus ask of it while it
 /// is in front: Paste (⌘V), Settings… (⌘,). Closing it while work is running asks first: the work
 /// stops with it.
@@ -322,14 +322,12 @@ class MediaToolBase: KanifWindowOwner {
     let queue: MediaQueue
     @Published var tab: MediaKind {
         willSet { objectWillChange.send() }
-        didSet { UserDefaults.standard.set(tab.rawValue, forKey: tabKey) }
     }
     /// What each tab makes, kept in Kanif's preferences ("convert.result.video"…).
     @Published private var results: [MediaKind: MediaResult] {
         willSet { objectWillChange.send() }
     }
     let history: MediaHistory
-    private var tabKey: String { "media.\(tool.rawValue).tab" }
     private func resultKey(_ tab: MediaKind) -> String { "\(tool.preferences).result.\(tab.rawValue)" }
 
     /// `restore`: a job of the kept list, as the tool writes them (nil once it has nothing to show).
@@ -337,8 +335,7 @@ class MediaToolBase: KanifWindowOwner {
         self.tool = tool
         queue = MediaQueue(tool: tool, parallel: parallel)
         history = MediaHistory(tool)
-        tab = MediaTab.developerTab
-            ?? UserDefaults.standard.string(forKey: "media.\(tool.rawValue).tab").flatMap(MediaKind.init(rawValue:)) ?? .video
+        tab = MediaTab.developerTab ?? tool.row.current
         results = Dictionary(uniqueKeysWithValues: MediaKind.allCases.map { tab in
             let saved = UserDefaults.standard.data(forKey: "\(tool.preferences).result.\(tab.rawValue)")
                 .flatMap { try? JSONDecoder().decode(MediaResult.self, from: $0) }
@@ -375,6 +372,12 @@ class MediaToolBase: KanifWindowOwner {
 
     func show(returningTo app: NSRunningApplication? = nil) {
         KanifWindows.shared.show(prepareWindow(), returningTo: app)
+    }
+
+    /// From the panel: on the tab its row says.
+    func showFromPanel(returningTo app: NSRunningApplication?) {
+        tab = tool.row.current
+        show(returningTo: app)
     }
 
     /// Edit › Paste (⌘V): the window has no text field, it adds to the tab on show.

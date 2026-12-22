@@ -211,12 +211,12 @@ enum Capture {
         }
     }
 
-    /// Color of the clicked pixel (as seen on screen, in sRGB): copied in the preferred format, and
-    /// shown in the Color Picker window (formats, shades, harmonies, contrast, history).
+    /// Colors…: what its value says (ColorWindow.pickFromPanel). Pick: the clicked pixel (as seen on
+    /// screen, in sRGB), copied in the preferred format; Studio: the Studio. The loupe asks for the
+    /// permission itself (ColorWindow.hasPermission), the Studio opens without it.
     static func pickColor(_ m: ToolboxModel) async {
-        guard hasPermission(m) else { return }
         m.closePanel()
-        await ColorWindow.shared.pick(returningTo: m.previousApp)
+        await ColorWindow.shared.pickFromPanel(returningTo: m.previousApp)
     }
 
     // MARK: Recording

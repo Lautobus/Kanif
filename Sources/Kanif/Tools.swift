@@ -54,34 +54,50 @@ struct ToolValue {
                   })
     }
 
-    /// What a click on QR Code… does, which is also the tab of its window: Read reads a code on the
-    /// screen at once, Create opens the window on Create. Choosing one does it at once.
-    static let qrTab = ToolValue(label: "QR Code, a click", text: { _, _ in QRCodeWindow.shared.tab.title },
-                                 help: { _ in
-                                     QRCodeWindow.shared.tab == .read ? "A click reads a code on the screen. Click to create one."
-                                         : "A click opens Create. Click to read a code."
-                                 }, lines: { m, row in
-                                     QRTab.allCases.map { tab in
-                                         .choice(tab.title, chosen: QRCodeWindow.shared.tab == tab) {
-                                             QRCodeWindow.shared.tab = tab
-                                             m.run(row)
-                                         }
-                                     }
-                                 })
-
-    /// The tab a Media tool opens on: the one on show in its window. Choosing one opens the tool
-    /// on it at once.
-    static func mediaTab(of tool: MediaTool) -> ToolValue {
-        ToolValue(label: "\(tool.name), opens on", text: { _, _ in tool.model.tab.title },
-                  help: { _ in "Opens on its \(tool.model.tab.title) tab. Click to open another." },
+    /// The value of a row that opens its tool on one of its window's tabs (RowTab): its menu lists
+    /// the tabs; choosing one keeps it and runs the tool at once, on that tab.
+    static func tab<Tab>(_ setting: RowTab<Tab>, label: String, title: @escaping (Tab) -> String,
+                         help: @escaping (Tab) -> String) -> ToolValue {
+        ToolValue(label: label, text: { _, _ in title(setting.current) }, help: { _ in help(setting.current) },
                   lines: { m, row in
-                      MediaKind.allCases.map { kind in
-                          .choice(kind.title, chosen: tool.model.tab == kind) {
-                              tool.model.tab = kind
+                      Tab.allCases.map { tab in
+                          .choice(title(tab), chosen: setting.current == tab) {
+                              setting.current = tab
                               m.run(row)
                           }
                       }
                   })
+    }
+
+    /// What a click on QR Code… does: Read reads a code on the screen at once, Create opens the
+    /// window on Create.
+    static let qrTab = tab(QRCodeWindow.row, label: "QR Code, a click", title: \.title) {
+        $0 == .read ? "A click reads a code on the screen. Click to create one." : "A click opens Create. Click to read a code."
+    }
+
+    /// What a click on Colors… does: Pick copies a color taken on the screen, Studio opens the Studio.
+    static let colorsAction = tab(ColorWindow.row, label: "Colors, a click", title: \.title) {
+        $0 == .pick ? "A click takes a color on the screen and copies it. Click to open the Studio."
+            : "A click opens the Studio. Click to pick a color and copy it."
+    }
+
+    /// The tab a Media tool opens on.
+    static func mediaTab(of tool: MediaTool) -> ToolValue {
+        tab(tool.row, label: "\(tool.name), opens on", title: \.title) { "Opens on its \($0.title) tab. Click to open another." }
+    }
+}
+
+/// A row's value that picks one of its tool's tabs (Colors…, QR Code…, Download and Convert
+/// Media…): a setting of its own, kept between launches, changed only from the row's menu. The tool's
+/// window has its own tab, to look around, which never changes it (one place per decision); from the
+/// panel, the tool opens on the tab its row says.
+struct RowTab<Tab: RawRepresentable & CaseIterable & Equatable> where Tab.RawValue == String {
+    let key: String
+    let fallback: Tab
+
+    var current: Tab {
+        get { UserDefaults.standard.string(forKey: key).flatMap(Tab.init(rawValue:)) ?? fallback }
+        nonmutating set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
     }
 }
 
@@ -109,8 +125,9 @@ enum ToolCatalog {
              run: { m in await ScrollCapture.run(m) }),
 
         // MARK: Pick
-        Tool(id: "color-picker", name: "Pick Color", shortName: "Pick Color", symbol: .system("eyedropper"), group: .pick,
-             help: "Click any pixel on the screen (the loupe helps you aim): its color is copied, and the Color Picker shows it in every format, builds palettes and checks the contrast.",
+        Tool(id: "color-picker", name: "Colors…", shortName: "Colors", symbol: .system("eyedropper"), group: .pick,
+             help: "Pick takes a color on the screen (the loupe helps you aim) and copies its code. Studio opens the Studio: a palette, its colors' values and shades, how they read together.",
+             value: .colorsAction,
              run: { m in await Capture.pickColor(m) }),
         Tool(id: "text-zone", name: "Extract Text", shortName: "Extract Text", symbol: .system("text.viewfinder"), group: .pick,
              help: "Select an area, adjust it, then click inside: the text it contains is copied to the clipboard (recognized by macOS, offline).",
@@ -123,7 +140,7 @@ enum ToolCatalog {
              value: .mediaTab(of: .download),
              run: { m in
                  m.closePanel()
-                 MediaTool.download.model.show(returningTo: m.previousApp)
+                 MediaTool.download.model.showFromPanel(returningTo: m.previousApp)
              }),
         Tool(id: MediaTool.convert.rawValue, name: "Convert Media…", shortName: "Convert Media", symbol: .system("arrow.left.arrow.right"),
              group: .media,
@@ -131,13 +148,13 @@ enum ToolCatalog {
              value: .mediaTab(of: .convert),
              run: { m in
                  m.closePanel()
-                 MediaTool.convert.model.show(returningTo: m.previousApp)
+                 MediaTool.convert.model.showFromPanel(returningTo: m.previousApp)
              }),
         Tool(id: "qr-code", name: "QR Code…", shortName: "QR Code", symbol: .system("qrcode"), group: .media,
              help: "Reads a QR code on the screen or in an image (what it says is copied; nothing opens by itself), or makes one from a link or a text, as a picture or a drawing. The value says what a click does.",
              value: .qrTab,
              run: { m in
-                 switch QRCodeWindow.shared.tab {
+                 switch QRCodeWindow.row.current {
                  case .read:
                      await Capture.readCode(m)
                  case .create:

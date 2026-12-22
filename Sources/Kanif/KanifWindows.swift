@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// Kanif's own windows (Color Picker, QR Code, Convert Media, Download Media). Kanif lives in the
+/// Kanif's own windows (the Studio, QR Code, Convert Media, Download Media). Kanif lives in the
 /// menu bar; while one of them is open it is a regular app, in the Dock and in ⌘Tab with its
 /// menus, so the window stays at hand once the panel has closed. When the last one closes, Kanif
 /// goes back to the menu bar and the app used before comes back in front.
@@ -73,10 +73,12 @@ final class KanifWindows {
         }
     }
 
-    /// A window in Kanif's style around a SwiftUI view, as tall as it (see WindowFit).
+    /// A window in Kanif's style around a SwiftUI view, as tall as it (see WindowFit). `firstMouse`:
+    /// a click acts even while the window isn't in front (the Studio's colors, as a tool palette's).
     static func make<Content: View, Window: NSWindow>(_ title: String, width: CGFloat, content: Content,
-                                                      as type: Window.Type = NSWindow.self) -> Window {
-        let host = NSHostingView(rootView: content.fitsWindow(ownWindow: true))
+                                                      as type: Window.Type = NSWindow.self, firstMouse: Bool = false) -> Window {
+        let root = content.fitsWindow(ownWindow: true)
+        let host = firstMouse ? FirstMouseHost(rootView: root) : NSHostingView(rootView: root)
         let window = Window(contentRect: NSRect(x: 0, y: 0, width: width, height: 400),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = title
@@ -107,7 +109,7 @@ final class KanifWindows {
 
 // MARK: - One of Kanif's windows
 
-/// What every window of Kanif's own does the same way, whatever tool it is for (the Color Picker,
+/// What every window of Kanif's own does the same way, whatever tool it is for (the Studio,
 /// QR Code, the Media tools): built the first time, then kept; at its last place; the gear
 /// and its settings when it has some (`settingsTitle`); Kanif back to the menu bar as the last one
 /// closes; « Copied » for two seconds on what was just copied. Each tool only gives its content.
@@ -139,7 +141,7 @@ class KanifWindowOwner: NSObject, ObservableObject, NSWindowDelegate {
     /// Its content (overridden by each tool).
     func windowContent() -> AnyView { AnyView(EmptyView()) }
 
-    /// The window around its content (overridden by the Color Picker, whose window takes keys).
+    /// The window around its content (overridden by the Studio, whose window takes keys).
     func makeWindow(_ content: AnyView) -> NSWindow {
         KanifWindows.make(windowTitle, width: windowWidth, content: content)
     }
@@ -203,7 +205,7 @@ class KanifWindowOwner: NSObject, ObservableObject, NSWindowDelegate {
 
 // MARK: - The gear
 
-/// The gear of Kanif's windows that have settings (the Color Picker, Convert Media, Download
+/// The gear of Kanif's windows that have settings (the Studio, Convert Media, Download
 /// Media): alone on the right of the title. It stays pressed while the settings show (a selectable
 /// item, as macOS draws them), and the title says so.
 @MainActor
@@ -302,4 +304,9 @@ enum KanifTheme: String, CaseIterable {
             MainActor.assumeIsolated { apply() }
         }
     }
+}
+
+/// A window's content that takes the first click even while another app is in front.
+private final class FirstMouseHost<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

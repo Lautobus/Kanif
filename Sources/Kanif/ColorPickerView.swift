@@ -2,857 +2,549 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Color Picker's window, in three tabs of the same height (the window doesn't move from one
-/// to the next): Color, the color on show, its values and the colors that go with it; Palette, 2 to
-/// 8 colors built together; Contrast, the color as text on a background, and what it reads for.
+/// The Studio's measures, for its views and its tests: the palette strip on top (340 pt with the
+/// palette alone, 100 pt under a tool or the image), the tool row under it, which never moves
+/// between Color, Adjust and Contrast, then the page of the tool. The window's height never changes.
+enum StudioLayout {
+    static let contentWidth = KanifUI.Width.color
+    static let margin = KanifUI.Space.margin
+    static let stripWidth = contentWidth - 2 * margin
+    static let header: CGFloat = 26
+    /// Under the title's hairline: the header.
+    static let headerTop = 1 + KanifUI.Space.m
+    static let stripTop = headerTop + header + KanifUI.Space.m
+    static let stripLarge: CGFloat = 340
+    static let stripSmall: CGFloat = 100
+    static let toolRow: CGFloat = 30
+    /// The strip, the tool row and the page under them, together (prototype B's).
+    static let body: CGFloat = 460
+    /// A large block is taken by this band at its top, the grip in its middle.
+    static let gripZone: CGFloat = 30
+    /// Color, Adjust, Contrast: one width each, so that the row never shifts.
+    static let modeButton: CGFloat = 96
+    static let modeGap = KanifUI.Space.s
+    /// A large block's tools, in its middle under the pointer.
+    static let tool: CGFloat = 28
+    static let toolGap = KanifUI.Space.xs
+}
+
+/// The Studio's window: its settings swap in its place (the gear or ⌘,), an image dropped anywhere
+/// takes its colors, a short word shows at the top for 2 s.
 struct ColorPickerView: View {
     @ObservedObject var model: ColorWindow
-
-    /// Inside the margins.
-    static let inner = KanifUI.Width.color - 2 * KanifUI.Space.margin
-    /// The color's code on its tile: the tile's own size, so that the widest code holds whole
-    /// (`Size.display`, 24, would cut it).
-    static let tileCode: CGFloat = 20
-    /// Each tab's page, as tall as the tallest one.
-    static let pageHeight: CGFloat = 396
-
     @State private var targeted = false
 
     var body: some View {
-        // The gear (or ⌘,) swaps the picker for its settings, in the window, as in every tool.
         SettingsSwap(showing: model.showingSettings) {
             ColorSettings(model: model)
         } content: {
-            picker
+            Studio(model: model)
         }
-        .frame(width: KanifUI.Width.color)
+        .frame(width: StudioLayout.contentWidth)
+        .overlay(alignment: .top) {
+            if let message = model.message {
+                Text(message)
+                    .font(.system(size: KanifUI.Size.secondary, weight: .medium))
+                    .foregroundStyle(KanifUI.inkColor)
+                    .padding(.horizontal, KanifUI.Space.m)
+                    .frame(height: 30)
+                    .background(Capsule().fill(KanifUI.bodyColor).shadow(color: .black.opacity(0.18), radius: 5, y: 2))
+                    .overlay(Capsule().strokeBorder(KanifUI.lineColor))
+                    .padding(.top, KanifUI.Space.s)
+                    .allowsHitTesting(false)
+            }
+        }
         .kanifInk()
-        // An image dropped anywhere on the window: its colors make the palette.
         .dropHighlight(targeted && !model.showingSettings)
         .onDrop(of: [.fileURL, .image], isTargeted: $targeted) { model.receive($0) }
     }
+}
 
-    private var picker: some View {
+/// The strip stays where it is; a tool or the image takes room from its height, never the window's.
+private struct Studio: View {
+    @ObservedObject var model: ColorWindow
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    private var imageOpen: Bool { model.page == .palette && model.image != nil && model.showingImage }
+    private var large: Bool { model.page == .palette && !imageOpen }
+
+    var body: some View {
         VStack(spacing: 0) {
             KanifUI.lineColor.frame(height: 1)
-            SegmentTabs(tabs: ColorWindow.Tab.allCases, selection: model.tab, title: \.title) { model.tab = $0 }
-                .padding(.horizontal, KanifUI.Space.margin)
-                .padding(.top, KanifUI.Space.s)
-                .padding(.bottom, KanifUI.Space.m)
-            SameHeightPages(pages: ColorWindow.Tab.allCases, showing: model.tab) { tab in
-                switch tab {
-                case .color: ColorPage(model: model)
-                case .palette: PalettePage(model: model)
-                case .contrast: ContrastPage(model: model)
-                }
+            StudioHeader(model: model)
+                .frame(height: StudioLayout.header)
+                .padding(.top, KanifUI.Space.m)
+                .padding(.horizontal, StudioLayout.margin)
+            VStack(spacing: KanifUI.Space.m) {
+                PaletteStrip(model: model, large: large)
+                    .frame(height: large ? StudioLayout.stripLarge : StudioLayout.stripSmall)
+                    .animation(reduced ? nil : KanifUI.moderate, value: large)
+                ToolRow(model: model, imageOpen: imageOpen)
+                    .frame(height: StudioLayout.toolRow)
+                page
             }
-            .frame(height: Self.pageHeight, alignment: .top)
+            .frame(height: StudioLayout.body, alignment: .top)
+            .padding(.top, KanifUI.Space.m)
+            .padding(.horizontal, StudioLayout.margin)
+            StudioFooter(model: model)
+                .padding(.top, KanifUI.Space.xs)
         }
         // A click beside a field ends the typing.
-        .background(Color.clear.contentShape(Rectangle()).onTapGesture { NSApp.keyWindow?.makeFirstResponder(nil) })
+        .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.window?.makeFirstResponder(nil) })
     }
-}
 
-// MARK: - Color
-
-private struct ColorPage: View {
-    @ObservedObject var model: ColorWindow
-    static let tile: CGFloat = 128
-
-    var body: some View {
-        VStack(spacing: 0) {
+    @ViewBuilder private var page: some View {
+        switch model.page {
+        case .palette:
+            if imageOpen, let image = model.image {
+                VStack(alignment: .leading, spacing: KanifUI.Space.s) {
+                    ImageBand(model: model, sample: image,
+                              height: StudioLayout.body - StudioLayout.stripSmall - StudioLayout.toolRow - 2 * KanifUI.Space.m
+                                  - KanifUI.Space.s - 26)
+                    Text("Click the image to add the color under the pointer · drag a mark to change its color.")
+                        .font(.system(size: KanifUI.Size.secondary))
+                        .foregroundStyle(KanifUI.secondaryColor)
+                        .frame(height: 26)
+                }
+            } else {
+                GradientPreview(model: model)
+            }
+        case .color:
+            VStack(spacing: KanifUI.Space.s) {
+                HStack(alignment: .top, spacing: KanifUI.Space.xl) {
+                    ColorEditor(start: model.color, inline: true, set: { model.editColor($0) },
+                                pick: { Task { await model.pickInto(.chosen) } }, begin: model.record)
+                        .id(model.doc.selected)
+                    VStack(spacing: 0) {
+                        ForEach(ColorNotation.allCases) { ValueRow(notation: $0, model: model) }
+                    }
+                }
+                VariantsBar(model: model)
+            }
+        case .adjust:
+            Adjustments(model: model)
+        case .contrast:
             HStack(alignment: .top, spacing: KanifUI.Space.l) {
-                ColorTile(model: model).frame(width: Self.tile, height: 6 * KanifUI.Space.row)
-                VStack(spacing: 0) {
-                    ForEach(ColorNotation.allCases) { ValueRow(notation: $0, model: model) }
-                }
-            }
-            .padding(.horizontal, KanifUI.Space.margin)
-            RowDivider(spacing: 0).padding(.top, KanifUI.Space.m)
-            VariantsBar(model: model)
-                .padding(.horizontal, KanifUI.Space.margin)
-                .padding(.top, KanifUI.Space.s)
-            Spacer(minLength: 0)
-            Footer {
-                // Only once there is something to restore: nothing to read before that.
-                if model.isRestorable { Text("Tried from \(model.hex(model.source))").monospacedDigit() }
-            } trailing: {
-                if model.isRestorable {
-                    Button("Restore") { model.restore() }
-                        .buttonStyle(KanifButtonStyle(prominent: false))
-                        .help("Back to \(model.hex(model.source))")
-                }
-                Button("Add to Palette") { model.addToPalette(model.color) }
-                    .buttonStyle(KanifButtonStyle())
-                    .disabled(!model.canAddSwatch)
-                    .help(model.canAddSwatch ? "A new block at the end of the palette" : "8 colors at most: remove one first")
+                ContrastPage(model: model)
+                KanifUI.lineColor.frame(width: 1)
+                PairOptions(model: model).frame(width: 193)
             }
         }
     }
 }
 
-/// The color on show: its code to type over, and the eyedropper to pick again (↩).
-private struct ColorTile: View {
+// MARK: - Header and footer
+
+/// The palette as a whole: what fills it (Generate and its method, Pick, Image…, +), the history of
+/// compositions, undo and redo, and the saved palettes. Pick and Image… are words, as sources: the
+/// eyedropper is the chosen color's (Edit Color, Contrast).
+private struct StudioHeader: View {
     @ObservedObject var model: ColorWindow
 
     var body: some View {
-        let color = model.color
-        let ink = color.prefersDarkText ? Color.black : Color.white
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Color").font(.system(size: KanifUI.Size.caption, weight: .medium))
-                Spacer()
-                Button { model.pickFromMenu(nil) } label: {
-                    Image(systemName: "eyedropper").font(.system(size: KanifUI.Glyph.regular, weight: .light))
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
+        HStack(spacing: KanifUI.Space.s) {
+            Button {
+                model.window?.makeFirstResponder(nil)
+                model.generate()
+            } label: {
+                HStack(spacing: KanifUI.Space.s) {
+                    Image(systemName: "shuffle")
+                    Text("Generate")
                 }
-                .buttonStyle(.plain)
-                .help("Pick a new color on the screen (↩)")
-                .accessibilityLabel("Pick a color")
-                .padding(.trailing, -6)
             }
-            .frame(height: 26)
-            Spacer(minLength: 0)
-            HexField(name: "Color", color: color, text: model.hex(color), size: ColorPickerView.tileCode) { model.type($0) }
-        }
-        .foregroundStyle(ink)
-        .padding(.horizontal, KanifUI.Space.l)
-        .padding(.top, KanifUI.Space.s)
-        .padding(.bottom, KanifUI.Space.l)
-        .background(shape.fill(color.color))
-        .overlay(shape.strokeBorder(KanifUI.lineColor, lineWidth: 1))
-        .animation(KanifUI.slow, value: color)
-    }
-}
-
-/// A color as text, to type over: #365AE2, 365ae2 or rgb(54, 90, 226). Anything else comes back
-/// to what it was.
-private struct HexField: View {
-    let name: String
-    let color: RGBColor
-    let text: String
-    let size: CGFloat
-    let set: (RGBColor) -> Void
-    @State private var typed = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        TextField(name, text: $typed)
-            .textFieldStyle(.plain)
-            .labelsHidden()
-            .font(.system(size: size, weight: .semibold).monospacedDigit())
-            .focused($focused)
-            .onSubmit { focused = false }
-            .onChange(of: focused) { _, now in if !now { commit() } }
-            .onChange(of: text, initial: true) { _, new in typed = new }
-            .accessibilityLabel("\(name), HEX")
-    }
-
-    private func commit() {
-        guard typed != text else { return }
-        if let parsed = RGBColor(parsing: typed), parsed != color { set(parsed) } else if RGBColor(parsing: typed) == nil { NSSound.beep() }
-        typed = text
-    }
-}
-
-// MARK: - Palette
-
-private struct PalettePage: View {
-    @ObservedObject var model: ColorWindow
-    /// The blocks and their shades share the room half and half.
-    static let half: CGFloat = 124
-    /// The + column, beside the blocks.
-    static let addColumn: CGFloat = 30
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: KanifUI.Space.s) {
-                Button { model.pickFromMenu(nil) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "eyedropper").font(.system(size: KanifUI.Glyph.small))
-                        Text("Pick")
-                    }
-                }
-                .buttonStyle(KanifButtonStyle(prominent: false))
-                .help("Pick a color on the screen for the checked block (↩)")
-                Button("Open Image…") { model.openImage() }
-                    .buttonStyle(KanifButtonStyle(prominent: false))
-                    .help("Take the main colors of an image (or drop one on the window)")
-                Spacer()
-                SavedPalettesMenu(model: model)
+            .buttonStyle(KanifButtonStyle(prominent: true))
+            .disabled(!model.canGenerate)
+            .help(model.canGenerate ? "New colors for the ones not locked (space bar)" : "Unlock a color first")
+            MenuValue(label: "Generate method", text: model.generateMethod.title, size: KanifUI.Size.secondary,
+                      help: "How Generate and + place their hues: at random (Auto), or in a harmony") {
+                MenuLine.choices(GenerateMethod.allCases, $model.generateMethod, title: \.title)
             }
-            .padding(.horizontal, KanifUI.Space.margin)
-            .padding(.bottom, KanifUI.Space.m)
-            if let sample = model.sample {
-                ImageBand(model: model, sample: sample)
-                    .padding(.horizontal, KanifUI.Space.margin)
-                    .padding(.bottom, KanifUI.Space.m)
+            .fixedSize()
+            Button("Pick") {
+                Task { await model.pickForPalette() }
             }
-            HStack(spacing: KanifUI.Space.s) {
-                ReorderStrip(ids: model.palette.map(\.id), selection: $model.checked,
-                             move: { model.placeSwatches($0, at: $1) }, activate: { model.show($0) }) { id in
-                    if let index = model.palette.firstIndex(where: { $0.id == id }) {
-                        PaletteBlock(model: model, swatch: model.palette[index],
-                                     first: index == 0, last: index == model.palette.count - 1)
-                    }
-                }
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 1).allowsHitTesting(false))
-                Button { model.addSwatch() } label: {
-                    Image(systemName: "plus").font(.system(size: KanifUI.Glyph.regular, weight: .light))
-                        .foregroundStyle(model.canAddSwatch ? KanifUI.inkColor : KanifUI.secondaryColor)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.softColor))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .frame(width: Self.addColumn)
+            .disabled(!model.canAddSwatch)
+            .help(model.canAddSwatch ? "Take colors on the screen, click after click (↩)" : "Palette full · 8 colors")
+            Button("Image…") { model.openImage() }
+                .help("Take the main colors of an image (or drop one on the window)")
+            SymbolButton(symbol: "plus", help: "Add a color that goes with the others") { model.addSwatch() }
                 .disabled(!model.canAddSwatch)
-                .help(model.canAddSwatch ? "Add a color that goes with the others" : "8 colors at most")
-                .accessibilityLabel("Add a color")
+            Spacer(minLength: KanifUI.Space.s)
+            Recents(model: model)
+            SymbolButton(symbol: "arrow.uturn.backward", help: "Undo (⌘Z)") { model.undo.undo() }
+                .disabled(!model.undo.canUndo)
+            SymbolButton(symbol: "arrow.uturn.forward", help: "Redo (⇧⌘Z)") { model.undo.redo() }
+                .disabled(!model.undo.canRedo)
+            Spacer(minLength: KanifUI.Space.s)
+            SavedPalettesMenu(model: model).layoutPriority(-1)
+        }
+        .buttonStyle(KanifButtonStyle(prominent: false))
+    }
+}
+
+/// The palettes kept in macOS's color lists: the one on show by its name, the others to open, and
+/// what is done to the one on show.
+private struct SavedPalettesMenu: View {
+    @ObservedObject var model: ColorWindow
+
+    var body: some View {
+        let name = model.doc.savedName
+        MenuValue(label: "Saved Palettes", text: shown(name), symbol: "folder", size: KanifUI.Size.secondary,
+                  help: "Palettes kept in macOS's color lists, also in the Colors panel of Pages, Keynote, TextEdit…") {
+            var lines: [MenuLine] = [.action("New Palette") { model.newPalette() }]
+            if !model.palette.isEmpty { lines.append(.action("Save As…") { model.askToSavePalette() }) }
+            if let name {
+                lines += [.action("Rename “\(name)”…") { model.renamePalette() }, .action("Delete “\(name)”…") { model.deletePalette() }]
             }
-            .frame(height: Self.half)
-            .padding(.horizontal, KanifUI.Space.margin)
-            // With an image open, the image takes the place of the shades.
-            if model.sample == nil {
-                Shades(model: model).padding(.top, KanifUI.Space.m)
+            lines += [.divider, .header(model.savedPalettes.isEmpty ? "No saved palettes" : "Saved Palettes")]
+            lines += model.savedPalettes.map { saved in .choice(saved, chosen: saved == name) { model.loadPalette(named: saved) } }
+            lines += [.divider, .action("Show in Finder") { model.showColorLists() }]
+            return lines
+        }
+        .fixedSize()
+    }
+
+    /// The saved palette on show, by its name when it holds whole.
+    private func shown(_ name: String?) -> String {
+        guard let name else { return "Palettes" }
+        let width = (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: KanifUI.Size.secondary, weight: .medium)]).width
+        return width > 110 ? "Palettes" : name
+    }
+}
+
+/// Copy as, how many colors, Save, Copy Palette.
+private struct StudioFooter: View {
+    @ObservedObject var model: ColorWindow
+
+    var body: some View {
+        Footer {
+            MenuValue(label: "Copy as", text: model.paletteFormat.title, lead: "Copy as", size: KanifUI.Size.secondary, edge: .leading) {
+                MenuLine.choices(PaletteFormat.allCases, $model.paletteFormat, title: \.title)
             }
-            HStack(spacing: KanifUI.Space.m) {
-                Button { model.generate() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "shuffle").font(.system(size: KanifUI.Glyph.small))
-                        Text("Generate")
-                    }
-                }
-                .buttonStyle(KanifButtonStyle(prominent: false))
-                .help("New colors for the blocks that aren't locked (space bar)")
-                Text("Space bar. The locked colors stay.")
-                    .font(.system(size: KanifUI.Size.secondary))
-                    .foregroundStyle(KanifUI.secondaryColor)
-                Spacer()
-            }
-            .padding(.horizontal, KanifUI.Space.margin)
-            .padding(.top, KanifUI.Space.m)
-            Spacer(minLength: 0)
-            Footer {
-                MenuValue(label: "Copy as", text: model.paletteFormat.title, lead: "Copy as", size: KanifUI.Size.secondary, edge: .leading) {
-                    MenuLine.choices(PaletteFormat.allCases, $model.paletteFormat, title: \.title)
-                }
-                .fixedSize()
-            } trailing: {
+            .fixedSize()
+        } trailing: {
+            Text("\(model.palette.count) / \(ColorWindow.paletteSizes.upperBound)")
+                .monospacedDigit()
+                .font(.system(size: KanifUI.Size.caption))
+                .foregroundStyle(KanifUI.secondaryColor)
+                .padding(.trailing, KanifUI.Space.s)
+            if let name = model.doc.savedName {
+                Button("Save") { model.save() }
+                    .buttonStyle(KanifButtonStyle(prominent: false))
+                    .disabled(!model.isUnsaved)
+                    .help(model.isUnsaved ? "Update “\(name)” with these colors" : "“\(name)” is saved as it is")
+            } else {
                 Button("Save…") { model.askToSavePalette() }
                     .buttonStyle(KanifButtonStyle(prominent: false))
+                    .disabled(model.palette.isEmpty)
                     .help("Keep it in macOS's color lists")
-                CopyButton(title: "Copy", copied: model.lastCopied == "palette") { model.copyPalette() }
+            }
+            CopyButton(title: "Copy Palette", copied: model.lastCopied == "palette", prominent: false) { model.copyPalette() }
+                .disabled(model.palette.isEmpty)
+        }
+    }
+}
+
+// MARK: - The tool row
+
+/// The chosen color and its code (to type over on the palette's page); Restore after a try; the
+/// image; Edit Color, Adjust and Contrast, always in the same place. What is done to a color
+/// (duplicate, remove…) is on its block, and in its right-click.
+private struct ToolRow: View {
+    @ObservedObject var model: ColorWindow
+    let imageOpen: Bool
+
+    var body: some View {
+        HStack(spacing: KanifUI.Space.m) {
+            if let item = model.active {
+                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(item.color.color).frame(width: 22, height: 22)
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(KanifUI.lineColor))
+                if model.page == .palette {
+                    HexField(name: "Chosen color", color: item.color, text: model.hex(item.color), size: KanifUI.Size.body,
+                             refused: { model.notify("Enter HEX or RGB") }) {
+                        model.setColor($0)
+                        model.remember($0)
+                    }
+                    .frame(width: 80)
+                    .id(item.id)
+                } else {
+                    Text("Color \((model.palette.firstIndex(of: item) ?? 0) + 1)")
+                        .font(.system(size: KanifUI.Size.secondary, weight: .medium))
+                }
+            } else {
+                Button("Add Current Color") { model.append(model.color) }
+                    .buttonStyle(KanifButtonStyle(prominent: false))
+                    .disabled(!model.canAddSwatch)
+            }
+            Spacer(minLength: 0)
+            if model.isRestorable, model.page == .color {
+                Button("Restore") { model.restore() }
+                    .buttonStyle(KanifButtonStyle(prominent: false))
+                    .help("Back to \(model.hex(model.source))")
+            } else if model.image != nil {
+                SymbolButton(symbol: "photo", help: "Show or hide the image", selected: imageOpen) {
+                    let opening = !imageOpen
+                    model.open(.palette)
+                    model.showingImage = opening
+                }
+            }
+            HStack(spacing: StudioLayout.modeGap) {
+                mode("Edit Color", "slider.horizontal.3", .color)
+                mode("Adjust", "sun.max", .adjust)
+                mode("Contrast", "circle.lefthalf.filled", .contrast)
+            }
+        }
+    }
+
+    /// A tool: open, it is lit; clicked again (or Esc), back to the palette.
+    private func mode(_ title: String, _ symbol: String, _ page: ColorWindow.Page) -> some View {
+        let on = model.page == page
+        return Button {
+            model.showingImage = false
+            model.open(on ? .palette : page)
+        } label: {
+            HStack(spacing: KanifUI.Space.s) {
+                Image(systemName: symbol).font(.system(size: KanifUI.Glyph.small))
+                Text(title)
+            }
+        }
+        .buttonStyle(ModeStyle(on: on))
+        .disabled(!model.canOpen(page))
+        .help(on ? "Back to the palette (Esc)" : title)
+    }
+}
+
+/// Color, Adjust, Contrast: one width each; open, lit blue; unavailable, as every button of Kanif
+/// (no fill, a line around a gray name, never dimmed).
+private struct ModeStyle: ButtonStyle {
+    let on: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        configuration.label
+            .font(.system(size: KanifUI.Size.secondary, weight: .medium))
+            .foregroundStyle(!enabled ? KanifUI.secondaryColor : on ? KanifUI.accentColor : KanifUI.inkColor)
+            .frame(width: StudioLayout.modeButton, height: 26)
+            .background(shape.fill(!enabled ? .clear : on ? KanifUI.rowSelectionColor : KanifUI.softColor))
+            .overlay { if !enabled { shape.strokeBorder(KanifUI.lineColor, lineWidth: 1) } }
+            .overlay(shape.fill(Color.black.opacity(configuration.isPressed ? 0.12 : 0)))
+            .contentShape(shape)
+    }
+}
+
+// MARK: - The strip
+
+/// The palette's colors side by side, one chosen (✓). Empty: what brings colors. Under the pointer,
+/// « + » between two colors inserts their mix.
+private struct PaletteStrip: View {
+    @ObservedObject var model: ColorWindow
+    let large: Bool
+    @State private var hoverGap: Int?
+
+    var body: some View {
+        let items = model.palette
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        if items.isEmpty {
+            VStack(spacing: KanifUI.Space.m) {
+                Image(systemName: "paintpalette").font(.system(size: KanifUI.Glyph.medium, weight: .light))
+                Text("Press Space to generate a palette").font(.system(size: KanifUI.Size.body, weight: .medium))
+                Text("Pick a color, paste a code (⌘V) or drop an image here.").font(.system(size: KanifUI.Size.secondary))
+                    .foregroundStyle(KanifUI.secondaryColor)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(shape.fill(KanifUI.softColor))
+            .contentShape(shape)
+            .onTapGesture { model.generate() }
+        } else {
+            ReorderStrip(ids: items.map(\.id),
+                         selection: Binding(get: { Set([model.doc.selected].compactMap { $0 }) },
+                                            set: { chosen in if let id = chosen.first { model.select(id) } }),
+                         single: true, move: { model.move($0, to: $1) }) { id in
+                if let index = items.firstIndex(where: { $0.id == id }) {
+                    PaletteBlock(model: model, swatch: items[index], first: index == 0, last: index == items.count - 1, large: large)
+                }
+            }
+            .overlay(shape.strokeBorder(KanifUI.lineColor).allowsHitTesting(false))
+            .overlay {
+                if model.canAddSwatch, items.count > 1 {
+                    GeometryReader { proxy in
+                        ForEach(1..<items.count, id: \.self) { gap in
+                            Button {
+                                model.insert(between: gap)
+                                hoverGap = nil
+                            } label: {
+                                Image(systemName: "plus").font(.system(size: KanifUI.Glyph.small, weight: .medium))
+                                    .foregroundStyle(KanifUI.inkColor)
+                                    .frame(width: 24, height: 24)
+                                    .background(Circle().fill(KanifUI.bodyColor).shadow(color: .black.opacity(0.18), radius: 3))
+                                    .opacity(hoverGap == gap ? 1 : 0)
+                                    .frame(width: 24, height: proxy.size.height * 0.68)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Insert the mix of these two colors")
+                            .onHover { if $0 { hoverGap = gap } else if hoverGap == gap { hoverGap = nil } }
+                            .position(x: proxy.size.width * CGFloat(gap) / CGFloat(items.count), y: proxy.size.height / 2)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/// A block of the palette: the color itself, taken and clicked as in the Finder (ReorderStrip); its
-/// lock at the top, its code at the bottom, its check when checked; ⊖ under the pointer removes it.
-private struct PaletteBlock: View {
+/// A block of the palette. A click chooses it (✓). Large (340 pt): taken by the band at its top,
+/// alone there, its grip under the pointer; under the pointer too, in its middle, its tools: lock,
+/// shades, duplicate, trash (a shut lock shows without the pointer, in its place).
+/// Small (100 pt): its lock, the ✓, its code, as in prototype B. Its code at the bottom copies it.
+struct PaletteBlock: View {
+    /// Tests only: the block drawn as if under the pointer.
+    nonisolated(unsafe) static var testHover: String?
+
     @ObservedObject var model: ColorWindow
     let swatch: Swatch
     let first: Bool
     let last: Bool
-    @State private var hovering = false
+    let large: Bool
     @Environment(\.reorderLifted) private var lifted
+    @State private var pointerOver = false
+
+    private var hovering: Bool { pointerOver || Self.testHover == swatch.id }
 
     var body: some View {
+        let id = swatch.id
+        let chosen = model.doc.selected == id
         let ink = swatch.color.prefersDarkText ? Color.black : Color.white
         let r: CGFloat = 10
         let shape = UnevenRoundedRectangle(topLeadingRadius: first || lifted ? r : 0, bottomLeadingRadius: first || lifted ? r : 0,
                                            bottomTrailingRadius: last || lifted ? r : 0, topTrailingRadius: last || lifted ? r : 0,
                                            style: .continuous)
+        let showsTools = large && hovering && !lifted && model.shadesOf != id
         ZStack {
             shape.fill(swatch.color.color)
-                .reorderHandle(swatch.id)
-                .accessibilityLabel(model.hex(swatch.color) + (swatch.locked ? ", locked" : ""))
-            // The lock and the code hold the block's height; the check and ⊖ sit over it.
+                .contentShape(shape)
+                .onTapGesture { model.select(id) }
+                .accessibilityLabel(model.hex(swatch.color) + (swatch.locked ? ", locked" : "") + (chosen ? ", chosen" : ""))
+                .accessibilityAddTraits(.isButton)
             VStack(spacing: 0) {
-                Button { model.toggleLock(swatch.id) } label: {
-                    Image(systemName: swatch.locked ? "lock.fill" : "lock.open")
-                        .font(.system(size: KanifUI.Glyph.small))
-                        .opacity(swatch.locked ? 1 : 0.6)
-                        .frame(width: 30, height: 26)
+                if large {
+                    Color.clear
+                        .frame(height: StudioLayout.gripZone)
                         .contentShape(Rectangle())
+                        .reorderHandle(model.palette.count > 1 ? id : nil, grip: .zone(shown: hovering || lifted))
+                        .help("Drag to move this color")
+                } else {
+                    lock
                 }
-                .buttonStyle(.plain)
-                .help(swatch.locked ? "Unlock: Generate may change it" : "Lock: Generate keeps it")
-                .accessibilityLabel(swatch.locked ? "Unlock \(model.hex(swatch.color))" : "Lock \(model.hex(swatch.color))")
                 Spacer(minLength: 0)
-                Text(String(model.hex(swatch.color).trimmingCharacters(in: CharacterSet(charactersIn: "#"))))
-                    .font(.system(size: model.palette.count > 6 ? KanifUI.Size.small : KanifUI.Size.secondary, weight: .semibold).monospacedDigit())
-                    .lineLimit(1)
-                    .fixedSize()
-                    .allowsHitTesting(false)
-                    .padding(.bottom, KanifUI.Space.m)
+                code
             }
-            .padding(.top, KanifUI.Space.xs)
-            if model.checked.contains(swatch.id) {
-                Image(systemName: "checkmark").font(.system(size: KanifUI.Glyph.small, weight: .semibold)).allowsHitTesting(false)
-            }
-            if hovering, !lifted, model.palette.count > ColorWindow.paletteSizes.lowerBound {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    Button { model.removeSwatches([swatch.id]) } label: {
-                        Image(systemName: "minus.circle").font(.system(size: KanifUI.Glyph.small))
-                            .frame(width: 26, height: 22)
-                            .contentShape(Rectangle())
+            .padding(.bottom, KanifUI.Space.xs)
+            if large, !lifted, model.shadesOf != id {
+                // The tools under the pointer; without it, only a shut lock, in its own place.
+                VStack(spacing: StudioLayout.toolGap) {
+                    lock.opacity(showsTools || swatch.locked ? 1 : 0).allowsHitTesting(showsTools || swatch.locked)
+                    Group {
+                        tool("rectangle.split.3x1", "Its shades, from 50 to 950") { model.shadesOf = id }
+                        tool("plus.square.on.square", "Duplicate: a copy beside it, to start a variant") { model.duplicate(id) }
+                        tool("trash", "Remove this color") { model.remove(id) }
                     }
-                    .buttonStyle(.plain)
-                    .help("Remove this color")
-                    .accessibilityLabel("Remove \(model.hex(swatch.color))")
-                    .padding(.bottom, 30)
+                    .opacity(showsTools ? 1 : 0)
+                    .allowsHitTesting(showsTools)
                 }
+            }
+            if chosen, !showsTools, model.shadesOf != id {
+                Image(systemName: "checkmark").font(.system(size: KanifUI.Glyph.regular, weight: .semibold)).allowsHitTesting(false)
+            }
+            if large, model.shadesOf == id {
+                Shades(model: model, swatch: swatch).clipShape(shape)
             }
         }
         .foregroundStyle(ink)
-        .onHover { hovering = $0 }
+        .onHover { pointerOver = $0 }
         .contextMenu {
-            ForEach(ColorNotation.allCases) { notation in
-                Button("Copy as \(notation.title)") { model.copy(swatch.color, as: notation, id: "swatch.\(swatch.id)") }
-            }
+            ColorMenu(model: model, color: swatch.color, id: id, all: model.palette.map(\.color))
             Divider()
-            Button(swatch.locked ? "Unlock" : "Lock") { model.toggleLock(swatch.id) }
-            Button("Remove") { model.removeSwatches(model.checked.contains(swatch.id) ? model.checked : [swatch.id]) }
-                .disabled(model.palette.count <= ColorWindow.paletteSizes.lowerBound)
+            Button(swatch.locked ? "Unlock" : "Lock") { model.toggleLock(id) }
+            Button("Duplicate") { model.duplicate(id) }
+            Button("Remove") { model.remove(id) }
         }
     }
-}
 
-/// Under each block, two lighter and two darker: a click puts one in the block's place.
-private struct Shades: View {
-    @ObservedObject var model: ColorWindow
-    static let steps: [(toward: RGBColor, amount: Double)] = [(.white, 0.5), (.white, 0.25), (.black, 0.25), (.black, 0.5)]
-
-    var body: some View {
-        HStack(spacing: KanifUI.Space.s) {
-            HStack(spacing: 0) {
-                ForEach(model.palette) { swatch in
-                    VStack(spacing: 0) {
-                        ForEach(Self.steps.indices, id: \.self) { i in
-                            let shade = swatch.color.mixed(with: Self.steps[i].toward, Self.steps[i].amount)
-                            Button { model.setSwatch(swatch.id, to: shade) } label: {
-                                shade.color.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .help("\(model.hex(shade)): a click puts it in the block's place")
-                            .accessibilityLabel("\(i < 2 ? "Lighter" : "Darker") \(model.hex(shade))")
-                        }
-                    }
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 1).allowsHitTesting(false))
-            // Beside the first row and the last, under the + column.
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Lighter").fixedSize().frame(height: PalettePage.half / 4)
-                Spacer(minLength: 0)
-                Text("Darker").fixedSize().frame(height: PalettePage.half / 4)
-            }
-            .font(.system(size: KanifUI.Size.small))
-            .foregroundStyle(KanifUI.secondaryColor)
-            .frame(width: PalettePage.addColumn, alignment: .leading)
-            .frame(maxHeight: .infinity)
-        }
-        .frame(height: PalettePage.half)
-        .padding(.horizontal, KanifUI.Space.margin)
-    }
-}
-
-/// The image the palette came from, whole, a mark where each color was found: a click takes the
-/// color under it for the checked block.
-private struct ImageBand: View {
-    @ObservedObject var model: ColorWindow
-    let sample: PaletteImage
-    static let height: CGFloat = 120
-
-    var body: some View {
-        let box = CGSize(width: ColorPickerView.inner, height: Self.height)
-        let scale = min(box.width / CGFloat(sample.width), box.height / CGFloat(sample.height))
-        let size = CGSize(width: CGFloat(sample.width) * scale, height: CGFloat(sample.height) * scale)
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        ZStack {
-            shape.fill(KanifUI.softColor)
-            ZStack(alignment: .topLeading) {
-                Image(nsImage: sample.image)
-                    .resizable()
-                    .frame(width: size.width, height: size.height)
-                    .onTapGesture(coordinateSpace: .local) { point in
-                        model.pickInImage(CGPoint(x: point.x / size.width, y: point.y / size.height))
-                    }
-                ForEach(model.palette) { swatch in
-                    if let point = sample.marks[swatch.id] {
-                        let chosen = model.checked.contains(swatch.id)
-                        Circle().fill(swatch.color.color)
-                            .frame(width: chosen ? 18 : 13, height: chosen ? 18 : 13)
-                            .overlay(Circle().strokeBorder(.white, lineWidth: chosen ? 3 : 2))
-                            .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
-                            .position(x: min(max(point.x * size.width, 10), size.width - 10),
-                                      y: min(max(point.y * size.height, 10), size.height - 10))
-                            .allowsHitTesting(false)
-                    }
-                }
-            }
-            .frame(width: size.width, height: size.height)
-            .clipped()
-        }
-        .frame(width: box.width, height: box.height)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(KanifUI.lineColor, lineWidth: 1).allowsHitTesting(false))
-        .overlay(alignment: .topTrailing) {
-            Button { model.closeImage() } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: KanifUI.Glyph.regular))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .black.opacity(0.45))
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Close the image: the shades come back")
-            .accessibilityLabel("Close the image")
-            .padding(KanifUI.Space.xs)
-        }
-        .help("A click takes the color under the pointer for the checked block")
-    }
-}
-
-/// The palettes kept in macOS's color lists.
-private struct SavedPalettesMenu: View {
-    @ObservedObject var model: ColorWindow
-
-    var body: some View {
-        MenuValue(label: "Saved Palettes", text: "Saved Palettes",
-                  help: "Palettes kept in macOS's color lists, also in the Colors panel of Pages, Keynote, TextEdit…") {
-            (model.savedPalettes.isEmpty ? [.header("No saved palette yet")]
-                : model.savedPalettes.map { name in .action(name) { model.loadPalette(named: name) } })
-                + [.divider, .action("Show in Finder") { model.showColorLists() }]
-        }
-        .fixedSize()
-    }
-}
-
-// MARK: - Contrast
-
-private struct ContrastPage: View {
-    @ObservedObject var model: ColorWindow
-
-    var body: some View {
-        let ratio = model.color.contrast(with: model.background)
-        VStack(spacing: 0) {
-            Specimen(model: model)
-            HStack {
-                Text("Readable for").font(.system(size: KanifUI.Size.caption, weight: .medium))
-                Spacer()
-                Text(String(format: "%.2f:1", ratio)).font(.system(size: KanifUI.Size.caption, weight: .semibold).monospacedDigit())
-                    .contentTransition(.numericText(value: ratio))
-                    .animation(KanifUI.moderate, value: ratio)
-            }
-            .foregroundStyle(KanifUI.secondaryColor)
-            .padding(.horizontal, KanifUI.Space.margin)
-            .padding(.top, KanifUI.Space.m)
-            .padding(.bottom, KanifUI.Space.xxs)
-            ForEach(ReadingUse.allCases) { use in
-                if use != ReadingUse.allCases.first { RowDivider(spacing: 0) }
-                UseRow(model: model, use: use, ratio: ratio)
-            }
-            Spacer(minLength: 0)
+    private var lock: some View {
+        tool(swatch.locked ? "lock.fill" : "lock.open", swatch.locked ? "Unlock: Generate may change it" : "Lock: Generate keeps it") {
+            model.toggleLock(swatch.id)
         }
     }
-}
 
-/// The background painted, the text written on it in the color, the two colors as chips on it.
-private struct Specimen: View {
-    @ObservedObject var model: ColorWindow
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: KanifUI.Space.s) {
-                ColorChip(model: model, name: "Text", color: model.color, set: { model.type($0) },
-                          pick: { model.pickFromMenu(nil) })
-                SymbolButton(symbol: "arrow.left.arrow.right", help: "Swap the two colors", size: KanifUI.Glyph.small) { model.swap() }
-                ColorChip(model: model, name: "Background", color: model.background, set: { model.setBackground($0) },
-                          pick: { Task { await model.pickBackground() } }, choices: true)
-            }
-            Spacer(minLength: 0)
-            TextField("Sample", text: $model.specimen, prompt: Text(""))
-                .textFieldStyle(.plain)
-                .labelsHidden()
-                .font(.system(size: KanifUI.Size.display, weight: .semibold))
-                .overlay(alignment: .leading) {
-                    if model.specimen.isEmpty { Text("Type your own text").font(.system(size: KanifUI.Size.display, weight: .semibold)).allowsHitTesting(false) }
-                }
-                .help("Type your own text")
-            Text("jumps over the lazy dog").font(.system(size: KanifUI.Size.body)).padding(.top, KanifUI.Space.xxs)
-        }
-        .foregroundStyle(model.color.color)
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 156)
-        .background(shape.fill(model.background.color))
-        .overlay(shape.strokeBorder(KanifUI.lineColor, lineWidth: 1).allowsHitTesting(false))
-        .animation(KanifUI.slow, value: model.background)
-        .padding(.horizontal, KanifUI.Space.margin)
-    }
-}
-
-/// A color as a chip: its swatch, its role, its code to type over, its eyedropper. Background opens
-/// its choices: white, black, the palette, the colors picked before.
-private struct ColorChip: View {
-    @ObservedObject var model: ColorWindow
-    let name: String
-    let color: RGBColor
-    let set: (RGBColor) -> Void
-    let pick: () -> Void
-    var choices = false
-
-    var body: some View {
-        HStack(spacing: KanifUI.Space.s) {
-            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(color.color).frame(width: 20, height: 20)
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 1))
-            VStack(alignment: .leading, spacing: 0) {
-                Group {
-                    if choices {
-                        MenuValue(label: name, text: name, size: KanifUI.Size.small, edge: .leading,
-                                  help: "White, black, a color of the palette or one picked before") {
-                            [choice(.white, "White"), choice(.black, "Black"), .divider]
-                                + model.palette.map { choice($0.color, model.hex($0.color)) }
-                                + (model.history.isEmpty ? [] : [.divider] + model.history.prefix(12).map { choice($0, model.hex($0)) })
-                        }
-                        .fixedSize()
-                    } else {
-                        Text(name)
-                    }
-                }
-                .font(.system(size: KanifUI.Size.small, weight: .medium))
-                .foregroundStyle(KanifUI.secondaryColor)
-                HexField(name: name, color: color, text: model.hex(color), size: KanifUI.Size.secondary, set: set)
-            }
-            Spacer(minLength: 0)
-            Button(action: pick) {
-                Image(systemName: "eyedropper").font(.system(size: KanifUI.Glyph.small, weight: .light))
-                    .foregroundStyle(KanifUI.secondaryColor)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(choices ? "Pick the background on the screen" : "Pick the text color on the screen")
-            .accessibilityLabel("Pick \(name.lowercased())")
-        }
-        .foregroundStyle(KanifUI.inkColor)
-        .padding(.horizontal, 10)
-        .frame(height: 44)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(KanifUI.bodyColor))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 1))
-    }
-
-    private func choice(_ value: RGBColor, _ title: String) -> MenuLine {
-        .choice(title, chosen: value == color, swatch: value.nsColor) { set(value) }
-    }
-}
-
-/// A use, in words: what it needs, and if the text doesn't read for it, the nearest color that does.
-private struct UseRow: View {
-    @ObservedObject var model: ColorWindow
-    let use: ReadingUse
-    let ratio: Double
-
-    var body: some View {
-        let passes = ratio >= use.needs
-        let fix = passes ? nil : model.color.nearest(on: model.background, reaching: use.needs)
-        HStack(spacing: KanifUI.Space.m) {
-            Image(systemName: passes ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .font(.system(size: KanifUI.Glyph.regular))
-                .foregroundStyle(passes ? KanifUI.blueColor : KanifUI.errorColor)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(use.name).font(.system(size: KanifUI.Size.body))
-                Text("\(use.detail) · needs \(use.needsText)").font(.system(size: KanifUI.Size.small)).foregroundStyle(KanifUI.secondaryColor)
-            }
-            Spacer(minLength: KanifUI.Space.s)
-            if passes {
-                Text("Reads").font(.system(size: KanifUI.Size.secondary)).foregroundStyle(KanifUI.secondaryColor)
-            } else if let fix {
-                Button { model.tryColor(fix) } label: {
-                    HStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 3, style: .continuous).fill(fix.color).frame(width: 12, height: 12)
-                            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(KanifUI.lineColor, lineWidth: 1))
-                        Text("Use \(model.hex(fix))").monospacedDigit()
-                    }
-                }
-                .buttonStyle(KanifButtonStyle(prominent: use == .body))
-                .help("Try it as the text color: Restore, in Color, brings yours back")
-            } else {
-                Text("Not on this background").font(.system(size: KanifUI.Size.secondary)).foregroundStyle(KanifUI.secondaryColor)
-            }
-        }
-        .frame(height: 46)
-        .padding(.horizontal, KanifUI.Space.margin)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(use.name): \(passes ? "reads" : "doesn't read")")
-    }
-}
-
-// MARK: - Values
-
-private struct Values: View {
-    @ObservedObject var model: ColorWindow
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Values").fontWeight(.medium)
-                Spacer()
-                Text("sRGB").fontWeight(.medium)
-            }
-            .font(.system(size: KanifUI.Size.caption))
-            .foregroundStyle(KanifUI.secondaryColor)
-            .frame(height: 22)
-            .padding(.bottom, KanifUI.Space.xxs)
-            ForEach(ColorNotation.allCases) { ValueRow(notation: $0, model: model) }
-        }
-    }
-}
-
-/// Label and value; the whole line copies, « Copied » takes the value's place for 2 s.
-private struct ValueRow: View {
-    let notation: ColorNotation
-    @ObservedObject var model: ColorWindow
-    @State private var hovering = false
-
-    var body: some View {
-        let copied = model.lastCopied == "code.\(notation.rawValue)"
-        Button { model.copy(notation) } label: {
-            HStack(spacing: 0) {
-                Text(notation.title)
-                    .font(.system(size: KanifUI.Size.caption, weight: .medium))
-                    .foregroundStyle(KanifUI.secondaryColor)
-                    .frame(width: 52, alignment: .leading)
-                ZStack(alignment: .leading) {
-                    Text(model.text(notation, model.color)).monospacedDigit().opacity(copied ? 0 : 1)
-                    Text("Copied").foregroundStyle(KanifUI.accentColor).opacity(copied ? 1 : 0)
-                }
-                .font(.system(size: KanifUI.Size.body, weight: .medium))
+    /// Its code: a click copies it.
+    private var code: some View {
+        let copied = model.lastCopied == swatch.id
+        return Button { model.copy(swatch.color, id: swatch.id) } label: {
+            Text(copied ? "Copied" : model.hex(swatch.color))
+                .font(.system(size: model.palette.count > 6 ? KanifUI.Size.secondary : KanifUI.Size.body,
+                              weight: .semibold, design: .monospaced))
                 .lineLimit(1)
-                Spacer(minLength: KanifUI.Space.s)
-                Image(systemName: copied ? "checkmark" : "square.on.square")
-                    .font(.system(size: KanifUI.Glyph.small, weight: copied ? .semibold : .light))
-                    .foregroundStyle(copied ? KanifUI.accentColor : hovering ? KanifUI.inkColor : KanifUI.secondaryColor)
-                    .frame(width: 18)
-            }
-            .frame(height: KanifUI.Space.row) // room to read one line from the next
-            .padding(.horizontal, 6)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? KanifUI.softColor : .clear))
-            .contentShape(Rectangle())
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity)
+                .frame(height: 26)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, -6)
-        .help(notation == .cmyk ? "An estimate without a print profile. Click to copy" : "Click to copy")
-        .accessibilityLabel("Copy \(notation.title), \(model.text(notation, model.color))")
-        .onHover { hovering = $0 }
-        .animation(KanifUI.fast, value: copied)
-        .animation(KanifUI.fast, value: hovering)
+        .help("Copy \(model.text(model.preferred, swatch.color))")
+    }
+
+    private func tool(_ symbol: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: large ? KanifUI.Glyph.regular : KanifUI.Glyph.small))
+                .frame(width: StudioLayout.tool, height: StudioLayout.tool)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel("\(help), \(swatch.color.hex)")
     }
 }
 
-// MARK: - The colors that go with it
+/// A block's lights and darks in its place: Color's Scale, no codes, a dot on the color itself and
+/// a second one, at 60 %, on the shade under the pointer (the one a click would take). A click
+/// paints the block and closes them; the color itself, or Esc, closes them; the pointer leaving the
+/// block doesn't.
+struct Shades: View {
+    /// Tests only: the step drawn as if under the pointer.
+    nonisolated(unsafe) static var testHoverStep: Int?
 
-private struct VariantsBar: View {
     @ObservedObject var model: ColorWindow
+    let swatch: Swatch
+    @State private var hovered: Int?
 
     var body: some View {
-        VStack(spacing: KanifUI.Space.s) {
-            HStack(spacing: 0) {
-                SegmentTabs(tabs: ColorWindow.Variants.allCases, selection: model.variants, title: \.title, style: .words,
-                            help: \.help) { model.variants = $0 }
-                Spacer(minLength: KanifUI.Space.l)
-                if model.variants == .history, !model.history.isEmpty {
-                    // « Clear » beside History: « Clear history » cut the tabs' names short.
-                    textButton("Clear") { model.clearHistory() }.help("Clear history").fixedSize()
-                }
-            }
-            .frame(height: 24)
-            Group {
-                switch model.variants {
-                case .scale: ramp(scale, Self.scaleNames)
-                case .tints: ramp(steps(toward: .white), Self.percents)
-                case .shades: ramp(steps(toward: .black), Self.percents)
-                case .tones: ramp(steps(toward: .gray), Self.percents)
-                case .harmony: harmonies
-                case .history: history
-                }
-            }
-            .frame(height: 64, alignment: .top)
-        }
-    }
-
-    private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(.plain)
-            .font(.system(size: KanifUI.Size.secondary, weight: .medium))
-            .foregroundStyle(KanifUI.accentColor)
-    }
-
-    /// How interface palettes name their steps (Tailwind, Material): the color itself is 500.
-    private static let scaleNames = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"]
-    /// How much white, black or gray is in it.
-    private static let percents = (0...10).map { "\($0 * 10) %" }
-
-    /// Five steps towards white, the starting color, five towards black.
-    private var scale: [RGBColor] {
-        let lighter = (1...5).reversed().map { model.source.mixed(with: .white, Double($0) * 0.17) }
-        let darker = (1...5).map { model.source.mixed(with: .black, Double($0) * 0.17) }
-        return lighter + [model.source] + darker
-    }
-
-    /// From the starting color to another one, 10 % at a time.
-    private func steps(toward target: RGBColor) -> [RGBColor] {
-        (0...10).map { model.source.mixed(with: target, Double($0) / 10) }
-    }
-
-    /// One band across the whole width, each step with its name under it.
-    private func ramp(_ colors: [RGBColor], _ names: [String]) -> some View {
-        Band(colors: colors, ids: colors.indices.map { "\(model.variants.rawValue).\($0)" }, names: names, model: model)
-    }
-
-    private var harmonies: some View {
-        let c = model.source
-        let sets: [(String, [RGBColor])] = [
-            ("Complementary", [c, c.rotated(by: 180)]),
-            ("Analogous", [c.rotated(by: -30), c, c.rotated(by: 30)]),
-            ("Split complementary", [c, c.rotated(by: 150), c.rotated(by: 210)]),
-            ("Triadic", [c, c.rotated(by: 120), c.rotated(by: 240)]),
-            ("Square", [c, c.rotated(by: 90), c.rotated(by: 180), c.rotated(by: 270)]),
-        ]
-        return HStack(spacing: KanifUI.Space.s) { // the five of them, the same width: the longest name fits
-            ForEach(sets, id: \.0) { Strip(title: $0, colors: $1, model: model) }
-        }
-        .help(c.hsb.s < 0.03 ? "A gray has no hue, so its harmonies are the same gray." : "")
-    }
-
-    @ViewBuilder private var history: some View {
-        if model.history.isEmpty {
-            Text("The colors you pick show up here, kept between launches.")
-                .font(.system(size: KanifUI.Size.secondary))
-                .lineSpacing(KanifUI.Space.line)
-                .foregroundStyle(KanifUI.secondaryColor)
-                .frame(maxWidth: .infinity, minHeight: 43)
-        } else {
-            ScrollView(.horizontal) {
-                // Colors that have nothing to do with each other: apart, ten across the width.
-                HStack(spacing: KanifUI.Space.s) {
-                    ForEach(model.history, id: \.self) { color in
-                        Chip(color: color, id: "history.\(color.hex)", name: model.hex(color), isHistory: true, model: model)
-                            .frame(width: (ColorPickerView.inner - 9 * KanifUI.Space.s) / 10)
-                    }
-                }
-            }
-            .scrollIndicators(model.history.count > 10 ? .visible : .hidden)
-        }
-    }
-}
-
-/// Colors that go together, in one unbroken band: only its outer corners are round.
-private struct Band: View {
-    let colors: [RGBColor]
-    let ids: [String]
-    /// Under each color, when they have a name of their own.
-    var names: [String]? = nil
-    @ObservedObject var model: ColorWindow
-
-    var body: some View {
-        HStack(spacing: 0) {
+        let colors = ColorScale.colors(swatch.color)
+        let pointed = hovered ?? Self.testHoverStep
+        VStack(spacing: 0) {
             ForEach(colors.indices, id: \.self) { i in
-                Chip(color: colors[i], id: ids[i], name: names?[i], all: colors,
-                     leading: i == 0, trailing: i == colors.count - 1, model: model)
-            }
-        }
-        .overlay(alignment: .top) {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(KanifUI.lineColor, lineWidth: 1)
-                .frame(height: Chip.height)
-                .allowsHitTesting(false)
-        }
-    }
-}
-
-/// A harmony: its band, and its name under it.
-private struct Strip: View {
-    let title: String
-    let colors: [RGBColor]
-    @ObservedObject var model: ColorWindow
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: KanifUI.Space.xs) {
-            Band(colors: colors, ids: colors.indices.map { "\(title).\($0)" }, model: model)
-            Text(title).font(.system(size: KanifUI.Size.small, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-/// One color: a click tries it on the background and copies it; a right-click copies it in
-/// another format. The one on show carries a check. Under the pointer, its name gives way to its code.
-private struct Chip: View {
-    static let height: CGFloat = 43
-    let color: RGBColor
-    let id: String
-    var name: String? = nil
-    var isHistory = false
-    /// The colors shown with it, to copy them together.
-    var all: [RGBColor] = []
-    /// Whether it ends its band on that side (a color of its own ends on both).
-    var leading = true
-    var trailing = true
-    @ObservedObject var model: ColorWindow
-    @State private var hovering = false
-
-    var body: some View {
-        let current = color == model.color
-        let copied = model.lastCopied == id
-        let shape = UnevenRoundedRectangle(topLeadingRadius: leading ? 6 : 0, bottomLeadingRadius: leading ? 6 : 0,
-                                           bottomTrailingRadius: trailing ? 6 : 0, topTrailingRadius: trailing ? 6 : 0, style: .continuous)
-        Button { isHistory ? model.use(color) : model.sample(color, id: id) } label: {
-            VStack(spacing: KanifUI.Space.xs) {
-                shape.fill(color.color)
-                    .overlay { if isHistory { shape.strokeBorder(KanifUI.lineColor, lineWidth: 1) } }
-                    .overlay {
-                        if current || copied {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: KanifUI.Glyph.small, weight: .regular))
-                                .foregroundStyle(color.prefersDarkText ? Color.black.opacity(0.75) : Color.white)
+                Button {
+                    if i != ColorScale.reference { model.paint(swatch.id, colors[i]) }
+                    model.shadesOf = nil
+                } label: {
+                    let dot = colors[i].prefersDarkText ? Color.black.opacity(0.75) : Color.white
+                    colors[i].color
+                        .overlay {
+                            if i == ColorScale.reference {
+                                Circle().fill(dot).frame(width: 6, height: 6)
+                            } else if i == pointed {
+                                Circle().fill(dot).frame(width: 6, height: 6).opacity(0.6)
+                            }
                         }
-                    }
-                    .frame(height: Self.height)
-                if let name {
-                    Text(copied ? "Copied" : hovering ? model.hex(color) : name)
-                        .font(.system(size: KanifUI.Size.small).monospacedDigit())
-                        .foregroundStyle(copied ? KanifUI.accentColor : current || hovering ? KanifUI.inkColor : KanifUI.secondaryColor)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                 }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help("Try \(model.text(model.preferred, color)), and copy it")
-        .accessibilityLabel(model.hex(color))
-        .contextMenu {
-            ForEach(ColorNotation.allCases) { notation in
-                Button("Copy as \(notation.title)") { model.copy(color, as: notation, id: id) }
-            }
-            if all.count > 1 { Button("Copy the \(all.count) Colors") { model.copyList(all, id: id) } }
-            Divider()
-            Button("Use as Background") { model.setBackground(color) }
-            if isHistory {
-                Button("Remove from History") { model.removeFromHistory(color) }
-            } else {
-                Button("Start from This Color") { model.use(color) }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside { hovered = i } else if hovered == i { hovered = nil }
+                }
+                .help(i == ColorScale.reference ? "The color itself: close" : "\(ColorScale.names[i]): a click puts it in the block's place")
+                .accessibilityLabel("\(ColorScale.names[i]), \(model.hex(colors[i]))")
             }
         }
     }
@@ -860,8 +552,8 @@ private struct Chip: View {
 
 // MARK: - Settings
 
-/// In the place of the picker (the gear or ⌘,; the gear again or Esc to go back).
-private struct ColorSettings: View {
+/// In the place of the Studio (the gear or ⌘,; the gear again or Esc to go back).
+struct ColorSettings: View {
     @ObservedObject var model: ColorWindow
 
     var body: some View {
@@ -873,10 +565,6 @@ private struct ColorSettings: View {
             SettingRow("HEX style") {
                 ValuePicker("HEX style", selection: $model.hexStyle, options: HexStyle.allCases, title: \.title)
             }
-            SwitchRow("Copy when picking", isOn: $model.copyWhenPicking)
-                .disabled(!model.openAfterPick)
-            SwitchRow("Open after each pick", detail: "Off: the color is only copied, with a short confirmation.",
-                      isOn: $model.openAfterPick)
             SettingRow("History limit") {
                 ValuePicker("History limit", selection: $model.historyLimit, options: ColorWindow.historyLimits) { "\($0) colors" }
             }

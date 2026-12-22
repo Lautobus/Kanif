@@ -129,20 +129,19 @@ enum QRTab: String, CaseIterable {
     var title: String { rawValue.capitalized }
 }
 
-/// QR Code, one of Kanif's own windows, like the Color Picker and the Media tools: reading a code
+/// QR Code, one of Kanif's own windows, like the Studio and the Media tools: reading a code
 /// on the screen uses Kanif's own selection and its one Screen Recording permission. Two tabs, read
 /// the same way from top to bottom: what comes in, the picture, what it says, what to do with it.
 @MainActor
 final class QRCodeWindow: KanifWindowOwner {
     static let shared = QRCodeWindow()
 
-    private static let tabKey = "qrCode.tab"
     private static let formatKey = "qrCode.format"
+    /// What a click on its row does (see RowTab): read a code on the screen, or open Create.
+    nonisolated static let row = RowTab<QRTab>(key: "qrCode.tab", fallback: .read)
 
-    /// The tab on show; the value of the tool's row in the panel.
-    @Published var tab: QRTab {
-        didSet { UserDefaults.standard.set(tab.rawValue, forKey: Self.tabKey) }
-    }
+    /// The tab on show, to look around: the row's value never changes with it.
+    @Published var tab: QRTab
 
     // Create
     @Published var text = ""
@@ -163,7 +162,7 @@ final class QRCodeWindow: KanifWindowOwner {
     var hasPermission: () -> Bool = { true }
 
     private init() {
-        tab = UserDefaults.standard.string(forKey: Self.tabKey).flatMap(QRTab.init(rawValue:)) ?? .read
+        tab = Self.row.current
         format = UserDefaults.standard.string(forKey: Self.formatKey).flatMap(QRFormat.init(rawValue:)) ?? .png
         super.init(title: "QR Code", width: KanifUI.Width.code, placeKey: "qrCode.topLeft")
     }
@@ -219,7 +218,7 @@ final class QRCodeWindow: KanifWindowOwner {
     }
 
     /// Whether the picture holds a code: then it takes the place of the one on show, on the Read
-    /// tab, and what it says is copied, as Pick Color and Extract Text copy what they find.
+    /// tab, and what it says is copied, as Colors…'s Pick and Extract Text copy what they find.
     @discardableResult func read(_ picked: ImageFile.Picked, place: String) async -> Bool {
         guard case .image(let image) = picked else {
             NSSound.beep()

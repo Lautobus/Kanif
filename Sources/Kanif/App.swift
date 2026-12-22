@@ -119,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    /// Kanif › Settings… (⌘,) when the Color Picker isn't in front (it takes it otherwise).
+    /// Kanif › Settings… (⌘,) when the Studio isn't in front (it takes it otherwise).
     @objc func openSettings(_ sender: Any?) { model.openSettings() }
 
     /// Kanif › Check for Updates…
@@ -182,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !keep { self.panel.makeKey() }
         }
         QRCodeWindow.shared.hasPermission = { [model] in Capture.hasPermission(model) }
+        ColorWindow.shared.hasPermission = { [model] in Capture.hasPermission(model) }
         model.setMenuBarTitle = { [weak self] title in
             self?.statusItem.button?.attributedTitle = title ?? NSAttributedString(string: "")
         }
@@ -235,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             RecordingHUD.shared.show(model: model, avoiding: nil)
         }
-        // `--demo-color "#3A7BD5" [scale|tints|shades|tones|harmony|history|settings] [dark]`: the Color Picker window.
+        // `--demo-color "#3A7BD5" [palette|color|adjust|contrast|scale|tints|shades|tones|harmony|history|settings] [dark]`: the Studio.
         if let color = DeveloperAids.value(after: "--demo-color").flatMap(RGBColor.init(parsing:)) {
             ColorWindow.shared.demo(color, view: DeveloperAids.value(after: "--demo-color", offset: 2), dark: arguments.contains("dark"))
         }
